@@ -1,0 +1,273 @@
+// Run: node --test kernel/test.ts     (from the moreganize folder)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import {
+  merge, materialize, fingerprint, pen, append, untagOp, contentId, pair,
+  type Log, type Event, type Node, type Op,
+} from "./log.ts";
+import { buildIndex, find, catalog } from "./find.ts";
+import { sortNode } from "./sort.ts";
+import { bucket, reminders, gate, classify, DAY, type Effect } from "./rules.ts";
+
+// A seeded random source, so a failure can be replayed.
+function rng(seed: number) {
+  let x = seed >>> 0 || 1;
+  return () => { x ^= x << 13; x >>>= 0; x ^= x >> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+}
+const pick = <T>(r: () => number, xs: T[]) => xs[Math.floor(r() * xs.length)];
+
+function node(i: number): Node {
+  return { id: "n" + i, kind: "note", title: "node " + i, text: "text " + i, meta: {} };
+}
+
+/** A random history written on several devices that sync with each other at random moments. */
+function randomLogs(seed: number, devices = 3, steps = 60): Log[] {
+  const r = rng(seed);
+  const logs: Log[] = Array.from({ length: devices }, () => new Map());
+  const pens = Array.from({ length: devices }, (_, d) => pen("d" + d));
+  const tags = ["math", "math/algebra", "physics", "todo", "week-3"];
+  for (let i = 0; i < steps; i++) {
+    const d = Math.floor(r() * devices);
+    const log = logs[d];
+    const n = "n" + Math.floor(r() * 8);
+    const actor = pick(r, ["user", "agent", "source"] as const);
+    const batch = actor === "agent" ? "b" + Math.floor(r() * 4) : undefined;
+    const roll = r();
+    let op: Op;
+    if (roll < 0.25) op = { op: "add", node: node(Number(n.slice(1))) };
+    else if (roll < 0.5) op = { op: "tag", node: n, tag: pick(r, tags) };
+    else if (roll < 0.62) op = untagOp(log, n, pick(r, tags));
+    else if (roll < 0.74) op = { op: "link", from: n, label: "about", to: "n" + Math.floor(r() * 8) };
+    else if (roll < 0.9) op = { op: "set", node: n, field: pick(r, ["x", "y", "done"]), value: String(Math.floor(r() * 9)) };
+    else if (roll < 0.95) op = { op: "revert", batch: "b" + Math.floor(r() * 4) };
+    else { const o = Math.floor(r() * devices); logs[d] = merge(log, logs[o]); continue; }
+    logs[d] = append(log, pens[d](actor, op, batch));
+  }
+  return logs;
+}
+
+const RUNS = 2000;
+
+test("law 1: merge is commutative, associative, idempotent; replay order does not matter", () => {
+  for (let seed = 1; seed <= RUNS; seed++) {
+    const [a, b, c] = randomLogs(seed);
+    const f = (l: Log) => fingerprint(materialize(l));
+    assert.equal(f(merge(a, b)), f(merge(b, a)));
+    assert.equal(f(merge(merge(a, b), c)), f(merge(a, merge(b, c))));
+    assert.equal(f(merge(a, a)), f(a));
+    assert.equal(f(merge(merge(a, b), b)), f(merge(a, b)));
+    // the same events inserted in a shuffled order give the same state
+    const all = [...merge(merge(a, b), c).values()];
+    const r = rng(seed * 7);
+    const shuffled = [...all].sort(() => r() - 0.5);
+    assert.equal(f(new Map(shuffled.map((e) => [e.id, e]))), f(new Map(all.map((e) => [e.id, e]))));
+  }
+});
+
+test("law 2: the same content is one node", async () => {
+  const a = await contentId("scan", "Worksheet 4", "solve for x");
+  const b = await contentId("scan", "Worksheet 4", "solve for x");
+  const c = await contentId("scan", "Worksheet 5", "solve for x");
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+  const p1 = pen("ipad"), p2 = pen("mac");
+  const n: Node = { id: a, kind: "scan", title: "Worksheet 4", text: "solve for x", meta: {} };
+  const log = append(new Map(), p1("source", { op: "add", node: n }), p2("source", { op: "add", node: n }));
+  assert.equal(materialize(log).nodes.size, 1);
+});
+
+test("laws 3 and 9: finding writes nothing and returns only nodes that exist", () => {
+  for (let seed = 1; seed <= 300; seed++) {
+    const [a, b, c] = randomLogs(seed);
+    const s = materialize(merge(merge(a, b), c));
+    const before = fingerprint(s);
+    const ix = buildIndex(s);
+    const r = rng(seed);
+    for (const q of [
+      { all: ["math"] }, { any: ["physics", "todo"], not: ["math"] }, { words: "node " + Math.floor(r() * 8) },
+      { all: ["math"], words: "text" }, {}, { all: ["no-such-tag"] },
+    ]) {
+      for (const cardFound of find(s, ix, q)) assert.ok(s.nodes.has(cardFound.id));
+    }
+    assert.equal(fingerprint(s), before);
+  }
+  // "math" reaches what is filed under "math/algebra"
+  const p = pen("d");
+  const log = append(new Map(), p("user", { op: "add", node: node(1) }), p("user", { op: "tag", node: "n1", tag: "math/algebra" }));
+  const s = materialize(log);
+  assert.deepEqual(find(s, buildIndex(s), { all: ["math"] }).map((x) => x.id), ["n1"]);
+});
+
+// A small school: three courses, each with its own teacher and vocabulary.
+const COURSES = [
+  { tag: "course/algebra-2", sender: "ms.rivera@school.org", vocab: ["quadratic", "polynomial", "factor", "roots", "parabola", "equation"] },
+  { tag: "course/biology", sender: "mr.chen@school.org", vocab: ["cell", "mitosis", "enzyme", "membrane", "protein", "organism"] },
+  { tag: "course/us-history", sender: "dr.okafor@school.org", vocab: ["revolution", "congress", "treaty", "amendment", "colony", "election"] },
+];
+const FILLER = ["worksheet", "due", "friday", "chapter", "review", "please", "read", "notes", "page", "unit"];
+
+function schoolNode(r: () => number, i: number, course: number, withSender: boolean): Node {
+  const c = COURSES[course];
+  const ws: string[] = [];
+  for (let k = 0; k < 14; k++) ws.push(r() < 0.45 ? pick(r, c.vocab) : pick(r, FILLER));
+  return { id: "s" + i, kind: withSender ? "email" : "scan", title: "item " + i, text: ws.join(" "), meta: withSender ? { sender: c.sender } : {} };
+}
+
+function school(seed: number, perCourse: number) {
+  const r = rng(seed);
+  const p = pen("ipad");
+  let log: Log = new Map();
+  let i = 0;
+  for (let c = 0; c < COURSES.length; c++) {
+    for (let k = 0; k < perCourse; k++) {
+      const n = schoolNode(r, i++, c, k % 2 === 0);
+      log = append(log, p("source", { op: "add", node: n }), p("user", { op: "tag", node: n.id, tag: COURSES[c].tag }));
+    }
+  }
+  return { log, p, r, next: i };
+}
+
+test("laws 4 and 5: sorting only adds, twice is once, and a correction sticks", () => {
+  for (let seed = 1; seed <= 200; seed++) {
+    let { log, p, r, next } = school(seed, 6);
+    const fresh = schoolNode(r, next, seed % 3, seed % 2 === 0);
+    log = append(log, p("source", { op: "add", node: fresh }), p("user", { op: "tag", node: fresh.id, tag: "mine" }));
+    let s = materialize(log);
+    const first = sortNode(s, fresh);
+    for (const pr of first.apply) log = append(log, p("agent", { op: "tag", node: pr.node, tag: pr.tag }));
+    s = materialize(log);
+    assert.ok(s.tags.get(fresh.id)!.has("mine"), "the user's tag is still there");
+    assert.equal(sortNode(s, fresh).apply.length, 0, "sorting again proposes nothing new");
+    // the user takes one auto tag off: it is never proposed for that node again
+    const wrong = first.apply[0].tag;
+    log = append(log, p("user", untagOp(log, fresh.id, wrong)));
+    s = materialize(log);
+    assert.ok(!s.tags.get(fresh.id)!.has(wrong));
+    const again = sortNode(s, fresh);
+    assert.ok(![...again.apply, ...again.ask].some((x) => x.tag === wrong));
+    assert.ok(s.userUntagged.has(pair(fresh.id, wrong)));
+  }
+});
+
+test("sorting with no input: how often the course is right without asking", () => {
+  let right = 0, wrong = 0, asked = 0, total = 0;
+  for (let seed = 1; seed <= 100; seed++) {
+    const { log, r, next } = school(seed, 8);
+    const s = materialize(log);
+    for (let k = 0; k < 6; k++) {
+      const course = k % 3;
+      const fresh = schoolNode(r, next + k, course, false); // a scan: no sender, words only
+      const withIt = materialize(append(log, pen("x")("source", { op: "add", node: fresh })));
+      const res = sortNode(withIt, fresh);
+      const courses = res.apply.filter((x) => x.tag.startsWith("course/"));
+      total++;
+      if (courses.length === 0) asked++;
+      else if (courses.length === 1 && courses[0].tag === COURSES[course].tag) right++;
+      else wrong++;
+    }
+    void s;
+  }
+  console.log(`  scans sorted from words alone: ${right} right, ${wrong} wrong, ${asked} left as a question, of ${total}`);
+  assert.ok(wrong / total <= 0.02, "at most 2% filed wrongly without asking");
+  assert.ok(right / total >= 0.8, "at least 80% filed with no input");
+});
+
+test("finding is fast and small enough for a cheap model", () => {
+  const r = rng(5);
+  const p = pen("ipad");
+  const events: Event[] = [];
+  const N = 10_000;
+  for (let i = 0; i < N; i++) {
+    const c = i % 3;
+    const n = schoolNode(r, i, c, i % 2 === 0);
+    events.push(p("source", { op: "add", node: n }), p("agent", { op: "tag", node: n.id, tag: COURSES[c].tag }),
+      p("agent", { op: "tag", node: n.id, tag: "unit/" + (i % 12) }), p("agent", { op: "tag", node: n.id, tag: "kind/" + n.kind }));
+  }
+  const s = materialize(new Map(events.map((e) => [e.id, e])));
+  const ix = buildIndex(s);
+  const t0 = performance.now();
+  let cards = find(s, ix, { all: ["course/biology", "unit/4"], words: "mitosis membrane", limit: 10 });
+  for (let k = 0; k < 19; k++) cards = find(s, ix, { all: ["course/biology", "unit/4"], words: "mitosis membrane", limit: 10 });
+  const ms = (performance.now() - t0) / 20;
+  const shown = catalog(s) + "\n" + JSON.stringify(cards);
+  console.log(`  ${N} nodes: one find takes ${ms.toFixed(1)} ms; the model reads ${shown.length} characters (tag list + 10 results)`);
+  assert.equal(cards.length, 10);
+  assert.ok(ms < 50);
+  assert.ok(shown.length < 4000);
+});
+
+test("undo: reverting a batch equals the batch never having happened", () => {
+  for (let seed = 1; seed <= 500; seed++) {
+    const [a, b, c] = randomLogs(seed);
+    const log = merge(merge(a, b), c);
+    const without = new Map([...log].filter(([, e]) => e.batch !== "b1"));
+    const reverted = append(log, pen("z")("user", { op: "revert", batch: "b1" }));
+    assert.equal(fingerprint(materialize(reverted)), fingerprint(materialize(without)));
+  }
+});
+
+test("law 8: every open due thing is in exactly one bucket; closed ones are in none", () => {
+  const p = pen("d");
+  let log: Log = new Map();
+  const now = 20 * DAY + 3_600_000, dayEnd = 21 * DAY - 1;
+  for (let i = 0; i < 40; i++) {
+    log = append(log, p("source", { op: "add", node: { ...node(i), meta: i % 5 === 4 ? {} : { due: String(18 * DAY + i * (DAY / 3)) } } }));
+    if (i % 7 === 0) log = append(log, p("user", { op: "set", node: "n" + i, field: "done", value: "1" }));
+  }
+  const rem = reminders(materialize(log), now, dayEnd);
+  const seen = Object.values(rem).flat();
+  assert.equal(new Set(seen).size, seen.length);
+  assert.equal(seen.length, 32); // the 8 without a due date are not reminders
+  assert.ok(rem.overdue.length && rem.today.length && rem.week.length && rem.later.length && rem.none.length);
+});
+
+test("laws 6 and 7: the gate refuses what reaches other people, and unknown requests", () => {
+  const model = "radius.pi.dev";
+  const cls = (m: string, u: string) => classify(m, u, model);
+  assert.equal(cls("GET", "https://gmail.googleapis.com/gmail/v1/users/me/messages"), "read");
+  assert.equal(cls("GET", "https://classroom.googleapis.com/v1/courses"), "read");
+  assert.equal(cls("POST", "https://radius.pi.dev/v1/messages"), "model");
+  assert.equal(cls("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"), "own");
+  assert.equal(cls("POST", "https://www.googleapis.com/calendar/v3/calendars/primary/events"), "own");
+  for (const [m, u] of [
+    ["POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"],
+    ["POST", "https://gmail.googleapis.com/gmail/v1/users/me/drafts"],
+    ["POST", "https://gmail.googleapis.com/gmail/v1/users/me/drafts/send"],
+    ["POST", "https://www.googleapis.com/drive/v3/files/abc/permissions"],
+    ["POST", "https://www.googleapis.com/drive/v3/files/abc/comments"],
+    ["POST", "https://classroom.googleapis.com/v1/courses/1/courseWork/2/studentSubmissions/3:turnIn"],
+    ["POST", "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all"],
+    ["POST", "https://chat.googleapis.com/v1/spaces/x/messages"],
+    ["POST", "https://discord.com/api/webhooks/1/2"],
+    ["GET", "https://evil.example/?q=my+email"],
+    ["POST", "http://radius.pi.dev/v1/messages"],
+    ["POST", "not a url"],
+  ]) {
+    assert.equal(cls(m, u), "reach", m + " " + u);
+    assert.equal(gate(cls(m, u), true), "deny");
+  }
+  assert.equal(gate("handoff", false), "tap");
+  assert.equal(gate("handoff", true), "allow");
+  assert.equal(gate("work", true), "deny");
+});
+
+test("the TypeScript agrees with the proved Truss model on the same inputs", () => {
+  const bin = new URL("../model/build/aarch64-apple-darwin/moreganize-model", import.meta.url).pathname;
+  if (!existsSync(bin)) throw new Error("build the model first: truss build model");
+  const [gateLine, bucketLine] = execFileSync(bin).toString().trim().split("\n");
+  const effects: Effect[] = ["inside", "read", "own", "model", "handoff", "reach", "work", "reach", "reach"]; // codes 7, 8: unknown
+  let g = "";
+  for (const e of effects) for (const tapped of [false, true]) g += gate(e, tapped)[0];
+  assert.equal(g, gateLine);
+  const code = { none: "0", overdue: "1", today: "2", week: "3", later: "4" };
+  const now = 20 * DAY + 3_600_000, dayEnd = 21 * DAY - 1;
+  let b = "";
+  for (let step = 0; step < 48; step++) {
+    const due = 18 * DAY + step * (DAY / 4);
+    b += code[bucket(due, now, dayEnd, false)] + code[bucket(due, now, dayEnd, true)];
+  }
+  for (const due of [now, now - 1, dayEnd, dayEnd + 1, dayEnd + 6 * DAY, dayEnd + 6 * DAY + 1]) b += code[bucket(due, now, dayEnd, false)];
+  assert.equal(b, bucketLine);
+});

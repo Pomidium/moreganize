@@ -1,0 +1,83 @@
+// The one place the event set lives while the app runs, and where it is kept on the device.
+import { createStore, get, set, setMany, values, del } from "idb-keyval";
+import { useSyncExternalStore } from "react";
+import { materialize, type Actor, type Event, type Log, type Op, type State } from "../kernel/log.ts";
+import { buildIndex, type Index } from "../kernel/find.ts";
+
+const eventsDb = createStore("moreganize-events", "events");
+const blobsDb = createStore("moreganize-blobs", "blobs");
+
+export const device: string = (() => {
+  let d = localStorage.getItem("mg.device");
+  if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem("mg.device", d); }
+  return d;
+})();
+
+let log: Log = new Map();
+let counter = 0;
+let snapshot: { log: Log; state: State; index: Index; version: number } = fresh(0);
+const listeners = new Set<() => void>();
+
+function fresh(version: number) {
+  const state = materialize(log);
+  return { log, state, index: buildIndex(state), version };
+}
+function changed() {
+  snapshot = fresh(snapshot.version + 1);
+  for (const l of listeners) l();
+}
+
+export async function load(): Promise<void> {
+  const all = await values<Event>(eventsDb);
+  log = new Map(all.map((e) => [e.id, e]));
+  for (const e of all) if (e.stamp[0] > counter) counter = e.stamp[0];
+  changed();
+}
+
+/** Write events. The counter is above every counter seen, so a later write wins on every device. */
+export function commit(actor: Actor, ops: Op[], batch?: string): Event[] {
+  const events = ops.map((op): Event => {
+    counter += 1;
+    return { id: device + ":" + counter, stamp: [counter, device], actor, batch, ...op };
+  });
+  log = new Map(log);
+  for (const e of events) log.set(e.id, e);
+  void setMany(events.map((e) => [e.id, e] as [string, Event]), eventsDb);
+  changed();
+  return events;
+}
+
+/** Take in events from another device or account (law 1: union). Returns how many were new. */
+export function mergeIn(events: Event[]): number {
+  const add = events.filter((e) => !log.has(e.id));
+  if (!add.length) return 0;
+  log = new Map(log);
+  for (const e of add) { log.set(e.id, e); if (e.stamp[0] > counter) counter = e.stamp[0]; }
+  void setMany(add.map((e) => [e.id, e] as [string, Event]), eventsDb);
+  changed();
+  return add.length;
+}
+
+export const now = () => snapshot;
+export function useStore() {
+  return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => snapshot);
+}
+
+// Files (scans, uploads, board ink) are kept beside the events, by id.
+export const putBlob = (id: string, data: Blob | string) => set(id, data, blobsDb);
+export const getBlob = (id: string) => get<Blob | string>(id, blobsDb);
+export const dropBlob = (id: string) => del(id, blobsDb);
+
+// Settings stay on this device and are never synced: they hold the key.
+import type { Settings } from "./providers.ts";
+import { request as gated } from "./gate.ts";
+const DEFAULTS: Settings = { provider: "radius", baseUrl: "https://radius.pi.dev/v1", key: "", model: "claude-haiku-5-5", googleClientId: "" };
+export function settings(): Settings {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("mg.settings") ?? "{}") }; } catch { return DEFAULTS; }
+}
+export function saveSettings(s: Settings) { localStorage.setItem("mg.settings", JSON.stringify(s)); }
+/** The app's way out: every module asks through this. */
+export const request = (url: string, init?: RequestInit) => gated(modelHost(), url, init);
+export const modelHost = () => { try { return new URL(settings().baseUrl).host; } catch { return ""; } };
+
+export const field = (s: State, node: string, name: string) => s.fields.get(node)?.get(name);

@@ -1,0 +1,97 @@
+/* The look follows learnharness's values (colours, type scale, radii, the three faces), written fresh. */
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/source-sans-3/400.css";
+@import "@fontsource/source-sans-3/600.css";
+@import "@fontsource/cmu-serif/500.css";
+@import "@fontsource/cmu-serif/700.css";
+
+:root {
+  --radius: 8px;
+  --background: #141414;
+  --foreground: #e6e6e6;
+  --card: #1c1c1c;
+  --accent: #2a2a2a;
+  --border: #434343;
+  --muted-foreground: #8d8d8d;
+  --lh-accent: #8d8d8d;
+  --mark: #f59e0b;
+  --error: #ef4444;
+  --success: #22c55e;
+  --font-ui: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-prose: "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
+  --font-title: "CMU Serif", serif;
+  --text-xs: 11px; --text-sm: 12.5px; --text-base: 14px; --text-lg: 16px; --text-xl: 20px; --text-2xl: 25px;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; background: var(--background); color: var(--foreground); overscroll-behavior: none; }
+body { font-family: var(--font-prose); font-size: var(--text-base); line-height: 1.45; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+.app { position: fixed; inset: 0; }
+.stage { position: absolute; inset: 0; }
+
+/* chrome: small uppercase mono, thin lines */
+.label { font-family: var(--font-ui); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
+.title { font-family: var(--font-title); font-weight: 700; font-size: var(--text-xl); letter-spacing: 0.01em; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.btn { font-family: var(--font-ui); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; background: var(--card); color: var(--foreground);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 0 12px; height: 36px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; }
+.btn:hover, .btn.on { background: var(--accent); }
+.btn.plain { border-color: transparent; background: transparent; color: var(--muted-foreground); padding: 0 8px; }
+.btn.go { background: var(--foreground); color: var(--background); border-color: var(--foreground); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.count { color: var(--mark); }
+.field { width: 100%; background: var(--background); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; font-size: var(--text-base); outline: none; }
+.field:focus { border-color: var(--muted-foreground); }
+
+.bar { display: flex; align-items: center; gap: 8px; }
+.top { display: flex; align-items: center; gap: 8px; }
+.panel { position: absolute; z-index: 5; background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.5); width: min(340px, calc(100vw - 32px));
+  max-height: calc(100% - 190px); overflow: auto; padding: 16px; top: 72px; }
+.panel.right { right: 16px; }
+.panel.left { left: 16px; }
+.panel h2 { font-family: var(--font-title); font-weight: 700; font-size: var(--text-xl); margin: 2px 0 10px; line-height: 1.25; }
+.panel section { margin-top: 14px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row.spread { justify-content: space-between; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip { font-family: var(--font-ui); font-size: var(--text-xs); border: 1px solid var(--border); border-radius: 999px; padding: 3px 9px; display: inline-flex; gap: 6px; align-items: center; background: transparent; cursor: default; }
+.chip button { background: none; border: 0; padding: 0; color: var(--muted-foreground); cursor: pointer; font-size: 13px; line-height: 1; }
+.chip.ask { border-style: dashed; border-color: var(--mark); cursor: pointer; }
+.excerpt { font-size: var(--text-sm); color: var(--muted-foreground); white-space: pre-wrap; max-height: 150px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin-top: 6px; }
+.preview { width: 100%; border-radius: var(--radius); border: 1px solid var(--border); margin-top: 6px; display: block; }
+.item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 6px; border-radius: var(--radius); cursor: pointer; }
+.item:hover { background: var(--accent); }
+.item .sub { font-family: var(--font-ui); font-size: var(--text-xs); color: var(--muted-foreground); }
+.item input { margin-top: 3px; accent-color: var(--foreground); width: 16px; height: 16px; }
+.empty { color: var(--muted-foreground); font-size: var(--text-sm); }
+
+/* the ask bar: where the user talks to the agent */
+.ask { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); width: min(680px, calc(100vw - 32px)); }
+.ask .status { font-size: var(--text-base); color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.ask .status.err { border-color: var(--error); }
+.ask .status .who { font-family: var(--font-ui); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); margin-right: 8px; }
+.ask form { display: flex; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.5); padding: 6px; align-items: center; }
+.ask input[type="text"] { flex: 1; background: transparent; border: 0; outline: none; font-size: var(--text-lg); padding: 8px 10px; min-width: 0; }
+.ask input::placeholder { color: var(--muted-foreground); }
+.spin { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--foreground); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.sheet { position: absolute; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; }
+.sheet .box { background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.5); width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; padding: 22px; }
+.sheet h2 { font-family: var(--font-title); font-size: var(--text-2xl); margin: 0 0 4px; }
+.sheet label { display: block; margin-top: 14px; }
+.sheet .hint { color: var(--muted-foreground); font-size: var(--text-sm); margin-top: 4px; }
+
+/* Excalidraw, brought into the same look */
+.app .excalidraw, .app .excalidraw.theme--dark { --color-primary: #e6e6e6; --color-primary-darker: #ffffff; --color-primary-darkest: #ffffff; --color-primary-light: #3a3a3a; --color-primary-hover: #ffffff;
+  --default-bg-color: #141414; --island-bg-color: #1c1c1c; --input-bg-color: #141414; --color-surface-low: #1c1c1c; --color-surface-lowest: #141414; --color-surface-mid: #2a2a2a; --color-surface-high: #2a2a2a;
+  --color-surface-primary-container: #3a3a3a; --color-primary-light-darker: #4a4a4a; --color-primary-darkest: #ffffff; --color-on-surface: #e6e6e6; --icon-fill-color: #e6e6e6; --keybinding-color: #8d8d8d; --color-gray-85: #2a2a2a; --color-on-primary-container: #e6e6e6; --button-hover-bg: #2a2a2a; --default-border-color: #434343; --color-brand-hover: #ffffff; --color-brand-active: #e6e6e6;
+  --border-radius-lg: 8px; --border-radius-md: 6px; --ui-font: var(--font-ui); --shadow-island: 0 0 0 1px #434343; --color-selection: #e6e6e6; }
+.excalidraw .Island { box-shadow: 0 0 0 1px var(--border) !important; }
+.excalidraw .ToolIcon__icon, .excalidraw .dropdown-menu-button { border-radius: 6px; }
+.excalidraw .layer-ui__wrapper__top-right { gap: 8px; }
+.excalidraw .help-icon, .excalidraw .main-menu-trigger { box-shadow: 0 0 0 1px var(--border); }
+.excalidraw .layer-ui__wrapper__footer-right { display: none; }
+.excalidraw .HintViewer, .excalidraw .default-sidebar-trigger, .excalidraw .sidebar-trigger { display: none !important; }
+.excalidraw .ToolIcon__keybinding { display: none; }
+.app.card-picked .excalidraw .App-menu__left { display: none; }

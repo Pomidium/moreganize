@@ -1,0 +1,72 @@
+// Finding: an index built from the state, so that a small model needs one call and few words.
+import type { State, Node } from "./log.ts";
+
+/** Words as they are compared: lowercase, and a plural counts as its singular ("stages" is "stage"). */
+export const words = (s: string): string[] =>
+  (s.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+
+export type Index = { byWord: Map<string, Set<string>>; count: number };
+
+export function buildIndex(s: State): Index {
+  const byWord = new Map<string, Set<string>>();
+  for (const n of s.nodes.values()) {
+    for (const w of new Set(words(n.title + " " + n.text + " " + Object.values(n.meta).join(" ")))) {
+      if (!byWord.has(w)) byWord.set(w, new Set());
+      byWord.get(w)!.add(n.id);
+    }
+  }
+  return { byWord, count: s.nodes.size };
+}
+
+export type Query = { all?: string[]; any?: string[]; not?: string[]; words?: string; kind?: string; limit?: number };
+export type Card = { id: string; kind: string; title: string; tags: string[] };
+
+/** A tag matches itself and everything under it: "math" matches "math/algebra". */
+function tagged(s: State, tag: string): Set<string> {
+  const out = new Set<string>();
+  for (const [t, nodes] of s.byTag) if (t === tag || t.startsWith(tag + "/")) for (const n of nodes) out.add(n);
+  return out;
+}
+
+/** Law 9: every card returned is a node of the state. Law 3: nothing is written. */
+export function find(s: State, ix: Index, q: Query): Card[] {
+  let pool: Set<string> | null = null;
+  const narrow = (set: Set<string>) => {
+    pool = pool === null ? new Set(set) : new Set([...pool].filter((x) => set.has(x)));
+  };
+  for (const t of q.all ?? []) narrow(tagged(s, t));
+  if (q.any?.length) {
+    const u = new Set<string>();
+    for (const t of q.any) for (const n of tagged(s, t)) u.add(n);
+    narrow(u);
+  }
+  const score = new Map<string, number>();
+  const qw = [...new Set(words(q.words ?? ""))];
+  for (const w of qw) {
+    const hits = ix.byWord.get(w);
+    if (!hits) continue;
+    const weight = Math.log(1 + ix.count / hits.size); // rare words count more
+    for (const n of hits) score.set(n, (score.get(n) ?? 0) + weight);
+  }
+  if (qw.length) narrow(new Set(score.keys()));
+  const ids: string[] = [...(pool ?? s.nodes.keys())];
+  const banned = new Set<string>();
+  for (const t of q.not ?? []) for (const n of tagged(s, t)) banned.add(n);
+  return ids
+    .filter((id) => s.nodes.has(id) && !banned.has(id) && (!q.kind || s.nodes.get(id)!.kind === q.kind))
+    .sort((a, b) => (score.get(b) ?? 0) - (score.get(a) ?? 0) || (a < b ? -1 : 1))
+    .slice(0, q.limit ?? 10)
+    .map((id) => card(s, s.nodes.get(id)!));
+}
+
+export function card(s: State, n: Node): Card {
+  return { id: n.id, kind: n.kind, title: n.title, tags: [...(s.tags.get(n.id) ?? [])].sort() };
+}
+
+/** What the model is shown before it searches: every tag with its count, one per line. */
+export function catalog(s: State): string {
+  return [...s.byTag.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([t, nodes]) => `${t} ${nodes.size}`)
+    .join("\n");
+}

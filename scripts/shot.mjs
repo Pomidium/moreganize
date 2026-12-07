@@ -1,0 +1,23 @@
+// Drive the built app in Chrome at iPad size and save pictures. node scripts/shot.mjs
+import puppeteer from "puppeteer-core";
+import { preview } from "vite";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+const server = await preview({ preview: { port: 4517, strictPort: true }, logLevel: "silent" });
+const browser = await puppeteer.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: "new", args: ["--no-sandbox"], userDataDir: mkdtempSync(join(tmpdir(), "mg-chrome-")) });
+const page = await browser.newPage();
+await page.setViewport({ width: 1180, height: 820, deviceScaleFactor: 2, hasTouch: true });
+const errors = [];
+page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+page.on("requestfailed", (r) => errors.push("failed: " + r.url()));
+const offsite = new Set();
+page.on("request", (r) => { const u = new URL(r.url()); if (u.host !== "localhost:4517" && !["data:", "blob:"].includes(u.protocol)) offsite.add(u.host); });
+await page.goto("http://localhost:4517/", { waitUntil: "networkidle0" });
+const steps = (await import(process.argv[2] ? new URL(process.argv[2], "file://" + process.cwd() + "/").href : "./shot-steps.mjs")).default;
+await steps(page, (name) => page.screenshot({ path: `/tmp/mg/${name}.png` }));
+console.log(JSON.stringify({ errors, offsite: [...offsite] }, null, 1));
+await browser.close();
+server.httpServer.close();
+process.exit(0);

@@ -1,0 +1,87 @@
+// The model of the two decisions the kernel makes by arithmetic alone.
+// `truss check` proves the `ensures` lines for every input, not for samples.
+// The program prints its answers over a grid; kernel/test.ts compares them with the TypeScript.
+
+const DAY: UInt64 = 86400000
+
+// ---- Law 8: every open due thing falls in exactly one bucket ----
+// The four open conditions below exclude each other and cover every (due, now, day_end),
+// so "exactly one" is what the postcondition says.
+enum Bucket { Closed, Overdue, Today, Week, Later }
+
+function bucket(due: UInt64, now: UInt64, day_end: UInt64, closed: Bool) -> Bucket
+    requires now <= day_end
+    ensures match result {
+        Closed => closed,
+        Overdue => closed == false and due < now,
+        Today => closed == false and due >= now and due <= day_end,
+        Week => closed == false and due > day_end and to_natural(due) <= to_natural(day_end) + 6 * 86400000,
+        Later => closed == false and to_natural(due) > to_natural(day_end) + 6 * 86400000,
+    }
+    terminates
+{
+    if closed { return Bucket.Closed }
+    if due < now { return Bucket.Overdue }
+    if due <= day_end { return Bucket.Today }
+    if due - day_end <= 6 * DAY { return Bucket.Week }
+    Bucket.Later
+}
+
+// ---- Laws 6 and 7: the gate ----
+// Effects: 0 inside, 1 read, 2 own, 3 model, 4 handoff, 5 reach, 6 work. Anything else is treated as reach.
+// Verdicts: Allow, Tap (ask the user), Deny.
+enum Verdict { Allow, Tap, Deny }
+
+function gate(effect: UInt8, tapped: Bool) -> Verdict
+    ensures match result {
+        Allow => effect <= 3 or (effect == 4 and tapped),
+        Tap => effect == 4 and tapped == false,
+        Deny => effect >= 5,
+    }
+    terminates
+{
+    if effect >= 5 { return Verdict.Deny }
+    if effect == 4 {
+        if tapped { return Verdict.Allow }
+        return Verdict.Tap
+    }
+    Verdict.Allow
+}
+
+function bucket_code(b: Bucket) -> UInt8 {
+    match b { Closed => '0', Overdue => '1', Today => '2', Week => '3', Later => '4' }
+}
+
+function verdict_code(v: Verdict) -> UInt8 {
+    match v { Allow => 'a', Tap => 't', Deny => 'd' }
+}
+
+function main() -> UInt8 effects { write_stdout } {
+    // gate: effects 0..8, untapped then tapped
+    let mutable e: UInt8 = 0
+    while e < 9 {
+        write_byte(verdict_code(gate(e, false)))
+        write_byte(verdict_code(gate(e, true)))
+        e = e + 1
+    }
+    write_byte('\n')
+    // bucket: now and day_end fixed, due swept in quarter-day steps over twelve days, open then closed
+    let now: UInt64 = 20 * DAY + 3600000
+    let day_end: UInt64 = 21 * DAY - 1
+    let mutable step: UInt64 = 0
+    while step < 48 {
+        let due: UInt64 = 18 * DAY + step * (DAY / 4)
+        write_byte(bucket_code(bucket(due, now, day_end, false)))
+        write_byte(bucket_code(bucket(due, now, day_end, true)))
+        step = step + 1
+    }
+    // the edges themselves
+    write_byte(bucket_code(bucket(now, now, day_end, false)))
+    write_byte(bucket_code(bucket(now - 1, now, day_end, false)))
+    write_byte(bucket_code(bucket(day_end, now, day_end, false)))
+    write_byte(bucket_code(bucket(day_end + 1, now, day_end, false)))
+    write_byte(bucket_code(bucket(day_end + 6 * DAY, now, day_end, false)))
+    write_byte(bucket_code(bucket(day_end + 6 * DAY + 1, now, day_end, false)))
+    write_byte('\n')
+    0
+}
