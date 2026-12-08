@@ -5,6 +5,10 @@ import { world } from "../world.ts";
 import { settings, request, now, mergeIn, blobKeys, getBlob, putBlob } from "../store.ts";
 import { SCOPES } from "./parse.ts";
 import { syncSources, syncDrive, saveForHandIn, type Api, type Local } from "./sync.ts";
+import { bundleApi, isScriptUrl, type Bundle } from "./appsScript.ts";
+
+/** Which way Google is reached. Both stay built; one is in use. */
+export const way = (): "script" | "cloud" | "off" => { const s = settings(); return s.googleWay ?? (s.googleClientId ? "cloud" : "off"); };
 
 export type Status = { state: "off" | "out" | "syncing" | "ok" | "trouble"; text: string; problems: string[] };
 let status: Status = { state: "off", text: "", problems: [] };
@@ -30,7 +34,7 @@ function loadGis(): Promise<void> {
 }
 
 /** Fetch the sign-in script ahead of the tap, so the tap itself can open Google's window. */
-export const prepare = () => { if (settings().googleClientId) void loadGis().catch(() => {}); };
+export const prepare = () => { if (way() === "cloud" && settings().googleClientId) void loadGis().catch(() => {}); };
 
 // Google gives a browser-only app a pass that lasts about an hour. It is kept on this device until then.
 type Pass = { token: string; until: number; scope: string };
@@ -77,7 +81,7 @@ async function remember() {
 // having been allowed before, closes by itself. If that fails it is not tried again for ten minutes.
 let lastQuiet = 0;
 function renewOnTap() {
-  if (!settings().googleClientId || localStorage.getItem("mg.google.was") !== "1" || !window.google?.accounts) return;
+  if (way() !== "cloud" || !settings().googleClientId || localStorage.getItem("mg.google.was") !== "1" || !window.google?.accounts) return;
   let left = 0;
   try { left = (JSON.parse(localStorage.getItem("mg.google") ?? "null")?.until ?? 0) - Date.now(); } catch { /* treated as run out */ }
   if (left > 5 * 60_000 || Date.now() - lastQuiet < 10 * 60_000) return;
@@ -91,8 +95,34 @@ const local: Local = {
 };
 
 let running = false;
+/** Through the user's own Apps Script: one question, one answer with everything, then the same sync as the other way. */
+async function syncByScript(): Promise<void> {
+  const s = settings(), url = (s.googleScript ?? "").split("?")[0];
+  if (!isScriptUrl(url)) return set({ state: "off", text: "", problems: [] });
+  running = true;
+  set({ ...status, state: "syncing", text: "Syncing…" });
+  const problems: string[] = [];
+  try {
+    const have = [...now().state.nodes.keys()].filter((id) => id.startsWith("gmail:")).slice(-60).map((id) => id.slice(6)).join(",");
+    const r = await request(`${url}?key=${encodeURIComponent(s.googleSecret ?? "")}&have=${encodeURIComponent(have)}`);
+    const text = await r.text();
+    let b: Bundle;
+    try { b = JSON.parse(text); } catch { throw new Error(r.ok ? "The script did not answer as expected. Check that it was deployed as a web app with access set to Anyone, and that you allowed it." : `The script answered ${r.status}.`); }
+    if (b.error) throw new Error(b.error === "wrong key" ? "The script has a different key. Copy the script from here again, paste it over the old one, and deploy a new version." : b.error);
+    for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${/not enabled|disabled|permission|denied|403/i.test(why) ? "Google refused. On a school account this usually means the school's admin has not allowed it. " : ""}${why.slice(0, 200)}`);
+    let budget = 12;
+    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    problems.push(...got.errors);
+  } catch (e) { problems.push(e instanceof Error ? (/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? "The script could not be reached. Check the address, and that access is set to Anyone (some schools do not allow that)." : e.message) : String(e)); }
+  running = false;
+  const at = new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  set({ state: problems.length ? "trouble" : "ok", text: "Synced " + at, problems });
+}
+
 export async function syncNow(): Promise<void> {
   if (running) return;
+  if (way() === "script") return syncByScript();
+  if (way() === "off") return set({ state: "off", text: "", problems: [] });
   const p = pass();
   if (!p) return set({ state: settings().googleClientId ? "out" : "off", text: "Connect Google", problems: [] });
   running = true;
@@ -117,8 +147,9 @@ export async function handIn(title: string, file: File): Promise<string> { retur
 /** On open and every five minutes while open. Without a valid pass it only shows "Connect Google": signing in needs a tap. */
 export function start(): void {
   document.addEventListener("pointerup", renewOnTap, true);
-  window.setInterval(() => { if (settings().googleClientId) void syncNow(); }, 5 * 60_000);
-  if (!settings().googleClientId) return;
+  window.setInterval(() => { if (way() !== "off") void syncNow(); }, 5 * 60_000);
+  if (way() === "script") { void syncNow(); return; }
+  if (way() === "off" || !settings().googleClientId) return;
   void loadGis().catch(() => {});
   void syncNow();
 }

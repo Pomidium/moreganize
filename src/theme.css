@@ -187,3 +187,5 @@ label.row { min-height: 36px; }
 .handpad-float { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); width: min(680px, calc(100vw - 32px)); }
 .handpad-float .handpad { margin: 0; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
 .handpad .note i { font-style: normal; opacity: 0.8; }
+.connect .ways { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+.connect ol .btn { height: 36px; vertical-align: middle; margin-left: 4px; }

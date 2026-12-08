@@ -133,6 +133,19 @@ like everything else.
   sits above Excalidraw's zoom controls.
 
 ## Google
+There are two ways in, chosen in Settings; both stay built and one is in use (`googleWay`: script, cloud or off).
+- **The user's own Apps Script** (src/sources/appsScript.ts): no Google Cloud project, no payment details. The user
+  pastes the script and its settings file at script.google.com and deploys it as a web app running as themselves.
+  The settings file asks for six permissions, all read-only (no Drive). The app asks the script once per sync
+  (`?key=…&have=<mail already here>`); the script answers with everything, in the shapes Google's APIs use, and
+  `bundleApi` serves that to the same `syncSources` the other way uses. The script checks a key the app made up.
+  For the gate, a GET to exactly the address the user set is a read; any other script address, or a POST, is refused.
+  The gate cannot see inside a script: what keeps this one to reading is its own code and its read-only permissions.
+  Not in this way: the Drive mirror and "put my file in my Drive". No hourly sign-in.
+- **A Google Cloud client ID** (below), as before.
+Checked only against stand-ins: the real script text is run in Node and in the browser check with Google's script
+services played from fixtures (mail bodies as bytes, as Apps Script hands them over). It has never run at Google.
+
 - Asked for: gmail.readonly, classroom.courses.readonly, classroom.coursework.me.readonly, classroom.announcements.readonly,
   classroom.student-submissions.me.readonly, calendar.readonly, drive.file. A test fails if the list changes.
 - Ids are stable (gmail:<id>, classroom:<course>:<work>, calendar:<id>, material:<url>), so the same item is one node.
@@ -162,7 +175,7 @@ like everything else.
   right course with no input; flatten + read + file about 0.7 s on this Mac. An uploaded PDF and an uploaded
   picture are read and found by their words. Nothing is fetched from another site (the recogniser and its
   English data are served by the app: `npm run assets` copies them into public/ocr).
-- Google against the stand-in (scripts/google-steps.mjs): 14 of 14 steps pass: sign-in asks for the seven
+- Google against the stand-in (scripts/google-steps.mjs): 19 of 19 steps pass, the script way (4) and the Cloud way (15): sign-in asks for the seven
   permissions, mail/assignments/announcements/events appear and are filed, Due is right, the log is mirrored to Drive,
   hand-in saves the file and opens Classroom only from a tap, send/turn-in/share are refused before leaving, a second
   sync writes nothing. Not checked: a real Google account, a school's admin policy, Google's real sign-in window.

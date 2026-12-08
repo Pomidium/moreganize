@@ -10,9 +10,9 @@ export class Refused extends Error {
 }
 
 /** `modelHost` is the host of the AI provider the user chose; `tapped` is set only by a tap handler. */
-export async function request(modelHost: string, url: string, init: RequestInit = {}): Promise<Response> {
+export async function request(modelHost: string, url: string, init: RequestInit = {}, script = ""): Promise<Response> {
   const method = init.method ?? "GET";
-  const effect = classify(method, url, modelHost);
+  const effect = classify(method, url, modelHost, script);
   if (gate(effect, false) !== "allow") throw new Refused(effect, method + " " + url.split("?")[0]);
   return fetch(url, init);
 }

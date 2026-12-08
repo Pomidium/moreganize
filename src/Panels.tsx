@@ -176,7 +176,7 @@ export function SettingsSheet(props: { onClose(): void }) {
         <label><span className="label">Model</span><input className="field" value={s.model} onChange={(e) => up({ model: e.target.value.trim() })} placeholder="a small, fast model is enough" autoCapitalize="none" /></label>
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
         <div className="row" style={{ marginTop: 14 }}><button className="btn" onClick={test} disabled={!s.key}>Test</button><span className="hint" style={{ margin: 0 }}>{note}</span></div>
-        <ConnectGoogle clientId={s.googleClientId} onClientId={(v) => up({ googleClientId: v })} />
+        <ConnectGoogle s={s} up={up} />
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn" onClick={save}>Save a copy</button>

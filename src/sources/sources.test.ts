@@ -134,3 +134,42 @@ test("handing in saves a copy to the app's Drive folder and calls nothing at Cla
   assert.equal(g.files.get(f.parents[0])!.name, "moreganize");
   assert.ok(g.calls.every((c) => new URL(c.url).host === "www.googleapis.com" && classify(c.method, c.url, "x") !== "reach"));
 });
+
+test("the other way in, the user's own script: the same things arrive, filed the same, reading only", async () => {
+  const { SCRIPT, MANIFEST, scriptFor, bundleApi, isScriptUrl } = await import("./appsScript.ts");
+  const { runScript } = await import("./fixtures.ts");
+  const manifest = JSON.parse(MANIFEST);
+  assert.equal(manifest.oauthScopes.length, 6);
+  for (const s of manifest.oauthScopes) assert.ok(SCOPES.includes(s) && s.endsWith(".readonly"), s); // a subset of what the other way asks, all of it read-only: no Drive, no send
+  assert.ok(!/GmailApp|MailApp|sendEmail|\.send\(|create\(|patch\(|update\(|delete\(|remove\(|insert\(|UrlFetchApp|DriveApp/.test(SCRIPT), "the script has no call that sends or changes anything");
+  const script = scriptFor("secret123");
+  assert.ok(script.includes('var KEY = "secret123";'));
+  assert.equal(JSON.parse(runScript(script, { key: "nope" })).error, "wrong key");
+  assert.equal(JSON.parse(runScript(script, {})).error, "wrong key");
+  assert.ok(isScriptUrl("https://script.google.com/macros/s/AKfycb_x-1/exec") && !isScriptUrl("https://script.google.com/home") && !isScriptUrl("https://evil.example/macros/s/x/exec"));
+
+  const d = device("ipad");
+  const viaScript = (have = "") => syncSources(bundleApi(JSON.parse(runScript(script, { key: "secret123", have }))), d.w, { now: NOW, take: (n) => take(d.w, n, false) });
+  const first = await viaScript();
+  assert.deepEqual(first.errors, []);
+  // exactly what the Google Cloud way brings in, from the same Google
+  const cloud = device("mac");
+  await cloud.sync(fakeGoogle());
+  const picture = (w: typeof d.w) => { const s = w.snap().state; return [...s.nodes.values()].map((n) => `${n.id}|${n.title}|${n.text}|${[...(s.tags.get(n.id) ?? [])].sort()}|${s.fields.get(n.id)?.get("done") ?? ""}`).sort(); };
+  assert.deepEqual(picture(d.w), picture(cloud.w));
+  assert.equal(d.w.snap().state.nodes.get("gmail:m3")!.text, "Robotics club meets Friday & Monday.\nCafé at 4 – bring a laptop", "bytes from Apps Script are read as text, accents and all");
+  // again, telling the script which mail is already here: it sends none of it, and nothing is written
+  const before = d.w.events.length;
+  const again = JSON.parse(runScript(script, { key: "secret123", have: "m1,m2,m3" }));
+  assert.equal(again.mail.length, 0);
+  const second = await viaScript("m1,m2,m3");
+  assert.deepEqual([second.added, second.updated, d.w.events.length - before], [0, 0, 0]);
+  // a school that refuses Classroom: the script says so, and mail and calendar still arrive
+  const school = JSON.parse(runScript(script, { key: "secret123" }, { blocked: true }));
+  assert.match(school.errors.classroom, /does not have permission/);
+  const d2 = device("phone");
+  await syncSources(bundleApi(school), d2.w, { now: NOW, take: (n) => take(d2.w, n, false) });
+  const kinds = [...d2.w.snap().state.nodes.values()].map((n) => n.kind);
+  assert.deepEqual([kinds.filter((k) => k === "email").length, kinds.filter((k) => k === "event").length, kinds.filter((k) => k === "assignment").length], [3, 2, 0]);
+  assert.equal((await bundleApi(school)("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST" })).status, 403);
+});

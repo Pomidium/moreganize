@@ -25,8 +25,11 @@ Everything is in the menu at the top left, under **Settings**.
 
 - **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. A small, fast model is enough. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.
-- **Google.** Settings walks through making a client ID (about ten minutes, once). The app asks only to read mail,
-  Classroom and calendar, and to write files it makes itself in a `moreganize` folder in your Drive.
+- **Google** (mail, Classroom, calendar), two ways, both read-only; Settings walks through each:
+  - *Your own script*: paste a small script into script.google.com and deploy it. No Google Cloud, no payment details.
+  - *Google Cloud client ID*: also backs your data up to a `moreganize` folder in your Drive. Some accounts are asked
+    for payment details; someone else can make the ID for you.
+  - Or not connected: add things with Scan and + Add.
 - **Where keys live.** In this browser on this device only. They are never synced, and never in this repository.
 
 ## Using it

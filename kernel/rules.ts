@@ -54,12 +54,14 @@ export function gate(effect: Effect, tapped: boolean): Verdict {
 }
 
 /** Class of a web request. Anything not recognised as a read, an own-folder write or the model is "reach". */
-export function classify(method: string, url: string, modelHost: string): Effect {
+export function classify(method: string, url: string, modelHost: string, script = ""): Effect {
   let u: URL;
   try { u = new URL(url); } catch { return "reach"; }
   if (u.protocol !== "https:") return "reach";
   if (u.host === modelHost) return "model";
   const m = method.toUpperCase();
+  // the user's own Apps Script (the one address they set, and only asked, never told): a read
+  if (script && m === "GET" && u.host === "script.google.com" && /^\/macros\/s\/[\w-]+\/exec$/.test(u.pathname) && u.origin + u.pathname === script.split("?")[0]) return "read";
   const google = u.host === "www.googleapis.com" || u.host.endsWith(".googleapis.com");
   if (!google) return "reach";
   const p = u.pathname;

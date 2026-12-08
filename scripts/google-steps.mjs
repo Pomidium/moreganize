@@ -6,7 +6,9 @@ export default async function (page, shot) {
   const check = (name, ok, extra = "") => results.push(`${ok ? "PASS" : "FAIL"}  ${name}${extra ? "  (" + extra + ")" : ""}`);
   const g = fakeGoogle();
   const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
-  const asked = [];
+  const asked = [], scriptAsked = [];
+  const { scriptFor } = await import("../src/sources/appsScript.ts");
+  const { runScript } = await import("../src/sources/fixtures.ts");
   await page.setRequestInterception(true);
   page.on("request", async (req) => {
     const u = new URL(req.url());
@@ -21,15 +23,50 @@ export default async function (page, shot) {
       const a = g.handle(req.method(), req.url(), body);
       return req.respond({ status: a.status, contentType: a.type, headers: cors, body: a.body });
     }
+    if (u.host === "script.google.com") { // the user's Apps Script, standing in: the real script text, run against the same stand-in Google
+      scriptAsked.push(req.method() + " " + u.pathname + " have=" + (u.searchParams.get("have") ?? ""));
+      return req.respond({ status: 200, contentType: "application/json", headers: cors, body: runScript(scriptFor(page.__scriptKey ?? ""), Object.fromEntries(u.searchParams)) });
+    }
     req.continue();
   });
   const click = (label) => page.evaluate((l) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().toLowerCase().startsWith(l))?.click(), label);
   // Settings: the instructions, then a client ID
   await page.click(".main-menu-trigger"); await wait(300);
   await page.evaluate(() => [...document.querySelectorAll(".dropdown-menu-item")].find((b) => b.textContent.includes("Settings"))?.click()); await wait(400);
+  const ways = await page.evaluate(() => [...document.querySelectorAll(".connect .ways button")].map((b) => b.textContent + (b.classList.contains("on") ? "*" : "")));
+
+  // ---- way 1: your own script (no Google Cloud) ----
+  const SCRIPT_URL = "https://script.google.com/macros/s/AKfycb_test-1/exec";
+  await page.evaluate(() => [...document.querySelectorAll(".connect .ways button")].find((b) => b.textContent === "Your own script").click()); await wait(400);
+  await page.evaluate(() => { window.__clip = {}; navigator.clipboard.writeText = async (t) => { window.__clip.last = t; }; });
+  await page.evaluate(() => [...document.querySelectorAll(".connect ol button")].find((b) => b.textContent === "Copy the script").click()); await wait(200);
+  const copiedScript = await page.evaluate(() => window.__clip.last);
+  page.__scriptKey = copiedScript.match(/var KEY = "([a-z0-9]+)";/)?.[1];
+  await page.evaluate(() => [...document.querySelectorAll(".connect ol button")].find((b) => b.textContent === "Copy the settings file").click()); await wait(200);
+  const copiedManifest = await page.evaluate(() => window.__clip.last);
+  check("Settings offers the ways side by side; the script way hands over a script with its own key, and a read-only settings file", ways.length === 3 && (page.__scriptKey ?? "").length >= 16 && JSON.parse(copiedManifest).oauthScopes.every((x) => x.endsWith(".readonly")), ways.join(" | ") + " | key " + (page.__scriptKey ?? "").length + " characters");
+  await page.type('.connect input[aria-label="script address"]', "https://script.google.com/home"); await wait(200);
+  const wrongUrl = await page.evaluate(() => document.querySelector(".connect .problem")?.textContent ?? "");
+  await page.evaluate(() => document.querySelector('.connect input[aria-label="script address"]').select()); await page.keyboard.press("Backspace");
+  await page.type('.connect input[aria-label="script address"]', SCRIPT_URL); await wait(200);
+  await shot("g0-script");
+  await page.evaluate(() => [...document.querySelectorAll(".connect button")].find((b) => b.textContent === "Check and sync").click());
+  await page.waitForFunction(() => /Synced/.test(document.querySelector(".connect")?.innerText ?? ""), { timeout: 8000 });
+  const viaScript = await page.evaluate(() => { const s = window.moreganize.now().state, kinds = {}; for (const n of s.nodes.values()) kinds[n.kind] = (kinds[n.kind] ?? 0) + 1; return { kinds, w1: [...(s.tags.get("classroom:1001:w1") ?? [])], done: s.fields.get("classroom:1002:w3")?.get("done"), problems: [...document.querySelectorAll(".connect .problem")].map((p) => p.textContent) }; });
+  check("through the script: mail, assignments, announcements and events arrive and are filed, with one question to Google", /not a web app address/.test(wrongUrl) && viaScript.kinds.email === 3 && viaScript.kinds.assignment === 4 && viaScript.kinds.event === 2 && viaScript.w1.includes("course/biology-p3") && viaScript.done === "1" && viaScript.problems.length === 0 && scriptAsked.length === 1 && asked.length === 0, JSON.stringify(viaScript.kinds) + " | " + scriptAsked.join(" ; "));
+  const n0s = await page.evaluate(() => window.moreganize.now().log.size);
+  await page.evaluate(() => window.moreganize.google.syncNow()); await wait(500);
+  const n1s = await page.evaluate(() => window.moreganize.now().log.size);
+  check("syncing through the script again asks only for new mail and writes nothing", n0s === n1s && /have=m1,m2,m3$/.test(scriptAsked.at(-1) ?? ""), `${n0s} events before and after | ${scriptAsked.at(-1)}`);
+  const other = await page.evaluate(async () => { try { await window.moreganize.request("https://script.google.com/macros/s/SOMEONE_ELSES/exec"); return "SENT"; } catch (e) { return e.message.slice(0, 28); } });
+  const post = await page.evaluate(async (u) => { try { await window.moreganize.request(u, { method: "POST", body: "x" }); return "SENT"; } catch (e) { return e.message.slice(0, 28); } }, SCRIPT_URL);
+  check("only your own script's address may be asked, and only asked", other.startsWith("moreganize does not do this") && post.startsWith("moreganize does not do this"), other + " / " + post);
+
+  // ---- way 2: a Google Cloud client ID (kept as it was) ----
+  await page.evaluate(() => [...document.querySelectorAll(".connect .ways button")].find((b) => b.textContent === "Google Cloud ID").click()); await wait(400);
   const steps = await page.evaluate(() => ({ n: document.querySelectorAll(".connect ol li").length, origin: document.querySelector(".connect ol code")?.textContent }));
   check("Settings shows the steps for a client ID with this page's own address", steps.n === 5 && steps.origin === "http://localhost:4517", JSON.stringify(steps));
-  await page.type(".connect input.field", "1234-test.apps.googleusercontent.com"); await wait(500);
+  await page.type('.connect input[aria-label="client ID"]', "1234-test.apps.googleusercontent.com"); await wait(500);
   await shot("g1-settings");
   await page.evaluate(() => [...document.querySelectorAll(".connect button")].find((b) => b.textContent === "Connect").click());
   await page.waitForFunction(() => /Synced/.test(document.querySelector(".connect")?.innerText ?? ""), { timeout: 30000 });

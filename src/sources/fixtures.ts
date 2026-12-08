@@ -113,3 +113,22 @@ export function fakeGoogle(opt: { blocked?: boolean } = {}) {
   };
   return { calls, files, handle, api };
 }
+
+/**
+ * Apps Script, standing in: runs the real script text with Google's script services played from the same fixtures.
+ * `blocked` plays a school that refuses Classroom. Mail bodies are handed over as bytes, as Apps Script does.
+ */
+export function runScript(script: string, query: Record<string, string>, opt: { blocked?: boolean } = {}): string {
+  const bytes = (o: unknown): unknown => (Array.isArray(o) ? o.map(bytes) : o && typeof o === "object"
+    ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === "data" && typeof v === "string" ? [...atob(v.replace(/-/g, "+").replace(/_/g, "/"))].map((c) => c.charCodeAt(0)) : bytes(v)])) : o);
+  const refuse = () => { throw new Error("GoogleJsonResponseException: API call to classroom.courses.list failed with error: The caller does not have permission"); };
+  const Classroom = { Courses: {
+    list: () => (opt.blocked ? refuse() : { courses: COURSES }),
+    CourseWork: { list: (id: string) => ({ courseWork: WORK[id] }), StudentSubmissions: { list: (id: string) => ({ studentSubmissions: SUBMISSIONS[id] }) } },
+    Announcements: { list: (id: string) => (POSTS[id]?.length ? { announcements: POSTS[id] } : {}) } } };
+  const Calendar = { Events: { list: () => ({ items: EVENTS }) } };
+  const Gmail = { Users: { Messages: { list: () => ({ messages: MAIL.map((m) => ({ id: m.id, threadId: m.threadId })) }), get: (_me: string, id: string) => bytes(MAIL.find((m) => m.id === id)) } } };
+  const ContentService = { MimeType: { JSON: "json" }, createTextOutput: (text: string) => ({ text, setMimeType() { return this; } }) };
+  const doGet = new Function("Classroom", "Calendar", "Gmail", "ContentService", script + "\nreturn doGet;")(Classroom, Calendar, Gmail, ContentService);
+  return doGet({ parameter: query }).text;
+}

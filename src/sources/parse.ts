@@ -24,7 +24,8 @@ function b64(data: string): string {
 }
 function part(p: Json | undefined, mime: string): string {
   if (!p) return "";
-  if (p.mimeType === mime && p.body?.data) return b64(p.body.data);
+  // (through Apps Script the bytes arrive already decoded, as a list of numbers)
+  if (p.mimeType === mime && p.body?.data) return typeof p.body.data === "string" ? b64(p.body.data) : new TextDecoder().decode(Uint8Array.from(p.body.data as number[], (n) => n & 255));
   for (const q of p.parts ?? []) { const t = part(q, mime); if (t) return t; }
   return "";
 }

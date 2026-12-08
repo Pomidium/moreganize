@@ -98,7 +98,7 @@ export function settings(): Settings {
 }
 export function saveSettings(s: Settings) { localStorage.setItem("mg.settings", JSON.stringify(s)); }
 /** The app's way out: every module asks through this. */
-export const request = (url: string, init?: RequestInit) => gated(modelHost(), url, init);
+export const request = (url: string, init?: RequestInit) => gated(modelHost(), url, init, settings().googleScript ?? "");
 export const modelHost = () => { try { return new URL(settings().baseUrl).host; } catch { return ""; } };
 
 export const field = (s: State, node: string, name: string) => s.fields.get(node)?.get(name);
