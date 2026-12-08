@@ -6,6 +6,7 @@ import { slug } from "../kernel/sort.ts";
 import { commit, getBlob, now, settings, saveSettings, mergeIn, request } from "./store.ts";
 import { complete, PRESETS, type Settings } from "./providers.ts";
 import { when } from "./cards.ts";
+import { ConnectGoogle, HandIn } from "./Google.tsx";
 
 const tagName = (t: string) => t.toLowerCase().trim().replace(/^#/, "").split("/").map(slug).filter(Boolean).join("/");
 
@@ -58,7 +59,8 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
         </section>
       )}
       {url && <img className="preview" src={url} alt="" />}
-      {n.meta.link && <section><a className="btn" href={n.meta.link} target="_blank" rel="noreferrer">Open the original</a></section>}
+      {n.kind === "assignment" && /^https:\/\/classroom\.google\.com\//.test(n.meta.link ?? "") && <HandIn node={n} />}
+      {n.meta.link && n.kind !== "assignment" && <section><a className="btn" href={n.meta.link} target="_blank" rel="noreferrer">Open the original</a></section>}
       {n.text && <section><div className="label">Text</div><div className="excerpt">{n.text.slice(0, 1500)}</div></section>}
       {Object.keys(n.meta).filter((k) => !["link", "due"].includes(k)).length > 0 && (
         <section><div className="label">Details</div><div className="excerpt">{Object.entries(n.meta).filter(([k]) => !["link", "due"].includes(k)).map(([k, v]) => `${k}: ${v}`).join("\n")}</div></section>
@@ -130,7 +132,7 @@ export function SettingsSheet(props: { onClose(): void }) {
         <label><span className="label">Model</span><input className="field" value={s.model} onChange={(e) => up({ model: e.target.value.trim() })} placeholder="a small, fast model is enough" autoCapitalize="none" /></label>
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
         <div className="row" style={{ marginTop: 14 }}><button className="btn" onClick={test} disabled={!s.key}>Test</button><span className="hint" style={{ margin: 0 }}>{note}</span></div>
-        <label><span className="label">Google client ID</span><input className="field" value={s.googleClientId} onChange={(e) => up({ googleClientId: e.target.value.trim() })} placeholder="for Gmail, Classroom and Drive" autoCapitalize="none" /></label>
+        <ConnectGoogle clientId={s.googleClientId} onClientId={(v) => up({ googleClientId: v })} />
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn" onClick={save}>Save a copy</button>

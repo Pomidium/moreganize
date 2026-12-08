@@ -198,6 +198,15 @@ test("finding is fast and small enough for a cheap model", () => {
   assert.ok(shown.length < 4000);
 });
 
+test("law 1 for a thing that changed at its source: the same id added twice gives the same node on every device", () => {
+  const a = pen("a"), b = pen("b", 5);
+  const older = a("source", { op: "add", node: { ...node(1), title: "due Friday" } });
+  const newer = b("source", { op: "add", node: { ...node(1), title: "due Monday" } });
+  const one = materialize(new Map([[older.id, older], [newer.id, newer]])), two = materialize(new Map([[newer.id, newer], [older.id, older]]));
+  assert.equal(one.nodes.get("n1")!.title, "due Monday");
+  assert.equal(fingerprint(one), fingerprint(two));
+});
+
 test("undo: reverting a batch equals the batch never having happened", () => {
   for (let seed = 1; seed <= 500; seed++) {
     const [a, b, c] = randomLogs(seed);
@@ -231,6 +240,9 @@ test("laws 6 and 7: the gate refuses what reaches other people, and unknown requ
   assert.equal(cls("POST", "https://radius.pi.dev/v1/messages"), "model");
   assert.equal(cls("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"), "own");
   assert.equal(cls("POST", "https://www.googleapis.com/calendar/v3/calendars/primary/events"), "own");
+  assert.equal(cls("GET", "https://classroom.googleapis.com/v1/courses/1/courseWork/-/studentSubmissions?userId=me"), "read");
+  assert.equal(cls("GET", "https://www.googleapis.com/drive/v3/files/abc?alt=media"), "read");
+  assert.equal(cls("POST", "https://www.googleapis.com/drive/v3/files?fields=id"), "own");
   for (const [m, u] of [
     ["POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"],
     ["POST", "https://gmail.googleapis.com/gmail/v1/users/me/drafts"],
@@ -240,6 +252,10 @@ test("laws 6 and 7: the gate refuses what reaches other people, and unknown requ
     ["POST", "https://classroom.googleapis.com/v1/courses/1/courseWork/2/studentSubmissions/3:turnIn"],
     ["POST", "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all"],
     ["POST", "https://chat.googleapis.com/v1/spaces/x/messages"],
+    ["POST", "https://classroom.googleapis.com/v1/courses/1/courseWork/2/studentSubmissions/3:modifyAttachments"],
+    ["PATCH", "https://classroom.googleapis.com/v1/courses/1/courseWork/2/studentSubmissions/3"],
+    ["POST", "https://gmail.googleapis.com/gmail/v1/users/me/messages/abc/modify"],
+    ["DELETE", "https://gmail.googleapis.com/gmail/v1/users/me/messages/abc"],
     ["POST", "https://discord.com/api/webhooks/1/2"],
     ["GET", "https://evil.example/?q=my+email"],
     ["POST", "http://radius.pi.dev/v1/messages"],

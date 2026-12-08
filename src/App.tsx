@@ -5,6 +5,7 @@ import { ask, boardTitle, HOME, posField, CARD } from "./agent.ts";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
 import { Detail, Due, SettingsSheet, dueNow } from "./Panels.tsx";
 import { Scanner } from "./Scanner.tsx";
+import { GoogleStatus } from "./Google.tsx";
 import { commit, useStore, settings, field, now } from "./store.ts";
 import { world, bringFile, currentBoard } from "./world.ts";
 
@@ -91,6 +92,7 @@ export function App() {
       <button className="btn" onClick={() => files.current?.click()}>+ Add</button>
       <button className={"btn" + (mode === "graph" ? " on" : "")} onClick={() => setMode(mode === "graph" ? "board" : "graph")}>Graph</button>
       <button className={"btn" + (due ? " on" : "")} onClick={() => setDue(!due)}>Due{dueCount > 0 && <span className="count">{dueCount}</span>}</button>
+      <GoogleStatus />
     </div>
   );
   const menu = (

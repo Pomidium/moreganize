@@ -4,10 +4,11 @@ import { App } from "./App.tsx";
 import * as store from "./store.ts";
 import * as w from "./world.ts";
 import { ask, take } from "./agent.ts";
+import * as google from "./sources/google.ts";
 
 declare global { interface Window { EXCALIDRAW_ASSET_PATH: string; moreganize: unknown } }
 window.EXCALIDRAW_ASSET_PATH = new URL("./", location.href).href; // the whiteboard's fonts come from this app, not from elsewhere
 // An open handle on the running system, for tinkering from the console.
-window.moreganize = { ...store, ...w, ask: (q: string) => ask(w.world, q), take: (n: Parameters<typeof take>[1]) => take(w.world, n) };
+window.moreganize = { ...store, ...w, google, ask: (q: string) => ask(w.world, q), take: (n: Parameters<typeof take>[1]) => take(w.world, n) };
 
-void store.load().then(() => createRoot(document.getElementById("root")!).render(<App />));
+void store.load().then(() => createRoot(document.getElementById("root")!).render(<App />)).then(() => google.start());

@@ -8,7 +8,7 @@
     "dev": "node scripts/assets.mjs && vite",
     "build": "node scripts/assets.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test kernel/test.ts src/*.test.ts src/scanner/*.test.ts",
+    "test": "node --test kernel/test.ts src/*.test.ts src/scanner/*.test.ts src/sources/*.test.ts",
     "assets": "node scripts/assets.mjs"
   },
   "dependencies": {

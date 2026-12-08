@@ -31,7 +31,9 @@ async function seeded(complete: (a: Ask) => Promise<Reply> = never) {
 }
 
 test("the app's only door to the network is the gate", () => {
-  for (const f of readdirSync(new URL(".", import.meta.url))) {
+  const files = readdirSync(new URL(".", import.meta.url), { recursive: true }) as string[];
+  assert.ok(files.some((f) => f.startsWith("sources/")), "the sources are checked too");
+  for (const f of files) {
     if (!/\.(ts|tsx)$/.test(f) || f === "gate.ts" || f.endsWith(".test.ts")) continue;
     const src = readFileSync(new URL(f, import.meta.url), "utf8");
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket\(|sendBeacon|EventSource\(/.test(src), f + " reaches the network without the gate");

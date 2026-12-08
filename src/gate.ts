@@ -16,3 +16,12 @@ export async function request(modelHost: string, url: string, init: RequestInit 
   if (gate(effect, false) !== "allow") throw new Refused(effect, method + " " + url.split("?")[0]);
   return fetch(url, init);
 }
+
+/** Handing in: the app only opens the assignment's own page, and only from the user's tap. Pressing Turn in is theirs. */
+export function handoff(tapped: boolean, link: string): boolean {
+  let host = "";
+  try { host = new URL(link).host; } catch { return false; }
+  if (host !== "classroom.google.com" || gate("handoff", tapped) !== "allow") return false;
+  window.open(link, "_blank", "noopener");
+  return true;
+}

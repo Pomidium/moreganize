@@ -4,17 +4,23 @@ import { buildIndex } from "../kernel/find.ts";
 import type { World } from "./agent.ts";
 import type { Ask, Reply } from "./providers.ts";
 
-export function memoryWorld(complete: (ask: Ask) => Promise<Reply>, clock = Date.parse("2026-12-07T16:00:00")) {
+export function memoryWorld(complete: (ask: Ask) => Promise<Reply>, clock = Date.parse("2026-12-07T16:00:00"), device = "m") {
   let log: Log = new Map();
   let n = 0;
   let board = "board:home";
-  const world: World & { log(): Log; events: Event[] } = {
+  const world: World & { log(): Log; events: Event[]; mergeIn(events: Event[]): number } = {
     events: [],
     log: () => log,
+    mergeIn(events) {
+      const fresh = events.filter((e) => !log.has(e.id));
+      log = new Map(log);
+      for (const e of fresh) { log.set(e.id, e); if (e.stamp[0] > n) n = e.stamp[0]; }
+      return fresh.length;
+    },
     snap() { const state = materialize(log); return { log, state, index: buildIndex(state) }; },
     commit(actor, ops: Op[], batch) {
       log = new Map(log);
-      for (const op of ops) { n += 1; const e: Event = { id: "m:" + n, stamp: [n, "m"], actor, batch, ...op }; log.set(e.id, e); world.events.push(e); }
+      for (const op of ops) { n += 1; const e: Event = { id: device + ":" + n, stamp: [n, device], actor, batch, ...op }; log.set(e.id, e); world.events.push(e); }
       const b = materialize(log).fields.get("app")?.get("board");
       if (b) board = b;
     },

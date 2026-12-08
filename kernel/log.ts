@@ -62,7 +62,13 @@ export function materialize(log: Log): State {
     nodes: new Map(), tags: new Map(), byTag: new Map(), edges: [],
     fields: new Map(), userTagged: new Set(), userUntagged: new Set(),
   };
-  for (const e of live) if (e.op === "add" && !s.nodes.has(e.node.id)) s.nodes.set(e.node.id, e.node);
+  // The same id added more than once (a mail or an assignment that changed at its source): the newest stamp is the node.
+  const added = new Map<string, Stamp>();
+  for (const e of live) {
+    if (e.op !== "add") continue;
+    const seen = added.get(e.node.id);
+    if (!seen || newer(e.stamp, seen)) { added.set(e.node.id, e.stamp); s.nodes.set(e.node.id, e.node); }
+  }
 
   const edgeKeys = new Set<string>();
   const stamps = new Map<string, Stamp>();
@@ -96,7 +102,7 @@ export function materialize(log: Log): State {
 export function fingerprint(s: State): string {
   const sorted = <T>(xs: Iterable<T>) => [...xs].sort();
   return JSON.stringify({
-    nodes: sorted(s.nodes.keys()),
+    nodes: sorted(s.nodes.keys()).map((id) => [id, s.nodes.get(id)!.title, s.nodes.get(id)!.text.length]),
     tags: sorted(s.tags.keys()).map((n) => [n, sorted(s.tags.get(n)!)]),
     edges: s.edges,
     fields: sorted(s.fields.keys()).map((n) => [n, sorted(s.fields.get(n)!.entries()).map(String)]),

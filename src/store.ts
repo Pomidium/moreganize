@@ -1,5 +1,5 @@
 // The one place the event set lives while the app runs, and where it is kept on the device.
-import { createStore, get, set, setMany, values, del } from "idb-keyval";
+import { createStore, get, set, setMany, values, del, keys } from "idb-keyval";
 import { useSyncExternalStore } from "react";
 import { materialize, type Actor, type Event, type Log, type Op, type State } from "../kernel/log.ts";
 import { buildIndex, type Index } from "../kernel/find.ts";
@@ -66,6 +66,7 @@ export function useStore() {
 // Files (scans, uploads, board ink) are kept beside the events, by id.
 export const putBlob = (id: string, data: Blob | string) => set(id, data, blobsDb);
 export const getBlob = (id: string) => get<Blob | string>(id, blobsDb);
+export const blobKeys = () => keys<string>(blobsDb);
 export const dropBlob = (id: string) => del(id, blobsDb);
 
 // Settings stay on this device and are never synced: they hold the key.

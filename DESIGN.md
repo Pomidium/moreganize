@@ -56,11 +56,29 @@ reach, work. reach and work are refused; anything unrecognised is reach.
 | src/scanner/scan.ts | detect corners, flatten, clean (WebAssembly) | yes |
 | src/Scanner.tsx | camera or photo, corner handles, clean/original, pages, save | no |
 | src/text.ts | words out of pictures (tesseract.js) and PDFs (pdf.js), on the device | no |
+| src/sources/parse.ts | Google's answers into nodes with stable ids; the list of permissions asked for | yes |
+| src/sources/sync.ts | Classroom, Calendar, Gmail in (read only); the event log and files mirrored to a Drive folder; the hand-in copy | yes |
+| src/sources/fixtures.ts | a stand-in Google shaped like the public API documents, for the tests | yes |
+| src/sources/google.ts, src/Google.tsx | sign-in in the browser, sync on open and every 5 minutes, top-bar status, Settings steps, Hand in | no |
 | src/App.tsx, Panels.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
 
 A board is a node; a card's place on it is the field `at:<board>` on the thing. Theme variables are fields
 `theme:<variable>` on `app`. A self-made tool is a node of kind `extension`. So layout, look and tools sync and undo
 like everything else.
+
+## Google
+- Asked for: gmail.readonly, classroom.courses.readonly, classroom.coursework.me.readonly, classroom.announcements.readonly,
+  classroom.student-submissions.me.readonly, calendar.readonly, drive.file. A test fails if the list changes.
+- Ids are stable (gmail:<id>, classroom:<course>:<work>, calendar:<id>, material:<url>), so the same item is one node.
+  When an item changes at Google it is added again and the newest stamp is the node (kernel/log.ts; law 1 still holds, tested).
+- Turned in at Classroom sets done. A calendar event whose time has passed is closed.
+- Drive: a folder "moreganize" holding events-*.json segments and blob-<id> files. Pull merges every segment not yet
+  read; push uploads the events the folder lacks, remembered per folder as a counter per device, so another account's
+  empty folder receives the whole log. Board ink is not mirrored yet: it stays on the device it was drawn on.
+- Hand in: the app saves a copy of the chosen file to that folder and opens the assignment page, only from a real tap
+  (gate "handoff") and only to classroom.google.com. It has no call that turns work in.
+- Outside the gate by necessity: Google's sign-in script (accounts.google.com/gsi/client), loaded once a client ID is set.
+- The sign-in lasts about an hour (Google's rule for apps with no server); after that, one tap on Connect Google.
 
 ## Measured (2026-12-07)
 - Finding at 10,000 things: about 1 ms per find; the model reads about 1,200 characters (tag list + 10 results).
@@ -75,10 +93,15 @@ like everything else.
   right course with no input; flatten + read + file about 0.7 s on this Mac. An uploaded PDF and an uploaded
   picture are read and found by their words. Nothing is fetched from another site (the recogniser and its
   English data are served by the app: `npm run assets` copies them into public/ocr).
+- Google against the stand-in (scripts/google-steps.mjs): 14 of 14 steps pass: sign-in asks for the seven
+  permissions, mail/assignments/announcements/events appear and are filed, Due is right, the log is mirrored to Drive,
+  hand-in saves the file and opens Classroom only from a tap, send/turn-in/share are refused before leaving, a second
+  sync writes nothing. Not checked: a real Google account, a school's admin policy, Google's real sign-in window.
 - Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
 
 ## Check it
     node scripts/shot.mjs scripts/scan-steps.mjs          # the scanner, start to finish
+    node scripts/shot.mjs scripts/google-steps.mjs        # Google, against a stand-in
     CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model
     npm test                                              # kernel laws + agent
