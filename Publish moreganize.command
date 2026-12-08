@@ -9,7 +9,7 @@ git push -q -u origin HEAD:main || exit 1
 [ -d node_modules ] || npm install
 npm run build || exit 1
 tmp=$(mktemp -d) && cp -R dist/. "$tmp" && touch "$tmp/.nojekyll"
-( cd "$tmp" && git init -q -b gh-pages && git add -A && git -c user.name="$who" -c user.email="$who@users.noreply.github.com" commit -q -m "Publish" && git push -q -f "$(git -C "$OLDPWD" remote get-url origin)" gh-pages ) || exit 1
+( cd "$tmp" && git init -q -b gh-pages && git add -A && git -c user.name="pomid" -c user.email="274931886+Pomidium@users.noreply.github.com" commit -q -m "Publish" && git push -q -f "$(git -C "$OLDPWD" remote get-url origin)" gh-pages ) || exit 1
 rm -rf "$tmp"
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
 gh api "repos/$repo/pages" >/dev/null 2>&1 || gh api -X POST "repos/$repo/pages" -f "source[branch]=gh-pages" -f "source[path]=/" >/dev/null
