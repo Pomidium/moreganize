@@ -164,3 +164,14 @@ label.row { min-height: 36px; }
 .pager .n { font-family: var(--font-ui); font-size: var(--text-xs); color: var(--muted-foreground); padding: 0 4px; white-space: nowrap; }
 .say-what { display: flex; gap: 8px; }
 .scanner footer .field { width: min(320px, 100%); height: 44px; }
+
+/* writing a request by hand; things the agent built */
+.handpad { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.5); margin-bottom: 8px; height: 132px; }
+.handpad canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; border-radius: inherit; }
+.handpad .note { position: absolute; left: 14px; top: 10px; pointer-events: none; color: var(--muted-foreground); font-size: var(--text-sm); }
+.handpad .row { position: absolute; right: 6px; top: 4px; gap: 0; }
+.panel.widget { top: auto; left: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 320px; max-height: none; z-index: 7; padding-bottom: 8px; }
+.panel.widget iframe { width: 100%; height: 300px; border: 0; border-radius: var(--radius); margin-top: 8px; background: var(--card); display: block; }
+.app.narrow .panel.widget { top: auto; bottom: calc(150px + env(safe-area-inset-bottom)); max-height: none; }
+.app.tworow .panel.widget { top: auto; max-height: none; }
+.ask form .btn.plain { min-width: 40px; justify-content: center; font-size: 16px; }

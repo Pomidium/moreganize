@@ -11,6 +11,7 @@ export function memoryWorld(complete: (ask: Ask) => Promise<Reply>, clock = Date
   const world: World & { log(): Log; events: Event[]; opened: string[]; mergeIn(events: Event[]): number } = {
     events: [], opened: [],
     ui(what, id) { world.opened.push(id ? what + ":" + id : what); },
+    inkOps: (shapes) => shapes.map((sh, i) => ({ op: "set" as const, node: board, field: "ink:stamp" + world.events.length + "-" + i, value: JSON.stringify(sh) })),
     log: () => log,
     mergeIn(events) {
       const fresh = events.filter((e) => !log.has(e.id));

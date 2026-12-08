@@ -8,7 +8,8 @@ import {
   type Log, type Event, type Node, type Op,
 } from "./log.ts";
 import { buildIndex, find, catalog } from "./find.ts";
-import { sortNode } from "./sort.ts";
+import { sortNode, reorganise } from "./sort.ts";
+import { dateOf, whenTag } from "./find.ts";
 import { calc, shown } from "./calc.ts";
 import { bucket, reminders, snooze, gate, classify, DAY, type Effect } from "./rules.ts";
 
@@ -327,4 +328,49 @@ test("what the user says a thing is makes it findable and files it", () => {
   assert.deepEqual(sortNode(s, pic).apply.map((x) => x.tag).filter((t) => t.startsWith("course/")), ["course/biology"]);
   const hit = find(s, buildIndex(s), { words: "handout" });
   assert.deepEqual(hit.map((c) => [c.id, c.title]), [["pic", "Mitosis handout"]]);
+});
+
+test("a correction reorganises the things like it that were only guessed, and nothing the user filed", () => {
+  const p = pen("d");
+  let log: Log = new Map();
+  const add = (id: string, text: string, tag: string, by: "user" | "agent", extra: string[] = []) => {
+    log = append(log, p("source", { op: "add", node: { ...node(0), id, title: id, text } }), p(by, { op: "tag", node: id, tag }), ...extra.map((t) => p("user", { op: "tag", node: id, tag: t })));
+  };
+  add("bio1", "cell mitosis stages membrane microscope", "course/biology", "user");
+  add("bio2", "enzyme protein cell membrane reading", "course/biology", "user");
+  // three chemistry sheets the app had guessed into biology, one of them also tagged by the user in another way
+  add("chem1", "titration molarity acid base burette endpoint", "course/biology", "agent", ["lab"]);
+  add("chem2", "molarity of the acid from the titration with the burette", "course/biology", "agent");
+  add("chem3", "acid base titration curve, endpoint and indicator", "course/biology", "agent", ["unit/4"]);
+  add("bio3", "membrane of the cell during mitosis, label stages", "course/biology", "agent"); // a right guess
+  add("chem4", "periodic table: groups and periods of the elements", "course/biology", "user"); // filed by the user, wrongly or not: theirs
+  // the user corrects one
+  log = append(log, p("user", untagOp(log, "chem1", "course/biology")), p("user", { op: "tag", node: "chem1", tag: "course/chemistry" }));
+  const s = materialize(log);
+  const moves = reorganise(s, "chem1");
+  assert.deepEqual(moves.map((m) => m.node).sort(), ["chem2", "chem3"]);
+  assert.ok(moves.every((m) => m.drop === "course/biology" && m.add === "course/chemistry"));
+  for (const m of moves) log = append(log, p("agent", untagOp(log, m.node, m.drop), "reorg"), p("agent", { op: "tag", node: m.node, tag: m.add }, "reorg"));
+  const after = materialize(log);
+  assert.deepEqual([...after.tags.get("chem3")!].sort(), ["course/chemistry", "unit/4"], "its other tags stay: one thing, several ways in");
+  assert.ok(after.tags.get("bio3")!.has("course/biology") && after.tags.get("chem4")!.has("course/biology"));
+  assert.deepEqual(reorganise(after, "chem1"), [], "doing it again changes nothing");
+  // and it is one batch: undoing it puts everything back
+  const undone = materialize(append(log, p("user", { op: "revert", batch: "reorg" })));
+  assert.ok(undone.tags.get("chem2")!.has("course/biology") && !undone.tags.get("chem2")!.has("course/chemistry"));
+  assert.deepEqual(reorganise(s, "bio1"), [], "filing something the usual way moves nothing");
+});
+
+test("things have a date, and a date gives a tag at any grain", () => {
+  const p = pen("d");
+  const at = new Date(2026, 11, 7, 9, 30).getTime();
+  const log = append(new Map(), p("source", { op: "add", node: { ...node(1), meta: { date: String(at) } } }), p("source", { op: "add", node: { ...node(2), meta: { scanned: "2026-10-03" } } }),
+    p("source", { op: "add", node: node(3) }), p("source", { op: "set", node: "n3", field: "added", value: String(at) }), p("source", { op: "add", node: node(4) }));
+  const s = materialize(log);
+  assert.equal(dateOf(s, s.nodes.get("n1")!), at);
+  assert.equal(whenTag(dateOf(s, s.nodes.get("n2")!)!, "day"), "when/2026-10-03");
+  assert.equal(dateOf(s, s.nodes.get("n3")!), at);
+  assert.equal(dateOf(s, s.nodes.get("n4")!), null);
+  assert.deepEqual([whenTag(at, "day"), whenTag(at, "week"), whenTag(at, "month")], ["when/2026-12-07", "when/2026-w50", "when/2026-12"]);
+  assert.equal(whenTag(new Date(2027, 0, 1, 12).getTime(), "week"), "when/2026-w53");
 });

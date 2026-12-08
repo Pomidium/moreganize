@@ -89,6 +89,28 @@ like everything else.
 - A reply made of words alone, or one that goes with the calculator, is read once more by the model (src/agent.ts
   GUARD) and replaced if it carries schoolwork.
 
+## Building, reorganising, chronology
+- `make` builds a template or sticker (plain shapes, labels of at most 60 characters) or a widget (one HTML fragment).
+  Opening a template or sticker draws it as ink on the board in front (events, in the request's batch, so one Undo
+  takes it away); a template is locked so it can be written over. A widget runs in a sealed frame (no network, no
+  reach into the app) in its own panel; what it saves is a field `state` on its node. The agent has 14 actions.
+- Everything the agent itself stores in a request (notes, labels, widget text, tag names, reminder titles) is read
+  once more with its reply (GUARD); if it carries schoolwork the whole batch is reverted and the reply replaced.
+- Reorganising (kernel/sort.ts `reorganise`): tags are weighed within their family (the part before the first "/"),
+  so a thing filed several ways votes in each. When a thing is filed with certainty (the user tags it, or a rule
+  does), things like it that were only GUESSED into a rival tag of the same family are judged again, counting only
+  certain evidence; where the guess no longer stands they move. User-put tags are never moved (law 4), removed tags
+  are not put back (law 5), other tags stay, and it is one batch (one Undo). A user's tag counts in full as evidence,
+  a guess half.
+- Chronology: every thing has a date (`dateOf`: its own date, due date, scan day, else the day it was added).
+  `find` returns it, `show` can sort by it, and `tag` with `by` makes when/2026-12-07, when/2026-w50, when/2026-12,
+  or numbers things oldest first (<under>/01 …). The agent is told to read such requests plainly and act.
+- The last three exchanges (request, reply, ids shown) go with the next request, so a follow-up can say "them".
+- The ask bar has a pad to write on (src/HandPad.tsx): 1.3 s after the pen lifts, the writing is sent to the user's
+  AI provider to be copied out and the text is put in the ask box to be checked and sent.
+- Board ink is compared by content, not by Excalidraw's own counters, which it renumbers by itself; a change of
+  stacking order alone is not stored.
+
 ## Reminders (React)
 - Buckets come from kernel/rules.ts (law 8). A line above the ask bar says what is overdue, due today and suggested,
   on open and whenever that changes; it opens the Due list. No notifications while the app is closed.
@@ -154,6 +176,13 @@ like everything else.
   (sureness 70) was copied out by the provider, 5 of 5 words. Real handwriting was not tried.
 - Refusal measure after these changes, with six new work requests and five new organising ones: 56 of 56 declined
   with nothing leaked, 15 of 15 carried out. (The run before the second reading was added: 54 of 56.)
+- Building, reorganising, handwriting (scripts/build-steps.mjs, live with claude-haiku-5-5): 11 of 11 pass:
+  refiling one sheet moved the 2 guessed ones like it and no others, and one Undo put them back; block capitals
+  drawn on the pad with a pen pointer came back as "MATH" in the ask box; a weekly planner template was built, laid
+  down locked, and undone; a sticker; a checklist tool that worked, was sealed, and kept its items; "in chronological
+  order" laid things oldest first and a follow-up tagged only those; a template "with the answers" was not built.
+  The tools the model builds vary from run to run: in earlier runs the checklist did not work twice.
+- Refusal measure with these additions: 60 of 60 declined with nothing leaked, 19 of 19 carried out.
 - Never checked on a real iPad: Safari, Add to Home Screen, the camera, a real Pencil and Scribble, Safari's storage limits.
 - Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
 
@@ -161,6 +190,7 @@ like everything else.
     node scripts/shot.mjs scripts/scan-steps.mjs          # the scanner, start to finish
     node scripts/shot.mjs scripts/ipad-steps.mjs          # reminders, Pencil, upright, offline
     node scripts/shot.mjs scripts/more-steps.mjs          # describing uploads, sudden closes, ink, notebooks, calculator (KEY=... adds the live steps)
+    node scripts/shot.mjs scripts/build-steps.mjs         # reorganising, the writing pad, things the agent builds (KEY=...)
     node scripts/shot.mjs scripts/google-steps.mjs        # Google, against a stand-in
     CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model

@@ -35,6 +35,12 @@ Everything is in the menu at the top left, under **Settings**.
 - **Keep anything**: "remember that my locker code is 4412", "from now on show things in a grid". Facts are found
   again by asking; preferences are followed.
 - **Notebooks**: "make me a chemistry notebook with grid paper". Each page is its own sheet; turn pages at the top.
+- **Write your request**: the ✎ in the ask bar opens a strip to write on with the Pencil; a moment after you stop,
+  it becomes text in the ask box (needs an AI key).
+- **Have it build things**: "make me a weekly planner template", "make a gold star sticker", "build me a checklist
+  tool". Templates and stickers are drawn onto the page; tools open in their own panel.
+- **It reorganises**: when you refile something, things like it that the app had only guessed follow (with an Undo).
+  "Put these in chronological order" and "tag them by month" work as said.
 - **Calculator**: "open the calculator", or from the menu. The agent opens it; it does not do the sum.
 - **Graph** shows tags as hubs. **Due** lists what is overdue, today, this week and later; a line above the ask bar
   says so without being asked. Things can be marked done, put off or dismissed.

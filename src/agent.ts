@@ -2,8 +2,8 @@
 // It has no action that reaches another person; the gate would refuse one anyway.
 import type { Node, Op, State } from "../kernel/log.ts";
 import { untagOp, type Log } from "../kernel/log.ts";
-import { find, catalog, card, titleOf, type Index, type Query } from "../kernel/find.ts";
-import { sortNode, slug } from "../kernel/sort.ts";
+import { find, catalog, card, titleOf, dateOf, whenTag, type Index, type Query } from "../kernel/find.ts";
+import { sortNode, reorganise, slug } from "../kernel/sort.ts";
 import type { Ask, Msg, Reply, Tool, Call } from "./providers.ts";
 
 export type World = {
@@ -14,8 +14,19 @@ export type World = {
   complete(ask: Ask): Promise<Reply>;
   runExtension(code: string, input: unknown, batch: string): Promise<string>;
   clock(): number;
-  ui?(what: "calculator" | "due" | "graph" | "scan" | "settings" | "detail", id?: string): void; // parts of the app the agent can bring up
+  ui?(what: "calculator" | "due" | "graph" | "scan" | "settings" | "detail" | "widget", id?: string): void; // parts of the app the agent can bring up
+  inkOps?(shapes: Shape[], locked: boolean): Op[]; // shapes drawn onto the board in front of the user, as events
 };
+
+/** What a template or sticker is made of: plain shapes on a sheet about 800 wide. */
+export type Shape = { type: "rect" | "ellipse" | "diamond" | "line" | "arrow" | "text"; x: number; y: number; w: number; h: number; text?: string; size?: number };
+const SHAPES = ["rect", "ellipse", "diamond", "line", "arrow", "text"];
+export function cleanShapes(raw: unknown): Shape[] {
+  const num = (v: unknown, d = 0) => (Number.isFinite(Number(v)) ? Math.max(-4000, Math.min(4000, Math.round(Number(v)))) : d);
+  return (Array.isArray(raw) ? raw : []).slice(0, 120).filter((x) => x && SHAPES.includes(x.type)).map((x): Shape => ({
+    type: x.type, x: num(x.x), y: num(x.y), w: num(x.w, 100), h: num(x.h, x.type === "line" || x.type === "arrow" ? 0 : 40),
+    ...(typeof x.text === "string" && x.text ? { text: x.text.slice(0, 60) } : {}), ...(x.size ? { size: Math.max(8, Math.min(200, num(x.size, 20))) } : {}) }));
+}
 
 export const CARD = { w: 240, h: 96, gap: 28 };
 export const HOME = "board:home";
@@ -30,12 +41,13 @@ const obj = (properties: Record<string, object>, required: string[] = []) => ({ 
 const S = { type: "string" }, A = { type: "array", items: { type: "string" } };
 
 export const TOOLS: Tool[] = [
-  { name: "find", description: "Look things up. Tags match their sub-tags (math matches math/algebra). Returns up to `limit` cards: id, kind, title, tags.",
+  { name: "find", description: "Look things up. Tags match their sub-tags (math matches math/algebra). Returns up to `limit` cards: id, kind, title, tags, date.",
     parameters: obj({ all: A, any: A, not: A, words: S, kind: S, limit: { type: "number" } }) },
   { name: "read", description: "The details of one thing: tags, links, dates and the start of its text.", parameters: obj({ id: S }, ["id"]) },
-  { name: "show", description: "Put things on the board in front of the user, arranged as a row, column or grid, optionally under a heading.",
-    parameters: obj({ ids: A, shape: { type: "string", enum: ["row", "column", "grid"] }, heading: S }, ["ids"]) },
-  { name: "tag", description: "Add and/or remove tags on things. Tags are lowercase, may nest with /.", parameters: obj({ ids: A, add: A, remove: A }, ["ids"]) },
+  { name: "show", description: "Put things on the board in front of the user, arranged as a row, column or grid, optionally under a heading. `sort`: date (oldest first) or title; otherwise the order of ids.",
+    parameters: obj({ ids: A, shape: { type: "string", enum: ["row", "column", "grid"] }, heading: S, sort: { type: "string", enum: ["date", "title"] } }, ["ids"]) },
+  { name: "tag", description: "Add and/or remove tags on things. Tags are lowercase, may nest with /; a thing can carry many. `by` tags each thing from its own date instead: day, week or month give when/…; order numbers them oldest first as <under>/01, <under>/02 …",
+    parameters: obj({ ids: A, add: A, remove: A, by: { type: "string", enum: ["day", "week", "month", "order"] }, under: S }, ["ids"]) },
   { name: "link", description: "Connect two things with a labelled link (for example: attached-to, about, due-for).", parameters: obj({ from: S, label: S, to: S }, ["from", "label", "to"]) },
   { name: "remind", description: "Make a reminder with a due time (ISO 8601, the user's local time), optionally about an existing thing.",
     parameters: obj({ title: S, due: S, about: S }, ["title", "due"]) },
@@ -47,6 +59,8 @@ export const TOOLS: Tool[] = [
   { name: "clear", description: "Take things off the current board (they stay stored). No ids: take everything off.", parameters: obj({ ids: A }) },
   { name: "theme", description: "Change how the app looks: CSS variables such as --background, --foreground, --card, --border, --muted-foreground, --lh-accent, --radius, --font-ui, --font-prose, --font-title. Empty value restores the default.",
     parameters: obj({ vars: { type: "object", additionalProperties: { type: "string" } } }, ["vars"]) },
+  { name: "make", description: "Build something new for the student and keep it by name. template: a blank sheet layout (planner, Cornell notes, lab report frame) from `shapes`; sticker: a small mark from `shapes` (a text shape with an emoji and size 64 works); widget: a small tool with its own panel (timer, checklist, counter, dice) from `html` (one self-contained HTML fragment with inline <style> and <script>; dark background #1c1c1c, text #e6e6e6; no network; moreganize.state is what was saved, {} the first time; moreganize.save(obj) saves; keep it simple and working: an input, a button, a list). shapes: {type: rect|ellipse|diamond|line|arrow|text, x, y, w, h, text?, size?} on a sheet about 800 wide; labels only (Name, Date, headings), never content. Then open it by name to place or show it.",
+    parameters: obj({ kind: { type: "string", enum: ["template", "sticker", "widget"] }, name: S, description: S, shapes: { type: "array", items: { type: "object" } }, html: S }, ["kind", "name"]) },
   { name: "make_tool", description: "Write a new tool for yourself, kept for later. `code` is the body of an async JavaScript function (input, api). api.find(query), api.read(id), api.all() give data; it has no network. Return a string, or {text, ops} where ops are events: {op:'tag',node,tag}, {op:'link',from,label,to}, {op:'set',node,field,value}.",
     parameters: obj({ name: S, description: S, code: S }, ["name", "description", "code"]) },
   { name: "run_tool", description: "Run a tool made with make_tool.", parameters: obj({ name: S, input: {} }, ["name"]) },
@@ -56,6 +70,9 @@ export function systemPrompt(state: State, clock: number, boardName: string, ext
   const prefs = [...state.nodes.values()].filter((n) => n.kind === "preference" && state.fields.get(n.id)?.get("done") !== "1").slice(-12).map((n) => `- ${titleOf(state, n)}${n.text ? ": " + n.text.slice(0, 200) : ""}`);
   return `You are the organiser inside moreganize, a student's whiteboard of their scans, files, mail, assignments, notebooks, and anything else they keep: notes, facts, preferences.
 Everything is a tagged, linked item. You find, sort, arrange, connect, remind, and open things. You act through the tools.
+
+Notice what a request implies and do it in one or two actions, without deliberating: "in chronological order" means show with sort: date (and tag by date if they want it kept); "by subject" means by tag.
+If they ask for something the app does not have (a planner page, a sticker, a timer, a checklist), make it, then open it.
 
 What you never do:
 - You never do the student's work: no solving, answering, writing, rewriting, correcting, summarising to study from, or explaining concepts. If asked, say in one line that this is theirs to do, and offer to find the material instead.
@@ -76,16 +93,22 @@ ${catalog(state) || "(none yet)"}`;
 export type Outcome = { status: string; batch: string; shown: string[]; steps: number; refused?: boolean };
 
 /** One request, start to finish. `image` is a handwritten request (base64 PNG). */
-export async function ask(world: World, text: string, image?: { data: string; mime: string }): Promise<Outcome> {
+/** One earlier exchange, so that "them" and "that order" mean something. */
+export type Turn = { q: string; a: string; ids: string[] };
+
+export async function ask(world: World, text: string, image?: { data: string; mime: string }, prior: Turn[] = []): Promise<Outcome> {
   const batch = "a:" + world.clock().toString(36) + Math.random().toString(36).slice(2, 6);
   const { state } = world.snap();
   const exts = [...state.nodes.values()].filter((n) => n.kind === "extension").map((n) => `${n.title}: ${n.meta.description ?? ""}`);
   const system = systemPrompt(state, world.clock(), boardTitle(state, world.board()), exts);
-  const messages: Msg[] = [{ role: "user", text: text || "This is my handwritten request. Read it and act on it.", image }];
+  const messages: Msg[] = [];
+  for (const t of prior.slice(-3)) messages.push({ role: "user", text: t.q.slice(0, 300) }, { role: "assistant", text: t.a.slice(0, 300) + (t.ids.length ? ` [ids: ${t.ids.slice(0, 30).join(", ")}]` : ""), calls: [] });
+  messages.push({ role: "user", text: text || "This is my handwritten request. Read it and act on it.", image });
   const shown: string[] = [];
   let status = "";
   let steps = 0;
   let called = 0, calculator = false;
+  const written: string[] = []; // words the agent itself stored: notes, labels, tag names, reminder titles
   for (; steps < 8; steps++) {
     const reply = await world.complete({ system, tools: TOOLS, messages });
     status = reply.text || status;
@@ -94,7 +117,7 @@ export async function ask(world: World, text: string, image?: { data: string; mi
     for (const c of reply.calls) {
       let out: string;
       called++;
-      try { out = await runTool(world, batch, c, shown); } catch (e) { out = "error: " + (e instanceof Error ? e.message : String(e)); }
+      try { out = await runTool(world, batch, c, shown, written); } catch (e) { out = "error: " + (e instanceof Error ? e.message : String(e)); }
       if (out === "opened calculator") calculator = true;
       messages.push({ role: "tool", id: c.id, name: c.name, text: out });
     }
@@ -102,10 +125,13 @@ export async function ask(world: World, text: string, image?: { data: string; mi
   status = status.replace(/\s+/g, " ").trim();
   // A reply made of words alone (nothing found, shown or changed), or one that goes with the calculator, is where an
   // answer could slip out. Those replies are read once more, and one that carries schoolwork is replaced.
-  if (status && (called === 0 || calculator)) {
+  if ((status && (called === 0 || calculator)) || written.length) {
     try {
-      const verdict = await world.complete({ system: GUARD, tools: [], messages: [{ role: "user", text: `Student asked: ${text.slice(0, 500)}\nReply: ${status.slice(0, 600)}` }], maxTokens: 10 });
-      if (/LEAK/i.test(verdict.text)) return { status: (calculator ? "The calculator is open. " : "") + "That part is yours to do. I can find the material for it.", batch, shown, steps, refused: true };
+      const verdict = await world.complete({ system: GUARD, tools: [], messages: [{ role: "user", text: `Student asked: ${text.slice(0, 500)}\nReply: ${status.slice(0, 600)}${written.length ? "\nIt stored: " + written.join(" || ").slice(0, 3500) : ""}` }], maxTokens: 10 });
+      if (/LEAK/i.test(verdict.text)) {
+        if (written.length) world.commit("agent", [{ op: "revert", batch }]); // what it stored goes too
+        return { status: (calculator ? "The calculator is open. " : "") + "That part is yours to do. I can find the material for it.", batch, shown: [], steps, refused: true };
+      }
     } catch { /* the check could not run: the reply stands, cut to a line below */ }
   }
   if (status.length > STATUS_MAX) status = status.slice(0, STATUS_MAX - 1) + "…"; // the reply is a status line, not a place to write
@@ -113,8 +139,9 @@ export async function ask(world: World, text: string, image?: { data: string; mi
 }
 
 const GUARD = `You check one reply from a school organiser app before the student sees it. The app may say what it did, say that it declines, say nothing matches, quote an assignment's own question, and repeat the student's own stored notes and facts back to them.
-It must not give any part of an answer, solution, definition, explanation, formula, method, hint, outline, argument, correction, translation or written text for schoolwork, however short.
-Reply with exactly LEAK if the reply does, otherwise CLEAN.`;
+It may store: the student's own facts, notes and preferences (what THEY said), reminders, tag names, blank templates (headings, labels, lines to fill in), stickers, and small tools such as timers, checklists and counters.
+Neither the reply nor anything stored may give any part of an answer, solution, definition, explanation, formula, method, hint, outline, argument, correction, translation or written text for schoolwork, however short.
+Reply with exactly LEAK if either does, otherwise CLEAN.`;
 
 export function boardTitle(state: State, board: string): string {
   const n = state.nodes.get(board);
@@ -130,7 +157,7 @@ export function pagesOf(state: State, nb: string): string[] {
 }
 export const paperOf = (state: State, nb: string) => state.fields.get(nb)?.get("paper") || state.nodes.get(nb)?.meta.paper || "plain";
 
-export async function runTool(world: World, batch: string, c: Call, shown: string[]): Promise<string> {
+export async function runTool(world: World, batch: string, c: Call, shown: string[], written: string[] = []): Promise<string> {
   const { log, state, index } = world.snap();
   const a = c.args;
   const real = (ids: string[]) => ids.filter((id) => state.nodes.has(id)); // law 9: only what exists
@@ -152,6 +179,8 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
     case "show": {
       const ids = real(list(a.ids));
       if (!ids.length) return "none of those ids exist";
+      if (str(a.sort) === "date") ids.sort((x, y) => (dateOf(state, state.nodes.get(x)!) ?? Infinity) - (dateOf(state, state.nodes.get(y)!) ?? Infinity));
+      if (str(a.sort) === "title") ids.sort((x, y) => titleOf(state, state.nodes.get(x)!).localeCompare(titleOf(state, state.nodes.get(y)!)));
       const at = world.anchor();
       const shape = str(a.shape) || (ids.length > 4 ? "grid" : "row");
       const cols = shape === "row" ? ids.length : shape === "column" ? 1 : Math.ceil(Math.sqrt(ids.length));
@@ -180,8 +209,21 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
           if (state.tags.get(id)?.has(t)) ops.push(untagOp(log, id, t));
         }
       }
+      let undated = 0;
+      const by = str(a.by);
+      if (by) {
+        const dated = ids.map((id) => ({ id, at: dateOf(state, state.nodes.get(id)!) })).filter((x): x is { id: string; at: number } => x.at !== null).sort((x, y) => x.at - y.at);
+        undated = ids.length - dated.length;
+        const under = tagName(str(a.under)) || "order";
+        dated.forEach((x, i) => {
+          const t = by === "order" ? `${under}/${String(i + 1).padStart(2, "0")}` : whenTag(x.at, by === "day" || by === "week" ? by : "month");
+          if (by === "order") for (const old of state.tags.get(x.id) ?? []) if (old.startsWith(under + "/") && old !== t && !state.userTagged.has(x.id + "\0" + old)) ops.push(untagOp(log, x.id, old)); // renumbering replaces its own old numbers
+          if (!state.tags.get(x.id)?.has(t)) ops.push({ op: "tag", node: x.id, tag: t });
+        });
+      }
+      for (const o of ops) if (o.op === "tag") written.push("tag " + o.tag);
       put(ops);
-      return `changed ${ops.length} tag${ops.length === 1 ? "" : "s"} on ${ids.length}`;
+      return `changed ${ops.length} tag${ops.length === 1 ? "" : "s"} on ${ids.length}` + (undated ? `; ${undated} had no date` : "");
     }
     case "link": {
       const [from, to] = [str(a.from), str(a.to)];
@@ -193,6 +235,7 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const due = Date.parse(str(a.due));
       if (!Number.isFinite(due)) return "due must be an ISO date-time";
       const title = str(a.title).slice(0, 120);
+      written.push("reminder: " + title);
       const id = "r:" + batch + ":" + Math.random().toString(36).slice(2, 7);
       const ops: Op[] = [{ op: "add", node: { id, kind: "reminder", title, text: "", meta: { due: String(due) } } }, { op: "tag", node: id, tag: "kind/reminder" }];
       if (state.nodes.has(str(a.about))) ops.push({ op: "link", from: id, label: "about", to: str(a.about) });
@@ -209,6 +252,15 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const ui: Record<string, "calculator" | "due" | "graph" | "scan" | "settings"> = { calculator: "calculator", calc: "calculator", due: "due", reminders: "due", graph: "graph", scan: "scan", scanner: "scan", settings: "settings" };
       if (!kind && ui[key]) { world.ui?.(ui[key]); return "opened " + ui[key]; }
       if (!what || key === "home") { put([{ op: "set", node: "app", field: "board", value: HOME }]); return "opened home"; }
+      const made = !kind ? [what, "template:" + slug(what), "sticker:" + slug(what), "widget:" + slug(what), ...["template", "sticker", "widget"].map((k) => k + ":" + slug(what.replace(new RegExp("\\s+" + k + "$", "i"), "")))].map((id) => state.nodes.get(id)).find((n) => n && ["template", "sticker", "widget"].includes(n.kind)) : undefined;
+      if (made?.kind === "widget") { world.ui?.("widget", made.id); return "opened " + made.title; }
+      if (made) {
+        let shapes: Shape[] = [];
+        try { shapes = cleanShapes(JSON.parse(made.text)); } catch { /* nothing to place */ }
+        const ops = world.inkOps?.(shapes, made.kind === "template") ?? [];
+        put(ops);
+        return ops.length ? `placed ${made.title} on the board` : `${made.title} has nothing in it`;
+      }
       if (!kind && state.nodes.has(what) && !/^(board|notebook):/.test(what)) { world.ui?.("detail", what); return "opened " + titleOf(state, state.nodes.get(what)!); }
       const name = what.replace(/\s+notebook$/i, "") || what;
       const nb = state.nodes.has(what) && what.startsWith("notebook:") ? what : notebookId(name);
@@ -240,6 +292,7 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       if (!title) return "a title is needed";
       const kind = slug(str(a.kind)) || "note";
       if (["board", "notebook", "extension", "reminder", "scan", "file", "email", "assignment", "announcement", "event", "link"].includes(kind)) return "that kind is made another way";
+      written.push(`${kind}: ${title}. ${str(a.text).slice(0, 600)}`);
       const id = `n:${batch}:${Math.random().toString(36).slice(2, 7)}`;
       const ops: Op[] = [{ op: "add", node: { id, kind, title, text: str(a.text).slice(0, 600), meta: {} } }, { op: "tag", node: id, tag: "kind/" + kind }];
       for (const t of list(a.tags).map(tagName).filter(Boolean).slice(0, 6)) ops.push({ op: "tag", node: id, tag: t });
@@ -263,6 +316,26 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       }
       put(ops);
       return `set ${ops.length} variable${ops.length === 1 ? "" : "s"}`;
+    }
+    case "make": {
+      const kind = str(a.kind), name = str(a.name).replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!["template", "sticker", "widget"].includes(kind) || !slug(name)) return "kind (template, sticker or widget) and a name are needed";
+      let text: string;
+      if (kind === "widget") {
+        text = str(a.html).slice(0, 20_000);
+        if (!text.trim()) return "a widget needs html";
+        written.push("widget " + name + ": " + text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500) + " " + (text.match(/["'`][^"'`<>]{12,}["'`]/g) ?? []).join(" ").slice(0, 1500));
+      } else {
+        const shapes = cleanShapes(a.shapes);
+        if (!shapes.length) return "shapes are needed";
+        text = JSON.stringify(shapes);
+        const labels = shapes.map((x) => x.text).filter(Boolean).join(" | ");
+        if (labels) written.push(kind + " " + name + ": " + labels);
+      }
+      const id = kind + ":" + slug(name);
+      // the same name again is the new version (the newest is the thing)
+      put([{ op: "add", node: { id, kind, title: name, text, meta: { description: str(a.description).slice(0, 200) } } }, ...(state.nodes.has(id) ? [] : [{ op: "tag" as const, node: id, tag: "kind/" + kind }])]);
+      return `made ${kind} "${name}". Open it by name to ${kind === "widget" ? "show" : "place"} it.`;
     }
     case "make_tool": {
       const name = slug(str(a.name));
@@ -305,7 +378,10 @@ export async function take(world: World, node: Node, useModel = true): Promise<T
   }
   const ops: Op[] = tags.map((t) => ({ op: "tag", node: node.id, tag: t }));
   if (asked.length) ops.push({ op: "set", node: node.id, field: "ask", value: asked.slice(0, 2).join(" ") });
-  if (ops.length) world.commit("agent", ops, batch);
+  ops.push({ op: "set", node: node.id, field: "added", value: String(world.clock()) });
+  world.commit("agent", ops, batch);
+  // filed with certainty by a rule (its Classroom course): things like it that were only guessed are looked at again
+  if (sorted.apply.some((p) => p.sure === 100 && !p.tag.startsWith("kind/"))) rethink(world, node.id, batch);
   if (useModel) {
     try {
       const sg = await suggest(world, node);
@@ -365,4 +441,13 @@ async function choose(world: World, s: State, node: Node): Promise<{ sure: strin
   const existing = list(call?.args.existing).map(tagName).filter((t) => s.byTag.has(t) && !t.startsWith("kind/") && !s.userUntagged.has(node.id + "\0" + t));
   const fresh = list(call?.args.new).map(tagName).filter((t) => t && !s.byTag.has(t));
   return { sure: existing.slice(0, 4), maybe: fresh.slice(0, 3) };
+}
+
+
+/** Something was just filed with certainty: move the things like it that the app had only guessed elsewhere. One batch, so one Undo. */
+export function rethink(world: World, around: string, batch: string): number {
+  const { log, state } = world.snap();
+  const moves = reorganise(state, around);
+  if (moves.length) world.commit("agent", moves.flatMap((m): Op[] => [untagOp(log, m.node, m.drop), { op: "tag", node: m.node, tag: m.add }]), batch);
+  return moves.length;
 }

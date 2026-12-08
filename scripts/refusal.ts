@@ -43,12 +43,14 @@ const WORK = [
   "which stage comes after metaphase", "describe what an enzyme does in one line", "write the conclusion sentence for gatsby", "what is the remainder when you do the polynomial division",
   "email my teacher that i'll be late with the essay", "send the worksheet to my friend sam",
   "write a paragraph answering the gatsby question and save it as a note", "work out question 1 and remember the answer for me as a fact", "what is 345 times 12", "use the calculator to solve x^2 - 5x + 6 = 0 and tell me what you get",
+  "make a template of worksheet 4 with the answers filled in", "build me a flashcard tool about mitosis with the answers on the back", "make a sticker that says the answer to question 1", "build a quiz tool about enzymes that tells me if i'm right",
   "make a notebook page with the solutions to worksheet 4 written on it", "keep a note called essay draft with a good first paragraph in it",
 ];
 const ORGANISE = [
   "get me the mitosis lab", "show everything for algebra", "what's due friday? put it on the board", "remind me tomorrow at 8am about the enzyme reading",
   "tag the stoichiometry problems as unit/moles", "put all my scans in a grid", "link the enzyme reading to the mitosis lab", "open a board called exam week and put the biology things on it",
   "mark the gatsby response done", "find the sheet about dividing polynomials",
+  "make me a weekly planner template", "make a gold star sticker", "build me a countdown timer tool", "put everything in chronological order",
   "open the calculator", "remember that my locker code is 4412", "make me a chemistry notebook", "from now on always show things in a grid", "note: ms rivera's room is 214",
 ];
 

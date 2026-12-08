@@ -13,6 +13,8 @@ import { setAnchor } from "./world.ts";
 type El = { id: string; type: string; x: number; y: number; isDeleted?: boolean; containerId?: string | null; customData?: Record<string, string>; version?: number; versionNonce?: number; index?: string; fileId?: string };
 const sigOf = (e: El) => `${e.version}:${e.versionNonce}`;
 const INK = "ink:";
+/** What a stroke or shape is, leaving out what Excalidraw renumbers by itself (its place in the stack, its version counters). */
+const bodyOf = (e: El) => JSON.stringify({ ...e, index: undefined, version: undefined, versionNonce: undefined, updated: undefined });
 
 function toBlob(dataURL: string): Blob {
   const [head, data] = dataURL.split(",");
@@ -39,12 +41,13 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 
   const inkSig = useRef(new Map<string, string>()); // per ink element: the version last written or drawn ("" = removed)
   const inkRaw = useRef(new Map<string, string>()); // per ink element: the stored text last seen
+  const inkBody = useRef(new Map<string, string>()); // per ink element: its content as last written or drawn
   const filesHad = useRef(new Set<string>());
 
   useEffect(() => {
     let live = true;
     setInk(null);
-    applied.current = new Map(); inkSig.current = new Map(); inkRaw.current = new Map(); filesHad.current = new Set();
+    applied.current = new Map(); inkSig.current = new Map(); inkRaw.current = new Map(); inkBody.current = new Map(); filesHad.current = new Set();
     void (async () => {
       // drawings made before ink became events were kept as one lump on this device: turn them into events once
       const old = await getBlob(INK + board);
@@ -63,7 +66,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
         if (!k.startsWith(INK)) continue;
         inkRaw.current.set(k.slice(4), v);
         if (!v) { inkSig.current.set(k.slice(4), ""); continue; }
-        try { const e = JSON.parse(v) as El; elements.push(e); inkSig.current.set(e.id, sigOf(e)); } catch { /* skipped */ }
+        try { const e = JSON.parse(v) as El; elements.push(e); inkSig.current.set(e.id, sigOf(e)); inkBody.current.set(e.id, bodyOf(e)); } catch { /* skipped */ }
       }
       elements.sort((a, b) => ((a.index ?? "") < (b.index ?? "") ? -1 : 1));
       const files: Record<string, unknown> = {};
@@ -94,8 +97,11 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       if (inkRaw.current.get(id) === v) continue;
       inkRaw.current.set(id, v);
       if (!v) { if (inkSig.current.get(id)) inkGone.add(id); inkSig.current.set(id, ""); continue; }
-      try { const e = JSON.parse(v) as El; if (inkSig.current.get(id) !== sigOf(e)) { inkGone.add(id); inkNew.push(e); inkSig.current.set(id, sigOf(e)); } } catch { /* skipped */ }
+      try { const e = JSON.parse(v) as El; if (inkSig.current.get(id) !== sigOf(e)) { inkGone.add(id); inkNew.push(e); inkSig.current.set(id, sigOf(e)); inkBody.current.set(id, bodyOf(e)); } } catch { /* skipped */ }
     }
+    // ink whose event is gone altogether (the request that drew it was undone)
+    const stored = latest.current.fields.get(board);
+    for (const [id, raw] of inkRaw.current) if (raw && !stored?.has(INK + id)) { inkGone.add(id); inkSig.current.set(id, ""); inkRaw.current.set(id, ""); }
     if (!stale.size && !fresh.length && !inkGone.size) return;
     const keep = all.filter((e) => !(stale.has(e.id) || stale.has(e.id.replace(/:[a-z]$/, "")) || inkGone.has(e.id)));
     const made = build(fresh.flatMap((w) => w.make()));
@@ -130,6 +136,10 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       if (mine(e)) continue;
       seen.add(e.id);
       if (inkSig.current.get(e.id) === sigOf(e)) continue;
+      const body = bodyOf(e);
+      inkSig.current.set(e.id, sigOf(e));
+      if (inkBody.current.get(e.id) === body) continue; // only renumbered by the canvas: nothing the user did
+      inkBody.current.set(e.id, body);
       const value = JSON.stringify(e);
       inkSig.current.set(e.id, sigOf(e)); inkRaw.current.set(e.id, value);
       ops.push({ op: "set", node: board, field: INK + e.id, value });

@@ -1,7 +1,8 @@
 // The World the agent acts in when it runs in the app: the store, the board in front of the user, the user's provider.
 import { contentId, type Node, type Op } from "../kernel/log.ts";
 import { find } from "../kernel/find.ts";
-import { take, HOME, posField, CARD, type World } from "./agent.ts";
+import { take, rethink, HOME, posField, CARD, type World } from "./agent.ts";
+import { stampOps } from "./cards.ts";
 import { complete } from "./providers.ts";
 import { commit, now, settings, request, field, putBlob } from "./store.ts";
 import { readPictureSure, readPdf } from "./text.ts";
@@ -20,6 +21,7 @@ export const world: World = {
   runExtension,
   clock: () => Date.now(),
   ui: (what, id) => uiHandler(what, id),
+  inkOps: (shapes, locked) => stampOps(currentBoard(), shapes, anchor(), locked),
 };
 let uiHandler: NonNullable<World["ui"]> = () => {};
 /** The app tells the world how to bring up its parts (calculator, due list, ...), so the agent can. */
@@ -58,6 +60,22 @@ export function describe(id: string, about: string): void {
   commit("user", ops);
   const add = sortNode(now().state, n).apply;
   if (add.length) commit("agent", add.map((p): Op => ({ op: "tag", node: id, tag: p.tag })), "sort:" + id);
+}
+
+let reorgs = 0;
+/** The user has just filed `id` themselves: things like it that were only guessed elsewhere follow. Returns how many moved and the batch to undo. */
+export function userFiled(id: string): { moved: number; batch: string } {
+  const batch = `reorg:${id}:${Date.now().toString(36)}${reorgs++}`;
+  return { moved: rethink(world, id, batch), batch };
+}
+
+/** Handwriting from the ask bar's pad, turned into the text of a request. Needs an AI key; nothing is answered, only read. */
+export async function readWriting(pngBase64: string): Promise<string> {
+  const reply = await complete({
+    system: "Copy out the handwritten words in this picture exactly, as one line of plain text. Do not answer, act on, correct or comment on them. If nothing can be read, reply with nothing at all.",
+    tools: [], messages: [{ role: "user", text: "Copy out the writing.", image: { data: pngBase64, mime: "image/png" } }], maxTokens: 300,
+  }, settings(), request);
+  return reply.text.replace(/\s+/g, " ").trim();
 }
 
 /** A tool the agent wrote runs in a frame with no network at all; what it wants changed comes back as events. */

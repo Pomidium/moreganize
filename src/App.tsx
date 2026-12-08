@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find } from "../kernel/find.ts";
-import { ask, boardTitle, HOME, posField, CARD, pagesOf, pageNode, paperOf } from "./agent.ts";
+import { ask, type Turn, boardTitle, HOME, posField, CARD, pagesOf, pageNode, paperOf } from "./agent.ts";
 import { titleOf } from "../kernel/find.ts";
 import { Calculator } from "./Calculator.tsx";
+import { Widget } from "./Widget.tsx";
+import { HandPad } from "./HandPad.tsx";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
 import { Detail, Due, SettingsSheet, dueNow, suggestions } from "./Panels.tsx";
 import { Scanner } from "./Scanner.tsx";
@@ -27,6 +29,8 @@ export function App() {
   const [status, setStatus] = useState<Status | null>(null);
   const [hushed, setHushed] = useState("");
   const [calcOpen, setCalcOpen] = useState(false);
+  const [widget, setWidget] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
   const [chosen, setChosen] = useState<File[] | null>(null); // files picked with + Add, waiting for "what is it?"
   const [about, setAbout] = useState("");
   // what the agent can bring up
@@ -37,9 +41,11 @@ export function App() {
     else if (what === "scan") setScanning(true);
     else if (what === "settings") setSheet(true);
     else if (what === "detail" && id) setOpen(id);
+    else if (what === "widget" && id) setWidget(id);
   }), []);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1000);
   useEffect(() => { const f = () => setNarrow(window.innerWidth < 1000); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  const turns = useRef<Turn[]>([]); // the last few exchanges, so a follow-up can say "them"
   const handle = useRef<BoardHandle | null>(null);
   const files = useRef<HTMLInputElement>(null);
 
@@ -80,7 +86,8 @@ export function App() {
         setStatus({ text: cards.length ? `Found ${cards.length} by their words. Add an AI key in Settings to ask in full sentences.` : "Nothing matches those words." });
       } else {
         const image = useInk ? await handle.current?.inkImage(picked.ink) : null;
-        const out = await ask(world, q, image ? { data: image, mime: "image/png" } : undefined);
+        const out = await ask(world, q, image ? { data: image, mime: "image/png" } : undefined, turns.current);
+        turns.current = [...turns.current.slice(-2), { q: q || "(a handwritten request)", a: out.status, ids: out.shown }];
         setStatus({ text: out.status, batch: now().log.size && [...now().log.values()].some((e) => e.batch === out.batch) ? out.batch : undefined });
         if (out.shown.length) { setMode("board"); handle.current?.focus(out.shown); }
         setText("");
@@ -141,6 +148,7 @@ export function App() {
       {notebooks.map((n) => <MainMenu.Item key={n.id} onSelect={() => openNotebook(n.id)}>Notebook: {titleOf(state, n)}</MainMenu.Item>)}
       <MainMenu.Separator />
       <MainMenu.Item onSelect={() => setCalcOpen(true)}>Calculator</MainMenu.Item>
+      {[...state.nodes.values()].filter((n) => n.kind === "widget").map((n) => <MainMenu.Item key={n.id} onSelect={() => setWidget(n.id)}>{titleOf(state, n)}</MainMenu.Item>)}
       <MainMenu.Item onSelect={() => setSheet(true)}>Settings</MainMenu.Item>
     </>
   );
@@ -154,8 +162,10 @@ export function App() {
       </div>
       {ownRow && top}
       {due && <Due state={state} onClose={() => setDue(false)} onShow={showOnBoard} />}
-      {open && state.nodes.has(open) && <Detail id={open} state={state} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} />}
+      {open && state.nodes.has(open) && <Detail id={open} state={state} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
+        onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
       {calcOpen && <Calculator onClose={() => setCalcOpen(false)} />}
+      {widget && state.nodes.has(widget) && <Widget key={widget} id={widget} state={state} onClose={() => setWidget(null)} />}
       <div className="ask">
         {nudge && !due && hushed !== nudge && (
           <div className="nudge">
@@ -172,7 +182,9 @@ export function App() {
             </span>
           </div>
         )}
+        {writing && <HandPad onClose={() => setWriting(false)} onText={(t) => { setText((v) => (v ? v + " " : "") + t); setWriting(false); }} />}
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
+          <button type="button" className={"btn plain" + (writing ? " on" : "")} aria-label="write by hand" title="Write your request by hand" onClick={() => setWriting(!writing)}>✎</button>
           <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for anything you have, or say what to do with it" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
           {picked.ink.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void submit(true)}>Ask what I wrote</button>}
           <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : "Ask"}</button>

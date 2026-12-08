@@ -39,7 +39,8 @@ async function radius(ask: Ask, s: Settings, base: string, request: Request): Pr
       messages.push({ role: "user", timestamp: t, content: m.image
         ? [{ type: "text", text: m.text }, { type: "image", data: m.image.data, mimeType: m.image.mime }] : m.text });
     } else if (m.role === "assistant") {
-      messages.push(m.raw ?? { role: "assistant", content: [{ type: "text", text: m.text }], api: "pi-messages", provider: "radius", model: s.model, stopReason: "stop", timestamp: t });
+      messages.push(m.raw ?? { role: "assistant", content: [{ type: "text", text: m.text }], api: "pi-messages", provider: "radius", model: s.model, stopReason: "stop", timestamp: t,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } }); // an earlier exchange, retold
     } else {
       messages.push({ role: "toolResult", toolCallId: m.id, toolName: m.name, content: [{ type: "text", text: m.text }], isError: false, timestamp: t });
     }

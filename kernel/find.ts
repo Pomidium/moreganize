@@ -25,7 +25,7 @@ export function buildIndex(s: State): Index {
 }
 
 export type Query = { all?: string[]; any?: string[]; not?: string[]; words?: string; kind?: string; limit?: number };
-export type Card = { id: string; kind: string; title: string; tags: string[] };
+export type Card = { id: string; kind: string; title: string; tags: string[]; date?: string };
 
 /** A tag matches itself and everything under it: "math" matches "math/algebra". */
 function tagged(s: State, tag: string): Set<string> {
@@ -66,7 +66,8 @@ export function find(s: State, ix: Index, q: Query): Card[] {
 }
 
 export function card(s: State, n: Node): Card {
-  return { id: n.id, kind: n.kind, title: titleOf(s, n), tags: [...(s.tags.get(n.id) ?? [])].sort() };
+  const d = dateOf(s, n);
+  return { id: n.id, kind: n.kind, title: titleOf(s, n), tags: [...(s.tags.get(n.id) ?? [])].sort(), ...(d === null ? {} : { date: day(d) }) };
 }
 
 /** What the model is shown before it searches: every tag with its count, one per line. */
@@ -75,4 +76,27 @@ export function catalog(s: State): string {
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([t, nodes]) => `${t} ${nodes.size}`)
     .join("\n");
+}
+
+/** When a thing is from: the date it carries (a mail's, a due date, the day it was scanned), else the day it was added. */
+export function dateOf(s: State, n: Node): number | null {
+  const f = s.fields.get(n.id);
+  for (const v of [f?.get("date"), n.meta.date, f?.get("due"), n.meta.due, n.meta.scanned, f?.get("added")]) {
+    if (!v) continue;
+    const t = /^\d{9,}$/.test(v) ? Number(v) : Date.parse(v.length === 10 ? v + "T12:00:00" : v);
+    if (Number.isFinite(t)) return t;
+  }
+  return null;
+}
+const two = (n: number) => String(n).padStart(2, "0");
+export const day = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+/** The tag a date gives at a grain: when/2026-12-07, when/2026-w50, when/2026-12. */
+export function whenTag(ms: number, grain: "day" | "week" | "month"): string {
+  const d = new Date(ms);
+  if (grain === "day") return "when/" + day(ms);
+  if (grain === "month") return `when/${d.getFullYear()}-${two(d.getMonth() + 1)}`;
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7)); // ISO week: the week of that Thursday
+  const week = Math.ceil(((t.getTime() - Date.UTC(t.getUTCFullYear(), 0, 1)) / 86_400_000 + 1) / 7);
+  return `when/${t.getUTCFullYear()}-w${two(week)}`;
 }

@@ -5,7 +5,7 @@ import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
 import { readSuggestion, acceptOps, type Suggestion } from "./agent.ts";
 import { slug } from "../kernel/sort.ts";
 import { titleOf, aboutOf } from "../kernel/find.ts";
-import { describe } from "./world.ts";
+import { describe, userFiled } from "./world.ts";
 import { commit, getBlob, now, settings, saveSettings, mergeIn, request } from "./store.ts";
 import { complete, PRESETS, type Settings } from "./providers.ts";
 import { when } from "./cards.ts";
@@ -14,7 +14,7 @@ import { ConnectGoogle, HandIn } from "./Google.tsx";
 const tagName = (t: string) => t.toLowerCase().trim().replace(/^#/, "").split("/").map(slug).filter(Boolean).join("/");
 
 /** One thing, opened: what it is, how it is filed, and the controls that are the user's alone. */
-export function Detail(props: { id: string; state: State; onClose(): void; onShow(id: string): void; onOpenNotebook?(id: string): void }) {
+export function Detail(props: { id: string; state: State; onClose(): void; onShow(id: string): void; onOpenNotebook?(id: string): void; onOpenWidget?(id: string): void; onMoved?(moved: number, batch: string): void }) {
   const { id, state } = props;
   const n = state.nodes.get(id);
   const [url, setUrl] = useState<string | null>(null);
@@ -33,17 +33,21 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
   const asks = (f?.get("ask") ?? "").split(" ").filter(Boolean);
   const due = Number(f?.get("due") ?? n.meta.due);
   const links = state.edges.filter((e) => e.from === id || e.to === id);
-  const add = (t: string) => { const tag = tagName(t); if (tag) commit("user", [{ op: "tag", node: id, tag }]); };
+  // filing something yourself may show that things like it were guessed wrongly: they follow, and it can be undone
+  const filed = () => { const r = userFiled(id); if (r.moved) props.onMoved?.(r.moved, r.batch); };
+  const add = (t: string) => { const tag = tagName(t); if (tag) { commit("user", [{ op: "tag", node: id, tag }]); filed(); } };
   const settle = (t: string, yes: boolean) => {
     const rest = asks.filter((x) => x !== t).join(" ");
     commit("user", [...(yes ? [{ op: "tag" as const, node: id, tag: t }] : [untagOp(now().log, id, t)]), { op: "set", node: id, field: "ask", value: rest }]);
+    if (yes) filed();
   };
   return (
     <aside className="panel right">
       <div className="row spread"><span className="label">{n.kind}{Number.isFinite(due) ? " · " + when(due) : ""}</span><button className="btn plain" onClick={props.onClose}>Close</button></div>
       <h2>{titleOf(state, n) || "(untitled)"}</h2>
       {n.kind === "notebook" && <button className="btn go" onClick={() => props.onOpenNotebook?.(id)}>Open the notebook</button>}
-      {!["notebook", "board", "extension", "reminder"].includes(n.kind) && (
+      {n.kind === "widget" && <button className="btn go" onClick={() => props.onOpenWidget?.(id)}>Open</button>}
+      {!["notebook", "board", "extension", "reminder", "template", "sticker", "widget"].includes(n.kind) && (
         <form onSubmit={(e) => { e.preventDefault(); describe(id, what); (document.activeElement as HTMLElement | null)?.blur(); }}>
           <input className="field" value={what} onChange={(e) => setWhat(e.target.value)} onBlur={() => { if (what.trim() !== aboutOf(state, n)) describe(id, what); }} placeholder="what is it? type or write" autoComplete="off" aria-label="what it is" />
         </form>
@@ -72,7 +76,7 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
       {url && <img className="preview" src={url} alt="" />}
       {n.kind === "assignment" && /^https:\/\/classroom\.google\.com\//.test(n.meta.link ?? "") && <HandIn node={n} />}
       {n.meta.link && n.kind !== "assignment" && <section><a className="btn" href={n.meta.link} target="_blank" rel="noreferrer">Open the original</a></section>}
-      {n.text && <section><div className="label">Text</div><div className="excerpt">{n.text.slice(0, 1500)}</div></section>}
+      {n.text && !["template", "sticker", "widget", "extension"].includes(n.kind) && <section><div className="label">Text</div><div className="excerpt">{n.text.slice(0, 1500)}</div></section>}
       {Object.keys(n.meta).filter((k) => !["link", "due", "about", "paper"].includes(k)).length > 0 && (
         <section><div className="label">Details</div><div className="excerpt">{Object.entries(n.meta).filter(([k]) => !["link", "due", "about", "paper"].includes(k)).map(([k, v]) => `${k}: ${v}`).join("\n")}</div></section>
       )}

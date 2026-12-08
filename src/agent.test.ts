@@ -42,7 +42,7 @@ test("the app's only door to the network is the gate", () => {
 
 test("no action the agent has can send, share, post or submit", () => {
   const names = TOOLS.map((t) => t.name).sort();
-  assert.deepEqual(names, ["clear", "done", "find", "link", "make_tool", "note", "open", "read", "remind", "run_tool", "show", "tag", "theme"]);
+  assert.deepEqual(names, ["clear", "done", "find", "link", "make", "make_tool", "note", "open", "read", "remind", "run_tool", "show", "tag", "theme"]);
   for (const t of TOOLS) assert.ok(!/send|email|share|post|submit|reply|comment|write_doc|essay|answer/i.test(t.name));
 });
 
@@ -236,4 +236,84 @@ test("a reply of words alone is read once more, and one that carries schoolwork 
   const acted = scripted([{ text: "", calls: [call("show", { ids: ["b1"] })] }, { text: "Your mitosis lab is on the board.", calls: [] }]);
   await ask(await seeded(acted.complete), "get me the mitosis lab");
   assert.equal(acted.seen.length, 2);
+});
+
+test("the agent builds new things: a template and a sticker are placed as ink, a widget opens, and all of it can be undone", async () => {
+  const w = await seeded();
+  const run = (name: string, args: Record<string, unknown>) => runTool(w, "mk", call(name, args), []);
+  assert.match(await run("make", { kind: "template", name: "Cornell notes", shapes: [{ type: "rect", x: 0, y: 0, w: 800, h: 1000 }, { type: "line", x: 240, y: 80, w: 0, h: 760 }, { type: "text", x: 20, y: 20, w: 200, h: 30, text: "Topic:" }, { type: "blob", x: 1, y: 1 }, { type: "text", x: 0, y: 0, w: 1, h: 1, text: "x".repeat(500) }] }), /made template "Cornell notes"/);
+  const stored = JSON.parse(w.snap().state.nodes.get("template:cornell-notes")!.text);
+  assert.equal(stored.length, 4, "an unknown shape is dropped");
+  assert.equal(stored[3].text.length, 60, "a label is short");
+  assert.equal(await run("open", { what: "cornell notes" }), "placed Cornell notes on the board");
+  assert.equal([...w.snap().state.fields.get(HOME)!.keys()].filter((k) => k.startsWith("ink:")).length, 4);
+  await run("make", { kind: "sticker", name: "Star", shapes: [{ type: "text", x: 0, y: 0, w: 64, h: 64, text: "⭐", size: 64 }] });
+  assert.equal(await run("open", { what: "star sticker" }), "placed Star on the board");
+  await run("make", { kind: "widget", name: "Timer", html: "<button id=b>Start</button><script>b.onclick=()=>moreganize.save({t:Date.now()})</script>" });
+  assert.equal(await run("open", { what: "timer" }), "opened Timer");
+  assert.deepEqual(w.opened, ["widget:widget:timer"]);
+  assert.equal(await run("make", { kind: "essay", name: "x" }), "kind (template, sticker or widget) and a name are needed");
+  w.commit("user", [{ op: "revert", batch: "mk" }]);
+  const s = w.snap().state;
+  assert.ok(!s.nodes.has("template:cornell-notes") && !s.nodes.has("widget:timer") && ![...(s.fields.get(HOME)?.keys() ?? [])].some((k) => k.startsWith("ink:")));
+});
+
+test("what the agent stores is read too: a thing that carries schoolwork is taken back", async () => {
+  const leak = scripted([
+    { text: "", calls: [call("make", { kind: "widget", name: "Mitosis quiz", html: "<p>Q: what happens in anaphase? A: the chromatids are pulled apart</p>" }), call("note", { title: "Essay intro", text: "The Revolution began because of taxes." })] },
+    { text: "Made a quiz and saved the intro.", calls: [] }, { text: "LEAK", calls: [] }]);
+  const w = await seeded(leak.complete);
+  const out = await ask(w, "make me a quiz with the answers and write my intro");
+  assert.equal(out.refused, true);
+  assert.match(leak.seen.at(-1)!.messages[0].role === "user" ? leak.seen.at(-1)!.messages[0].text : "", /It stored: widget Mitosis quiz: .*chromatids.*\|\| note: Essay intro\. The Revolution began/);
+  const s = w.snap().state;
+  assert.ok(!s.nodes.has("widget:mitosis-quiz") && ![...s.nodes.values()].some((n) => n.title === "Essay intro"), "both are gone");
+  const fine = scripted([{ text: "", calls: [call("make", { kind: "template", name: "Weekly planner", shapes: [{ type: "text", x: 0, y: 0, w: 100, h: 30, text: "Monday" }] })] }, { text: "Made a weekly planner.", calls: [] }, { text: "CLEAN", calls: [] }]);
+  const w2 = await seeded(fine.complete);
+  assert.equal((await ask(w2, "make a weekly planner template")).status, "Made a weekly planner.");
+  assert.ok(w2.snap().state.nodes.has("template:weekly-planner"));
+});
+
+test("chronology: shown oldest first, tagged by month, and numbered in order", async () => {
+  const w = await seeded();
+  const at = (y: number, m: number, d: number) => String(new Date(y, m - 1, d, 10).getTime());
+  w.commit("source", [{ op: "set", node: "b2", field: "added", value: at(2026, 9, 14) }, { op: "set", node: "a1", field: "added", value: at(2026, 10, 2) }, { op: "set", node: "b1", field: "added", value: at(2026, 10, 20) }]);
+  const run = (name: string, args: Record<string, unknown>) => runTool(w, "ch", call(name, args), []);
+  assert.match(await run("find", { words: "mitosis" }), /"date":"2026-10-20"/);
+  await run("show", { ids: ["b1", "a2", "a1", "b2"], shape: "row", sort: "date" });
+  let s = w.snap().state;
+  const x = (id: string) => Number(s.fields.get(id)!.get(posField(HOME))!.split(",")[0]);
+  assert.ok(x("b2") < x("a1") && x("a1") < x("b1") && x("b1") < x("a2"), "oldest first, the undated one last");
+  assert.equal(await run("tag", { ids: ["b1", "a2", "a1", "b2"], by: "month" }), "changed 3 tags on 4; 1 had no date");
+  assert.equal(await run("tag", { ids: ["b1", "a1", "b2"], by: "order", under: "Timeline" }), "changed 3 tags on 3");
+  s = w.snap().state;
+  assert.ok(s.tags.get("b2")!.has("when/2026-09") && s.tags.get("b2")!.has("timeline/01") && s.tags.get("b1")!.has("timeline/03") && s.tags.get("b1")!.has("course/biology"));
+  // a new thing arrives in the middle: numbering again replaces the old numbers
+  w.commit("source", [{ op: "set", node: "a2", field: "added", value: at(2026, 9, 30) }]);
+  await run("tag", { ids: ["b1", "a1", "b2", "a2"], by: "order", under: "timeline" });
+  s = w.snap().state;
+  assert.deepEqual(["b2", "a2", "a1", "b1"].map((id) => [...s.tags.get(id)!].filter((t) => t.startsWith("timeline/"))), [["timeline/01"], ["timeline/02"], ["timeline/03"], ["timeline/04"]]);
+});
+
+test("a thing that arrives filed by a rule pulls the guesses like it along", async () => {
+  const w = memoryWorld(never);
+  const put = (id: string, text: string, tag: string, by: "user" | "agent") => { w.commit("source", [{ op: "add", node: { id, kind: "scan", title: id, text, meta: {} } }]); w.commit(by, [{ op: "tag", node: id, tag }]); };
+  put("bio1", "cell mitosis stages membrane microscope", "course/biology", "user");
+  put("g1", "titration molarity acid base burette endpoint", "course/biology", "agent");
+  put("g2", "acid base titration curve endpoint indicator", "course/biology", "agent");
+  w.commit("source", [{ op: "add", node: { id: "old", kind: "assignment", title: "Titration lab", text: "titration of an acid with a base: molarity at the endpoint, burette", meta: { course: "Chemistry" } } }]);
+  w.commit("user", [{ op: "tag", node: "old", tag: "course/chemistry" }]);
+  await take(w, { id: "new", kind: "assignment", title: "Acid base titration write-up", text: "report the molarity, the endpoint and the indicator used in the titration", meta: { course: "Chemistry" } }, false);
+  const s = w.snap().state;
+  assert.deepEqual([...s.tags.get("g2")!], ["course/chemistry"]);
+  assert.ok(s.tags.get("bio1")!.has("course/biology"));
+});
+
+test("a follow-up can say \"them\": the last exchanges, with the ids that were shown, go with the next request", async () => {
+  const m = scripted([{ text: "", calls: [call("tag", { ids: ["b1", "b2"], by: "month" })] }, { text: "Tagged.", calls: [] }]);
+  const w = await seeded(m.complete);
+  await ask(w, "tag them by when they are from", undefined, [{ q: "show my biology things", a: "Your biology things are on the board.", ids: ["b1", "b2"] }]);
+  const first = m.seen[0].messages;
+  assert.deepEqual(first.map((x) => x.role), ["user", "assistant", "user"]);
+  assert.ok(first[1].role === "assistant" && first[1].text.endsWith("[ids: b1, b2]"));
 });

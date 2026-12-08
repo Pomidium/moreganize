@@ -1,7 +1,8 @@
 // Turning the state into what is drawn: cards on a board, and the graph of tags.
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import type { State } from "../kernel/log.ts";
-import { CARD, posField } from "./agent.ts";
+import { CARD, posField, type Shape } from "./agent.ts";
+import type { Op } from "../kernel/log.ts";
 import { titleOf } from "../kernel/find.ts";
 
 // Colours are given as they should look on a light canvas: Excalidraw's dark mode inverts them.
@@ -10,7 +11,7 @@ export type Skeleton = NonNullable<Parameters<typeof convertToExcalidrawElements
 export type Want = { key: string; sig: string; x: number; y: number; make: () => Skeleton[] };
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-const KIND: Record<string, string> = { scan: "SCAN", file: "FILE", email: "MAIL", assignment: "DUE", announcement: "POST", reminder: "REMIND", note: "NOTE", fact: "FACT", preference: "PREFERENCE", notebook: "NOTEBOOK", link: "LINK", extension: "TOOL", event: "EVENT", doc: "DOC" };
+const KIND: Record<string, string> = { scan: "SCAN", file: "FILE", email: "MAIL", assignment: "DUE", announcement: "POST", reminder: "REMIND", note: "NOTE", fact: "FACT", preference: "PREFERENCE", notebook: "NOTEBOOK", link: "LINK", template: "TEMPLATE", sticker: "STICKER", widget: "TOOL", extension: "TOOL", event: "EVENT", doc: "DOC" };
 
 export function cardLines(s: State, id: string): [string, string, string] {
   const n = s.nodes.get(id)!;
@@ -119,4 +120,23 @@ export function build(skeletons: Skeleton[]) {
     if (e.customData?.left !== undefined) e.x = Number(e.customData.left);
   }
   return made;
+}
+
+/** A template or sticker, drawn onto a board as ink (so it syncs, can be drawn over, and is undone with the request that placed it). */
+export function stampOps(board: string, shapes: Shape[], at: { x: number; y: number }, locked: boolean): Op[] {
+  if (!shapes.length) return [];
+  const x0 = Math.min(...shapes.map((s) => Math.min(s.x, s.x + s.w))), x1 = Math.max(...shapes.map((s) => Math.max(s.x, s.x + s.w)));
+  const y0 = Math.min(...shapes.map((s) => Math.min(s.y, s.y + s.h))), y1 = Math.max(...shapes.map((s) => Math.max(s.y, s.y + s.h)));
+  const dx = Math.round(at.x - (x0 + x1) / 2), dy = Math.round(at.y - (y0 + y1) / 2);
+  const group = "stamp" + Math.random().toString(36).slice(2, 9);
+  const base = { strokeColor: INK, backgroundColor: "transparent", strokeWidth: 1, roughness: 0, locked, groupIds: locked ? [] : [group] };
+  const skeletons = shapes.map((s): Skeleton => {
+    const x = s.x + dx, y = s.y + dy;
+    if (s.type === "text") return { type: "text", x, y, text: s.text ?? "", fontSize: s.size ?? 20, fontFamily: 6, ...base } as Skeleton;
+    if (s.type === "line" || s.type === "arrow") return { type: s.type, x, y, points: [[0, 0], [s.w, s.h]], ...base } as Skeleton;
+    return { type: s.type === "rect" ? "rectangle" : s.type, x, y, width: Math.abs(s.w), height: Math.abs(s.h), ...base, ...(s.text ? { label: { text: s.text, fontSize: s.size ?? 16, fontFamily: 6, strokeColor: INK } } : {}) } as Skeleton;
+  });
+  const made = convertToExcalidrawElements(skeletons) as unknown as { id: string; locked: boolean }[];
+  for (const e of made) e.locked = locked; // labels inside shapes too
+  return made.map((e): Op => ({ op: "set", node: board, field: "ink:" + e.id, value: JSON.stringify(e) }));
 }
