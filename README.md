@@ -35,8 +35,8 @@ Everything is in the menu at the top left, under **Settings**.
 - **Keep anything**: "remember that my locker code is 4412", "from now on show things in a grid". Facts are found
   again by asking; preferences are followed.
 - **Notebooks**: "make me a chemistry notebook with grid paper". Each page is its own sheet; turn pages at the top.
-- **Write your request**: the ✎ in the ask bar opens a strip to write on with the Pencil; a moment after you stop,
-  it becomes text in the ask box (needs an AI key).
+- **Write instead of typing**: tap any text field with the Pencil (or the ✎ in the ask bar) and a strip opens to
+  write on; a moment after you stop, it becomes text in that field (needs an AI key).
 - **Have it build things**: "make me a weekly planner template", "make a gold star sticker", "build me a checklist
   tool". Templates and stickers are drawn onto the page; tools open in their own panel.
 - **It reorganises**: when you refile something, things like it that the app had only guessed follow (with an Undo).

@@ -1,12 +1,15 @@
-// Writing a request by hand: a strip to write on with the Pencil (or a finger). A moment after the pen lifts, the
-// writing is read into text and put in the ask box, where it can be checked before it is sent.
+// Writing by hand instead of typing: a strip to write on with the Pencil (or a finger). A moment after the pen lifts,
+// the writing is read into text and put into the field it was opened for, where it can be checked.
 import { useEffect, useRef, useState } from "react";
 import { readWriting } from "./world.ts";
 import { settings } from "./store.ts";
 
 type Pt = [number, number];
-export function HandPad(props: { onText(text: string): void; onClose(): void }) {
+export function HandPad(props: { label?: string; onText(text: string): void; onClose(): void; onEnter?(): void }) {
+  const latest = useRef(props);
+  latest.current = props; // the field written into can change while the pad stays open
   const canvas = useRef<HTMLCanvasElement>(null);
+  const surface = useRef<HTMLDivElement>(null); // what the pen touches: not the canvas itself, because the whiteboard ends its text editing when any canvas is pressed
   const strokes = useRef<Pt[][]>([]);
   const timer = useRef(0);
   const [note, setNote] = useState(settings().key ? "Write here" : "Reading handwriting needs an AI key (Settings).");
@@ -18,13 +21,13 @@ export function HandPad(props: { onText(text: string): void; onClose(): void }) 
     for (const s of strokes.current) { g.beginPath(); s.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k))); if (s.length === 1) g.lineTo(s[0][0] * k + 0.1, s[0][1] * k); g.stroke(); }
   };
   useEffect(() => {
-    const c = canvas.current!;
+    const c = canvas.current!, t = surface.current!;
     const k = window.devicePixelRatio || 1;
     const size = () => { c.width = c.clientWidth * k; c.height = c.clientHeight * k; paint(c, "#e6e6e6", null, k); };
     size();
     let drawing = false;
     const at = (e: PointerEvent): Pt => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    const down = (e: PointerEvent) => { e.preventDefault(); c.setPointerCapture(e.pointerId); drawing = true; window.clearTimeout(timer.current); strokes.current.push([at(e)]); setNote(""); paint(c, "#e6e6e6", null, k); };
+    const down = (e: PointerEvent) => { e.preventDefault(); t.setPointerCapture(e.pointerId); drawing = true; window.clearTimeout(timer.current); strokes.current.push([at(e)]); setNote(""); paint(c, "#e6e6e6", null, k); };
     const move = (e: PointerEvent) => { if (!drawing) return; strokes.current[strokes.current.length - 1].push(at(e)); paint(c, "#e6e6e6", null, k); };
     const up = () => { if (!drawing) return; drawing = false; timer.current = window.setTimeout(read, 1300); }; // a pause means the line is finished
     const read = async () => {
@@ -35,18 +38,45 @@ export function HandPad(props: { onText(text: string): void; onClose(): void }) 
       paint(out, "#111111", "#ffffff", 2); // dark ink on white paper reads best
       try {
         const text = await readWriting(out.toDataURL("image/png").split(",")[1]);
-        if (text) { strokes.current = []; props.onText(text); } else setNote("Could not read that. Write it again, or type.");
+        if (text) { strokes.current = []; paint(c, "#e6e6e6", null, k); setNote("Write here"); latest.current.onText(text); } else setNote("Could not read that. Write it again, or type.");
       } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
     };
-    c.addEventListener("pointerdown", down); c.addEventListener("pointermove", move); c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up); window.addEventListener("resize", size);
-    return () => { window.clearTimeout(timer.current); c.removeEventListener("pointerdown", down); c.removeEventListener("pointermove", move); c.removeEventListener("pointerup", up); c.removeEventListener("pointercancel", up); window.removeEventListener("resize", size); };
+    t.addEventListener("pointerdown", down); t.addEventListener("pointermove", move); t.addEventListener("pointerup", up); t.addEventListener("pointercancel", up); window.addEventListener("resize", size);
+    return () => { window.clearTimeout(timer.current); t.removeEventListener("pointerdown", down); t.removeEventListener("pointermove", move); t.removeEventListener("pointerup", up); t.removeEventListener("pointercancel", up); window.removeEventListener("resize", size); };
   }, []);
+  const clear = () => { strokes.current = []; window.clearTimeout(timer.current); const c = canvas.current!; c.getContext("2d")!.clearRect(0, 0, c.width, c.height); setNote("Write here"); };
   return (
-    <div className="handpad">
-      <canvas ref={canvas} aria-label="write your request" />
-      <span className="note">{note}</span>
-      <span className="row"><button type="button" className="btn plain" onClick={() => { strokes.current = []; window.clearTimeout(timer.current); const c = canvas.current!; c.getContext("2d")!.clearRect(0, 0, c.width, c.height); setNote("Write here"); }}>Clear</button>
-        <button type="button" className="btn plain" onClick={props.onClose}>Type</button></span>
+    // pressing anything on the pad must not take the cursor out of the field being written into
+    <div className="handpad" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+      <canvas ref={canvas} />
+      <div ref={surface} className="surface" aria-label="write here" />
+      <span className="note">{note}{props.label ? <i> · into: {props.label}</i> : null}</span>
+      <span className="row">
+        <button type="button" className="btn plain" onClick={clear}>Clear</button>
+        {props.onEnter && <button type="button" className="btn plain" aria-label="enter" title="Enter" onClick={() => props.onEnter?.()}>↵</button>}
+        <button type="button" className="btn plain" onClick={props.onClose}>Close</button>
+      </span>
     </div>
   );
 }
+
+type Field = HTMLInputElement | HTMLTextAreaElement;
+/** A place where text is typed (not a password, a checkbox or a file). */
+export function isTextField(t: EventTarget | null): t is Field {
+  if (t instanceof HTMLTextAreaElement) return !t.readOnly && !t.disabled;
+  return t instanceof HTMLInputElement && ["text", "search", "url", "email", "tel", "number", ""].includes(t.getAttribute("type") ?? "") && !t.readOnly && !t.disabled;
+}
+/** Put text into a field as if it had been typed there (so the app, and the whiteboard's own text tool, see it). */
+export function typeInto(el: Field, text: string): boolean {
+  if (!el.isConnected) return false;
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const v = el.value;
+  let a = v.length, b = v.length;
+  try { a = el.selectionStart ?? v.length; b = el.selectionEnd ?? v.length; } catch { /* a number field has no cursor: at the end */ }
+  const before = v.slice(0, a), gap = before && !/\s$/.test(before) ? " " : "";
+  Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, before + gap + text + v.slice(b));
+  try { el.setSelectionRange((before + gap + text).length, (before + gap + text).length); } catch { /* as above */ }
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+export const nameOf = (el: Field) => (el.getAttribute("aria-label") || el.getAttribute("placeholder") || (el.classList.contains("excalidraw-wysiwyg") ? "text on the board" : "this field")).slice(0, 40);

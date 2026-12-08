@@ -106,7 +106,11 @@ like everything else.
   `find` returns it, `show` can sort by it, and `tag` with `by` makes when/2026-12-07, when/2026-w50, when/2026-12,
   or numbers things oldest first (<under>/01 …). The agent is told to read such requests plainly and act.
 - The last three exchanges (request, reply, ids shown) go with the next request, so a follow-up can say "them".
-- The ask bar has a pad to write on (src/HandPad.tsx): 1.3 s after the pen lifts, the writing is sent to the user's
+- Wherever text is typed it can be written: a Pencil tap on any text field (ask box, tags, "what is it", settings,
+  calculator, scanner, the whiteboard's own text tool) opens the writing pad for that field; what is read is put in
+  at the cursor as if typed, and ↵ enters it. Not for key fields, nor inside tools the agent built (they are sealed).
+  Checked with a simulated pen: scripts/pen-steps.mjs, 4 of 4.
+- The pad itself (src/HandPad.tsx): 1.3 s after the pen lifts, the writing is sent to the user's
   AI provider to be copied out and the text is put in the ask box to be checked and sent.
 - Board ink is compared by content, not by Excalidraw's own counters, which it renumbers by itself; a change of
   stacking order alone is not stored.
@@ -191,6 +195,7 @@ like everything else.
     node scripts/shot.mjs scripts/ipad-steps.mjs          # reminders, Pencil, upright, offline
     node scripts/shot.mjs scripts/more-steps.mjs          # describing uploads, sudden closes, ink, notebooks, calculator (KEY=... adds the live steps)
     node scripts/shot.mjs scripts/build-steps.mjs         # reorganising, the writing pad, things the agent builds (KEY=...)
+    KEY=... node scripts/shot.mjs scripts/pen-steps.mjs   # writing into any field
     node scripts/shot.mjs scripts/google-steps.mjs        # Google, against a stand-in
     CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model

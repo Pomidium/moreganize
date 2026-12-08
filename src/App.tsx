@@ -5,7 +5,7 @@ import { ask, type Turn, boardTitle, HOME, posField, CARD, pagesOf, pageNode, pa
 import { titleOf } from "../kernel/find.ts";
 import { Calculator } from "./Calculator.tsx";
 import { Widget } from "./Widget.tsx";
-import { HandPad } from "./HandPad.tsx";
+import { HandPad, isTextField, typeInto, nameOf } from "./HandPad.tsx";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
 import { Detail, Due, SettingsSheet, dueNow, suggestions } from "./Panels.tsx";
 import { Scanner } from "./Scanner.tsx";
@@ -30,7 +30,17 @@ export function App() {
   const [hushed, setHushed] = useState("");
   const [calcOpen, setCalcOpen] = useState(false);
   const [widget, setWidget] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
+  // Anywhere text can be typed, it can be written: tapping a field with the Pencil opens the writing pad for it.
+  const [penField, setPenField] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const askBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let pen = false;
+    const down = (e: PointerEvent) => { pen = e.pointerType === "pen"; };
+    const up = (e: PointerEvent) => { if (e.pointerType === "pen" && isTextField(e.target)) setPenField(e.target); };
+    const focus = (e: FocusEvent) => { if (pen && isTextField(e.target)) setPenField(e.target); }; // e.g. the whiteboard's text tool, which makes its own field
+    document.addEventListener("pointerdown", down, true); document.addEventListener("pointerup", up, true); document.addEventListener("focusin", focus);
+    return () => { document.removeEventListener("pointerdown", down, true); document.removeEventListener("pointerup", up, true); document.removeEventListener("focusin", focus); };
+  }, []);
   const [chosen, setChosen] = useState<File[] | null>(null); // files picked with + Add, waiting for "what is it?"
   const [about, setAbout] = useState("");
   // what the agent can bring up
@@ -182,10 +192,10 @@ export function App() {
             </span>
           </div>
         )}
-        {writing && <HandPad onClose={() => setWriting(false)} onText={(t) => { setText((v) => (v ? v + " " : "") + t); setWriting(false); }} />}
+
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
-          <button type="button" className={"btn plain" + (writing ? " on" : "")} aria-label="write by hand" title="Write your request by hand" onClick={() => setWriting(!writing)}>✎</button>
-          <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for anything you have, or say what to do with it" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
+          <button type="button" className={"btn plain" + (penField && penField === askBox.current ? " on" : "")} aria-label="write by hand" title="Write your request by hand" onClick={() => setPenField(penField ? null : askBox.current)}>✎</button>
+          <input ref={askBox} type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for anything you have, or say what to do with it" aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
           {picked.ink.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void submit(true)}>Ask what I wrote</button>}
           <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : "Ask"}</button>
         </form>
@@ -200,6 +210,13 @@ export function App() {
               <input className="field" autoFocus value={about} onChange={(e) => setAbout(e.target.value)} placeholder="e.g. bio lab handout, chapter 6" autoComplete="off" /></label>
             <div className="row" style={{ marginTop: 16, justifyContent: "flex-end" }}><button type="button" className="btn plain" onClick={() => setChosen(null)}>Cancel</button><button className="btn go">Add</button></div>
           </form>
+        </div>
+      )}
+      {penField && (
+        <div className="handpad-float">
+          <HandPad label={nameOf(penField)} onClose={() => setPenField(null)}
+            onText={(t) => { if (!typeInto(penField, t) || penField === askBox.current) setPenField(null); }}
+            onEnter={() => { const f = penField; if (f.form) f.form.requestSubmit(); else f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); setPenField(null); }} />
         </div>
       )}
       {sheet && <SettingsSheet onClose={() => setSheet(false)} />}
