@@ -45,23 +45,45 @@ const api: Api = (url, init = {}) => {
   return request(url, { ...init, headers: { ...(init.headers as Record<string, string>), authorization: "Bearer " + p.token } });
 };
 
-/** Must be called straight from a tap: Google opens its own window to ask the user. */
-export function connect(): void {
+/** Must be called straight from a tap: Google opens its own window to ask the user. `quiet` is a renewal: no questions if already allowed. */
+export function connect(quiet = false): void {
   const id = settings().googleClientId;
   if (!id) return set({ state: "off", text: "", problems: [] });
   if (!window.google?.accounts) { void loadGis().then(() => set({ state: "out", text: "Connect Google", problems: [] })).catch((e) => set({ state: "trouble", text: "Google", problems: [String(e.message ?? e)] })); return; }
+  if (quiet) lastQuiet = Date.now();
+  const hint = localStorage.getItem("mg.google.who") ?? "";
   const client = window.google.accounts.oauth2.initTokenClient({
-    client_id: id, scope: SCOPES.join(" "),
+    client_id: id, scope: SCOPES.join(" "), ...(quiet && hint ? { login_hint: hint } : {}),
     callback: (r: { access_token?: string; expires_in?: number; scope?: string; error?: string; error_description?: string }) => {
-      if (!r.access_token) return set({ state: "trouble", text: "Google", problems: [r.error_description || r.error || "Google did not sign you in."] });
+      if (!r.access_token) return set({ state: quiet ? "out" : "trouble", text: quiet ? "Connect Google" : "Google", problems: quiet ? [] : [r.error_description || r.error || "Google did not sign you in."] });
       localStorage.setItem("mg.google", JSON.stringify({ token: r.access_token, until: Date.now() + (Number(r.expires_in) || 3600) * 1000, scope: r.scope ?? "" }));
+      localStorage.setItem("mg.google.was", "1");
+      void remember();
       void syncNow();
     },
-    error_callback: (e: { message?: string; type?: string }) => set({ state: "trouble", text: "Google", problems: [e.type === "popup_failed_to_open" ? "The sign-in window was blocked. Allow pop-ups for this page and tap again." : e.message || "The sign-in was closed."] }),
+    error_callback: (e: { message?: string; type?: string }) => set(quiet ? { state: "out", text: "Connect Google", problems: [] }
+      : { state: "trouble", text: "Google", problems: [e.type === "popup_failed_to_open" ? "The sign-in window was blocked. Allow pop-ups for this page and tap again." : e.message || "The sign-in was closed."] }),
   });
   client.requestAccessToken({ prompt: "" });
 }
-export function disconnect(): void { localStorage.removeItem("mg.google"); set({ state: settings().googleClientId ? "out" : "off", text: "Connect Google", problems: [] }); }
+
+// Which account, so a renewal can go straight to it. (Reading the Gmail profile is a read.)
+async function remember() {
+  try { const r = await api("https://gmail.googleapis.com/gmail/v1/users/me/profile"); if (r.ok) { const who = (await r.json()).emailAddress; if (who) localStorage.setItem("mg.google.who", who); } } catch { /* not known: the renewal asks which account */ }
+}
+
+// Google gives an app with no server a pass for an hour and no way to renew it unseen: a renewal has to start from a
+// tap. So the first tap anywhere after the pass has run out (or is about to) renews it; Google's window opens and,
+// having been allowed before, closes by itself. If that fails it is not tried again for ten minutes.
+let lastQuiet = 0;
+function renewOnTap() {
+  if (!settings().googleClientId || localStorage.getItem("mg.google.was") !== "1" || !window.google?.accounts) return;
+  let left = 0;
+  try { left = (JSON.parse(localStorage.getItem("mg.google") ?? "null")?.until ?? 0) - Date.now(); } catch { /* treated as run out */ }
+  if (left > 5 * 60_000 || Date.now() - lastQuiet < 10 * 60_000) return;
+  connect(true);
+}
+export function disconnect(): void { localStorage.removeItem("mg.google"); localStorage.removeItem("mg.google.was"); localStorage.removeItem("mg.google.who"); set({ state: settings().googleClientId ? "out" : "off", text: "Connect Google", problems: [] }); }
 
 const local: Local = {
   log: () => now().log, mergeIn, blobKeys, getBlob, putBlob,
@@ -94,8 +116,9 @@ export async function handIn(title: string, file: File): Promise<string> { retur
 
 /** On open and every five minutes while open. Without a valid pass it only shows "Connect Google": signing in needs a tap. */
 export function start(): void {
+  document.addEventListener("pointerup", renewOnTap, true);
+  window.setInterval(() => { if (settings().googleClientId) void syncNow(); }, 5 * 60_000);
   if (!settings().googleClientId) return;
   void loadGis().catch(() => {});
   void syncNow();
-  window.setInterval(() => void syncNow(), 5 * 60_000);
 }

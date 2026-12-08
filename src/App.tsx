@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find } from "../kernel/find.ts";
-import { ask, boardTitle, HOME, posField, CARD } from "./agent.ts";
+import { ask, boardTitle, HOME, posField, CARD, pagesOf, pageNode, paperOf } from "./agent.ts";
+import { titleOf } from "../kernel/find.ts";
+import { Calculator } from "./Calculator.tsx";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
 import { Detail, Due, SettingsSheet, dueNow, suggestions } from "./Panels.tsx";
 import { Scanner } from "./Scanner.tsx";
 import { GoogleStatus } from "./Google.tsx";
 import { commit, useStore, settings, field, now } from "./store.ts";
-import { world, bringFile, currentBoard } from "./world.ts";
+import { world, bringFile, currentBoard, setUi } from "./world.ts";
 
 type Status = { text: string; batch?: string; error?: boolean };
 
@@ -24,6 +26,18 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [hushed, setHushed] = useState("");
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [chosen, setChosen] = useState<File[] | null>(null); // files picked with + Add, waiting for "what is it?"
+  const [about, setAbout] = useState("");
+  // what the agent can bring up
+  useEffect(() => setUi((what, id) => {
+    if (what === "calculator") setCalcOpen(true);
+    else if (what === "due") setDue(true);
+    else if (what === "graph") setMode("graph");
+    else if (what === "scan") setScanning(true);
+    else if (what === "settings") setSheet(true);
+    else if (what === "detail" && id) setOpen(id);
+  }), []);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1000);
   useEffect(() => { const f = () => setNarrow(window.innerWidth < 1000); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const handle = useRef<BoardHandle | null>(null);
@@ -75,25 +89,44 @@ export function App() {
     setBusy(false);
   };
 
-  const addFiles = async (list: FileList | null) => {
+  const addFiles = async (list: File[] | FileList | null, what = "") => {
     if (!list?.length) return;
-    setBusy(true);
+    setBusy(true); setMode("board");
     const ids: string[] = [];
-    for (const f of [...list]) ids.push(await bringFile(f));
+    try { for (const f of [...list]) ids.push(await bringFile(f, what)); } catch (e) { setStatus({ text: e instanceof Error ? e.message : String(e), error: true }); }
     setBusy(false);
-    setStatus({ text: `Added ${ids.length} and sorted ${ids.length === 1 ? "it" : "them"}.` });
+    if (ids.length) setStatus({ text: `Added ${ids.length} and sorted ${ids.length === 1 ? "it" : "them"}.` });
     handle.current?.focus(ids);
   };
 
+  // notebooks: the page in front, its neighbours, a fresh page
+  const here = state.nodes.get(board);
+  const nb = here?.meta.notebook;
+  const pages = nb ? pagesOf(state, nb) : [];
+  const pageAt = pages.indexOf(board);
+  const turn = (to: string) => commit("user", [{ op: "set", node: nb!, field: "at", value: to }, { op: "set", node: "app", field: "board", value: to }]);
+  const newPage = () => { const made = pageNode(nb!, titleOf(state, state.nodes.get(nb!)!), pages.length + 1); commit("user", [{ op: "add", node: made }]); turn(made.id); };
+  const openNotebook = (id: string) => { const ps = pagesOf(state, id); const to = state.fields.get(id)?.get("at") || ps[0]; if (to) commit("user", [{ op: "set", node: "app", field: "board", value: to }]); setMode("board"); };
+
   const r = dueNow(state);
   const dueCount = r.overdue.length + r.today.length;
+  const ownRow = narrow || (!!nb && mode === "board"); // a notebook's page turner needs the room: the app's buttons take their own row
   const nSugg = suggestions(state).length;
   const parts = [r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
   const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
-  const boards = [...state.nodes.values()].filter((n) => n.kind === "board");
+  const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
+  const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
   const top = (
-    <div className={"top" + (narrow ? " own" : "")}>
+    <div className={"top" + (ownRow ? " own" : "")}>
       <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board)}</span>
+      {nb && mode === "board" && (
+        <span className="pager">
+          <button className="btn plain" aria-label="previous page" disabled={pageAt <= 0} onClick={() => turn(pages[pageAt - 1])}>‹</button>
+          <span className="n">{pageAt + 1} / {pages.length}</span>
+          <button className="btn plain" aria-label="next page" disabled={pageAt >= pages.length - 1} onClick={() => turn(pages[pageAt + 1])}>›</button>
+          <button className="btn plain" onClick={newPage}>+ Page</button>
+        </span>
+      )}
       <button className="btn" onClick={() => setScanning(true)}>Scan</button>
       <button className="btn" onClick={() => files.current?.click()}>+ Add</button>
       <button className={"btn" + (mode === "graph" ? " on" : "")} onClick={() => setMode(mode === "graph" ? "board" : "graph")}>Graph</button>
@@ -105,21 +138,24 @@ export function App() {
     <>
       <MainMenu.Item onSelect={() => commit("user", [{ op: "set", node: "app", field: "board", value: HOME }])}>Board: home</MainMenu.Item>
       {boards.map((b) => <MainMenu.Item key={b.id} onSelect={() => commit("user", [{ op: "set", node: "app", field: "board", value: b.id }])}>Board: {b.title}</MainMenu.Item>)}
+      {notebooks.map((n) => <MainMenu.Item key={n.id} onSelect={() => openNotebook(n.id)}>Notebook: {titleOf(state, n)}</MainMenu.Item>)}
       <MainMenu.Separator />
+      <MainMenu.Item onSelect={() => setCalcOpen(true)}>Calculator</MainMenu.Item>
       <MainMenu.Item onSelect={() => setSheet(true)}>Settings</MainMenu.Item>
     </>
   );
 
   return (
-    <div className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "")} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
+    <div className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + (ownRow ? " tworow" : "")} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
       <div className="stage">
         {mode === "board"
-          ? <Board board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} top={narrow ? null : top} menu={menu} />
-          : <Graph state={state} onPick={setOpen} top={narrow ? null : top} />}
+          ? <Board board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} top={ownRow ? null : top} menu={menu} grid={!!nb && paperOf(state, nb) === "grid"} />
+          : <Graph state={state} onPick={setOpen} top={ownRow ? null : top} />}
       </div>
-      {narrow && top}
+      {ownRow && top}
       {due && <Due state={state} onClose={() => setDue(false)} onShow={showOnBoard} />}
-      {open && state.nodes.has(open) && <Detail id={open} state={state} onClose={() => setOpen(null)} onShow={showOnBoard} />}
+      {open && state.nodes.has(open) && <Detail id={open} state={state} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} />}
+      {calcOpen && <Calculator onClose={() => setCalcOpen(false)} />}
       <div className="ask">
         {nudge && !due && hushed !== nudge && (
           <div className="nudge">
@@ -142,7 +178,18 @@ export function App() {
           <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : "Ask"}</button>
         </form>
       </div>
-      <input ref={files} type="file" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={files} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) { setChosen([...e.target.files]); setAbout(""); } e.target.value = ""; }} />
+      {chosen && (
+        <div className="sheet" onClick={() => setChosen(null)}>
+          <form className="box" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); const list = chosen; setChosen(null); void addFiles(list, about); }}>
+            <h2>{chosen.length === 1 ? chosen[0].name : `${chosen.length} files`}</h2>
+            <div className="hint">Say what {chosen.length === 1 ? "it is" : "they are"}, typed or written with the Pencil. Or leave it empty: it is read and sorted either way.</div>
+            <label><span className="label">What is it? (optional)</span>
+              <input className="field" autoFocus value={about} onChange={(e) => setAbout(e.target.value)} placeholder="e.g. bio lab handout, chapter 6" autoComplete="off" /></label>
+            <div className="row" style={{ marginTop: 16, justifyContent: "flex-end" }}><button type="button" className="btn plain" onClick={() => setChosen(null)}>Cancel</button><button className="btn go">Add</button></div>
+          </form>
+        </div>
+      )}
       {sheet && <SettingsSheet onClose={() => setSheet(false)} />}
       {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(ids) => {
         setScanning(false); setMode("board");

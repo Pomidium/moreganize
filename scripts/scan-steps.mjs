@@ -69,7 +69,8 @@ export default async function (page, shot) {
   const words = ["mitosis", "worksheet", "membrane", "microscope", "anaphase", "biology", "thursday"];
   const got = scan ? words.filter((w) => scan.text.toLowerCase().includes(w)) : [];
   check("the kept page is an upright picture of the sheet", !!scan && scan.type === "image/jpeg" && scan.h > scan.w * 1.3 && scan.h < scan.w * 1.5, scan && `${scan.w}x${scan.h}, sheet is 1000x1400`);
-  check("its words are read on the device", got.length >= 6, `${got.length} of ${words.length} words; title "${scan?.title}"; ${tSave} ms for flatten + read + file, incl. loading the recogniser`);
+  const sure = await page.evaluate(async (id) => (await window.moreganize.readPictureSure(await window.moreganize.getBlob(id))).sure, scan?.id);
+  check("its words are read on the device", got.length >= 6 && sure >= 85, `${got.length} of ${words.length} words; title "${scan?.title}"; ${tSave} ms for flatten + read + file, incl. loading the recogniser; sureness ${sure}`);
   check("it is filed by the sorter with no input", !!scan && scan.on && scan.tags.includes("course/biology"), scan && scan.tags.join(", ") + (scan.ask ? " ask:" + scan.ask : ""));
   await shot("s3-filed");
   // the kept picture, to look at
@@ -86,6 +87,7 @@ export default async function (page, shot) {
   writeFileSync("/tmp/mg/Homework 12.pdf", pdf);
   const add = await page.$('input[type=file][multiple]:not([accept])');
   await add.uploadFile("/tmp/mg/Homework 12.pdf", "/tmp/mg/sheet-photo.jpg");
+  await page.waitForSelector(".sheet form"); await page.click(".sheet form button.go");
   await page.waitForFunction(() => [...window.moreganize.now().state.nodes.values()].filter((n) => n.kind === "file").length === 2, { timeout: 90000 }); await wait(500);
   const files = await page.evaluate(() => { const st = window.moreganize.now().state; return [...st.nodes.values()].filter((n) => n.kind === "file").map((n) => ({ name: n.meta.name, text: n.text.slice(0, 80).replace(/\n/g, " "), len: n.text.length, tags: [...(st.tags.get(n.id) ?? [])] })); });
   const p = files.find((f) => /pdf$/.test(f.name)), im = files.find((f) => /jpg$/.test(f.name));

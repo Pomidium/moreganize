@@ -9,6 +9,7 @@ import {
 } from "./log.ts";
 import { buildIndex, find, catalog } from "./find.ts";
 import { sortNode } from "./sort.ts";
+import { calc, shown } from "./calc.ts";
 import { bucket, reminders, snooze, gate, classify, DAY, type Effect } from "./rules.ts";
 
 // A seeded random source, so a failure can be replayed.
@@ -300,4 +301,30 @@ test("the TypeScript agrees with the proved Truss model on the same inputs", () 
   }
   for (const due of [now, now - 1, dayEnd, dayEnd + 1, dayEnd + 6 * DAY, dayEnd + 6 * DAY + 1]) b += code[bucket(due, now, dayEnd, false)];
   assert.equal(b, bucketLine);
+});
+
+test("the calculator works things out the way a calculator does", () => {
+  const is = (input: string, want: string, deg = true) => { const r = calc(input, deg); assert.ok(r.ok, input + ": " + (r.ok ? "" : r.error)); assert.equal(shown(r.value), want, input); };
+  is("2 + 3 * 4", "14"); is("(2 + 3) * 4", "20"); is("2^3^2", "512"); is("-3^2", "-9"); is("10 / 4", "2.5"); is("0.1 + 0.2", "0.3");
+  is("2(3+4)", "14"); is("2pi", "6.28318530718"); is("50% * 80", "40"); is("5!", "120"); is("sqrt(16) + abs(-2)", "6"); is("√(9)", "3");
+  is("sin(30)", "0.5"); is("sin(pi/2)", "1", false); is("log(1000)", "3"); is("ln(e)", "1"); is("1,200 × 3 ÷ 4", "900"); is("1e3 + 1", "1001"); is("2^0.5", "1.41421356237");
+  is("1/3", "0.333333333333"); is("12345678 * 87654321", "1.08215202237e15"); is("123456 * 654321", "80779853376");
+  for (const bad of ["2 +", "1 / 0", "(2 + 3", "2 $ 3", "foo(2)", "sqrt 4", "sqrt(-1)", "alert(1)", "constructor", "2 3 )"]) assert.equal(calc(bad).ok, false, bad);
+  assert.equal(calc("").ok, false);
+});
+
+test("what the user says a thing is makes it findable and files it", () => {
+  const p = pen("d");
+  let log: Log = new Map();
+  for (const [id, text, tag] of [["a", "factor the quadratic find the roots", "course/algebra-2"], ["b", "cell mitosis stages membrane", "course/biology"], ["c", "enzyme protein cell lab", "course/biology"]] as const) {
+    log = append(log, p("source", { op: "add", node: { ...node(0), id, title: id, text } }), p("user", { op: "tag", node: id, tag }));
+  }
+  const pic = { id: "pic", kind: "file", title: "IMG 2231", text: "", meta: {} };
+  log = append(log, p("source", { op: "add", node: pic }));
+  assert.equal(sortNode(materialize(log), pic).apply.filter((x) => x.tag.startsWith("course/")).length, 0, "a bare photo cannot be filed");
+  log = append(log, p("user", { op: "set", node: "pic", field: "about", value: "mitosis stages of the cell, lab handout" }), p("user", { op: "set", node: "pic", field: "title", value: "Mitosis handout" }));
+  const s = materialize(log);
+  assert.deepEqual(sortNode(s, pic).apply.map((x) => x.tag).filter((t) => t.startsWith("course/")), ["course/biology"]);
+  const hit = find(s, buildIndex(s), { words: "handout" });
+  assert.deepEqual(hit.map((c) => [c.id, c.title]), [["pic", "Mitosis handout"]]);
 });

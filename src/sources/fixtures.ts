@@ -66,6 +66,7 @@ export function fakeGoogle(opt: { blocked?: boolean } = {}) {
     const u = new URL(url), p = u.pathname;
     if (u.host === "gmail.googleapis.com") {
       if (method !== "GET") return no(403);
+      if (p.endsWith("/profile")) return J({ emailAddress: "student@school.org", messagesTotal: MAIL.length });
       if (p.endsWith("/messages")) return J({ messages: MAIL.map((m) => ({ id: m.id, threadId: m.threadId })), resultSizeEstimate: MAIL.length });
       const m = MAIL.find((x) => p.endsWith("/messages/" + x.id));
       return m ? J(m) : no(404);

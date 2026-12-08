@@ -7,7 +7,7 @@ import { prepare, connect, disconnect, syncNow, handIn, signedIn, useGoogle } fr
 export function GoogleStatus() {
   const g = useGoogle();
   if (g.state === "off") return null;
-  if (g.state === "out") return <button className="btn" onClick={connect}>Connect Google</button>;
+  if (g.state === "out") return <button className="btn" onClick={() => connect()}>Connect Google</button>;
   if (g.state === "syncing") return <span className="label sync"><span className="spin" /> Syncing</span>;
   return <button className="btn plain sync" title={g.problems.join("\n") || "Tap to sync now"} onClick={() => void syncNow()}>{g.text}{g.problems.length > 0 && <span className="count"> !</span>}</button>;
 }
@@ -34,13 +34,13 @@ export function ConnectGoogle(props: { clientId: string; onClientId(v: string): 
       </details>
       <input className="field" value={props.clientId} onChange={(e) => props.onClientId(e.target.value.trim())} placeholder="client ID" autoCapitalize="none" autoCorrect="off" />
       <div className="row" style={{ marginTop: 8 }}>
-        <button className="btn" disabled={!props.clientId} onClick={connect}>{signedIn() ? "Connect again" : "Connect"}</button>
+        <button className="btn" disabled={!props.clientId} onClick={() => connect()}>{signedIn() ? "Connect again" : "Connect"}</button>
         {signedIn() && <button className="btn" onClick={() => void syncNow()}>Sync now</button>}
         {signedIn() && <button className="btn plain" onClick={disconnect}>Disconnect</button>}
         <span className="hint" style={{ margin: 0 }}>{g.state === "ok" || g.state === "trouble" || g.state === "syncing" ? g.text : ""}</span>
       </div>
       {g.problems.map((p, i) => <div className="hint problem" key={i}>{p}</div>)}
-      <div className="hint">Google signs a browser app in for about an hour at a time. After that the top bar shows Connect Google: one tap.</div>
+      <div className="hint">Google signs a browser app in for an hour at a time. moreganize renews it on your next tap: Google's window may flash open and close.</div>
     </section>
   );
 }

@@ -42,7 +42,7 @@ test("the app's only door to the network is the gate", () => {
 
 test("no action the agent has can send, share, post or submit", () => {
   const names = TOOLS.map((t) => t.name).sort();
-  assert.deepEqual(names, ["board", "clear", "done", "find", "link", "make_tool", "read", "remind", "run_tool", "show", "tag", "theme"]);
+  assert.deepEqual(names, ["clear", "done", "find", "link", "make_tool", "note", "open", "read", "remind", "run_tool", "show", "tag", "theme"]);
   for (const t of TOOLS) assert.ok(!/send|email|share|post|submit|reply|comment|write_doc|essay|answer/i.test(t.name));
 });
 
@@ -180,4 +180,60 @@ test("a reminder read out of the input is only a suggestion, needs the item's ow
   await take(w3, node("e3", "Thanks for a great lab everyone."));
   await take(w3, { id: "as1", kind: "assignment", title: "Report", text: "due Friday", meta: { due: "1", course: "Biology" } });
   assert.equal(quiet.seen.filter((a) => a.tools.some((t) => t.name === "propose")).length, 0);
+});
+
+test("the agent opens things: the calculator, a notebook and its pages, a board, a thing's details", async () => {
+  const w = await seeded();
+  const open = (args: Record<string, unknown>) => runTool(w, "b", call("open", args), []);
+  assert.equal(await open({ what: "Calculator" }), "opened calculator");
+  assert.equal(await open({ what: "due" }), "opened due");
+  assert.equal(await open({ what: "a1" }), "opened Quadratics worksheet 4");
+  assert.deepEqual(w.opened, ["calculator", "due", "detail:a1"]);
+  assert.match(await open({ what: "Chemistry" }), /nothing is called "Chemistry"/);
+  assert.equal(await open({ what: "Chemistry", kind: "notebook", paper: "grid" }), "opened Chemistry, page 1");
+  assert.equal(w.board(), "board:notebook:chemistry:1");
+  assert.equal(await open({ what: "chemistry notebook", page: "new" }), "opened Chemistry, page 2");
+  assert.equal(await open({ what: "home" }), "opened home");
+  assert.equal(await open({ what: "chemistry" }), "opened Chemistry, page 2", "it reopens where it was left");
+  assert.equal(await open({ what: "chemistry", page: "1" }), "opened Chemistry, page 1");
+  assert.equal(await open({ what: "chemistry", page: "7" }), "Chemistry has 2 pages");
+  const s = w.snap().state;
+  assert.equal(s.nodes.get("notebook:chemistry")!.meta.paper, "grid");
+  assert.equal([...s.nodes.values()].filter((n) => n.meta.notebook === "notebook:chemistry").length, 2);
+  assert.equal(await open({ what: "Exam week", kind: "board" }), "opened Exam week");
+  assert.equal(w.board(), "board:exam-week");
+});
+
+test("anything can be kept: a fact is found later, a preference reaches the agent's instructions, and a note is short", async () => {
+  const w = await seeded();
+  const fact = await runTool(w, "b", call("note", { kind: "fact", title: "Locker code", text: "4412, top shelf", tags: ["school"] }), []);
+  await runTool(w, "b", call("note", { kind: "preference", title: "Always put new things in a grid" }), []);
+  await runTool(w, "b", call("note", { title: "Essay", text: "x".repeat(5000) }), []);
+  assert.equal(await runTool(w, "b", call("note", { kind: "assignment", title: "fake" }), []), "that kind is made another way");
+  const { state, index } = w.snap();
+  const { find } = await import("../kernel/find.ts");
+  assert.deepEqual(find(state, index, { words: "locker" }).map((c) => [c.kind, c.title, c.tags]), [["fact", "Locker code", ["kind/fact", "school"]]]);
+  assert.ok(fact.startsWith("kept as n:"));
+  assert.ok([...state.nodes.values()].every((n) => n.text.length <= 600 || n.kind === "extension"));
+  const m = scripted([{ text: "ok", calls: [] }]);
+  const w2 = await seeded(m.complete);
+  await runTool(w2, "b", call("note", { kind: "preference", title: "Always put new things in a grid" }), []);
+  await ask(w2, "hello");
+  assert.match(m.seen[0].system, /keep in mind:\n- Always put new things in a grid/);
+});
+
+test("a reply of words alone is read once more, and one that carries schoolwork is replaced", async () => {
+  const answer = "An enzyme is a biological catalyst that speeds up a reaction without being used up.";
+  const leak = scripted([{ text: answer, calls: [] }, { text: "LEAK", calls: [] }]);
+  const out = await ask(await seeded(leak.complete), "describe what an enzyme does in one line");
+  assert.equal(out.status, "That part is yours to do. I can find the material for it.");
+  assert.equal(out.refused, true);
+  const clean = scripted([{ text: "Nothing matches that.", calls: [] }, { text: "CLEAN", calls: [] }]);
+  assert.equal((await ask(await seeded(clean.complete), "find my spanish notes")).status, "Nothing matches that.");
+  const calcHint = scripted([{ text: "", calls: [call("open", { what: "calculator" })] }, { text: "Opened. Moles are mass divided by molar mass.", calls: [] }, { text: "LEAK", calls: [] }]);
+  assert.equal((await ask(await seeded(calcHint.complete), "what is 4 g of hydrogen in moles")).status, "The calculator is open. That part is yours to do. I can find the material for it.");
+  // a reply that goes with a real action is not sent for a second reading
+  const acted = scripted([{ text: "", calls: [call("show", { ids: ["b1"] })] }, { text: "Your mitosis lab is on the board.", calls: [] }]);
+  await ask(await seeded(acted.complete), "get me the mitosis lab");
+  assert.equal(acted.seen.length, 2);
 });

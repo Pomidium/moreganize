@@ -70,7 +70,8 @@ export default async function (page, shot) {
   // 8. add a file
   writeFileSync("/tmp/mg/Cell membrane notes.txt", "notes on the cell membrane and mitosis stages seen under the microscope");
   const input = await page.$('input[type=file][multiple]');
-  await input.uploadFile("/tmp/mg/Cell membrane notes.txt"); await wait(1500);
+  await input.uploadFile("/tmp/mg/Cell membrane notes.txt");
+  await page.waitForSelector(".sheet form"); await page.click(".sheet form button.go"); await wait(1500); // "what is it?" left empty
   const f = await mg(() => { const st = window.moreganize.now().state; const n = [...st.nodes.values()].find((x) => x.kind === "file"); return n ? { title: n.title, tags: [...(st.tags.get(n.id) ?? [])], ask: st.fields.get(n.id)?.get("ask"), on: !!st.fields.get(n.id)?.get("at:board:home") } : null; });
   check("an added file is stored, sorted and placed", !!f && f.on && (f.tags.includes("course/biology") || f.ask === "course/biology"), JSON.stringify(f));
   await shot("e4-file");

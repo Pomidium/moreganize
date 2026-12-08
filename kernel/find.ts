@@ -7,10 +7,16 @@ export const words = (s: string): string[] =>
 
 export type Index = { byWord: Map<string, Set<string>>; count: number };
 
+/** What a thing is called and what was said about it: the user's own words (fields) come before what it arrived with. */
+export const titleOf = (s: State, n: Node): string => s.fields.get(n.id)?.get("title") || n.title;
+export const aboutOf = (s: State, n: Node): string => s.fields.get(n.id)?.get("about") ?? n.meta.about ?? "";
+/** Everything a thing can be found or filed by. */
+export const wordsOf = (s: State, n: Node): string[] => words(titleOf(s, n) + " " + n.title + " " + aboutOf(s, n) + " " + n.text);
+
 export function buildIndex(s: State): Index {
   const byWord = new Map<string, Set<string>>();
   for (const n of s.nodes.values()) {
-    for (const w of new Set(words(n.title + " " + n.text + " " + Object.values(n.meta).join(" ")))) {
+    for (const w of new Set([...wordsOf(s, n), ...words(Object.values(n.meta).join(" "))])) {
       if (!byWord.has(w)) byWord.set(w, new Set());
       byWord.get(w)!.add(n.id);
     }
@@ -60,7 +66,7 @@ export function find(s: State, ix: Index, q: Query): Card[] {
 }
 
 export function card(s: State, n: Node): Card {
-  return { id: n.id, kind: n.kind, title: n.title, tags: [...(s.tags.get(n.id) ?? [])].sort() };
+  return { id: n.id, kind: n.kind, title: titleOf(s, n), tags: [...(s.tags.get(n.id) ?? [])].sort() };
 }
 
 /** What the model is shown before it searches: every tag with its count, one per line. */

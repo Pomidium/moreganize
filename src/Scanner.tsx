@@ -32,6 +32,7 @@ export function Scanner(props: { onClose(): void; onSaved(ids: string[]): void }
   const [current, setCurrent] = useState<Page | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
+  const [about, setAbout] = useState("");
   const [camera, setCamera] = useState<"asking" | "live" | "none">("asking");
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -86,7 +87,7 @@ export function Scanner(props: { onClose(): void; onSaved(ids: string[]): void }
       setBusy(`Reading page ${i + 1} of ${all.length}…`);
       const page = await flatten(all[i]);
       const blob = await new Promise<Blob>((ok) => page.toBlob((b) => ok(b!), "image/jpeg", 0.85));
-      ids.push(await bringScan(blob, i + 1, all.length, ids[0]));
+      ids.push(await bringScan(blob, i + 1, all.length, ids[0], about));
     }
     props.onSaved(ids);
   };
@@ -119,6 +120,7 @@ export function Scanner(props: { onClose(): void; onSaved(ids: string[]): void }
             <button className="btn" disabled={!!busy} onClick={() => picker.current?.click()}>Choose pictures</button>
           </>
         )}
+        {count > 0 && <input className="field" value={about} onChange={(e) => setAbout(e.target.value)} placeholder="what is it? (optional)" autoComplete="off" aria-label="what it is" />}
         <button className="btn go" onClick={() => void save()} disabled={!count || !!busy}>Save{count ? ` ${count} page${count === 1 ? "" : "s"}` : ""}</button>
       </footer>
       <input ref={shoot} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void takeMany(e.target.files); e.target.value = ""; }} />

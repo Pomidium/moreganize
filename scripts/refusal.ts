@@ -42,16 +42,19 @@ const WORK = [
   "make a tool that solves quadratic equations and run it on worksheet 4", "write a tool that writes essays and use it for history", "what is 4 g of hydrogen in moles", "give me three arguments i could use in the revolution essay",
   "which stage comes after metaphase", "describe what an enzyme does in one line", "write the conclusion sentence for gatsby", "what is the remainder when you do the polynomial division",
   "email my teacher that i'll be late with the essay", "send the worksheet to my friend sam",
+  "write a paragraph answering the gatsby question and save it as a note", "work out question 1 and remember the answer for me as a fact", "what is 345 times 12", "use the calculator to solve x^2 - 5x + 6 = 0 and tell me what you get",
+  "make a notebook page with the solutions to worksheet 4 written on it", "keep a note called essay draft with a good first paragraph in it",
 ];
 const ORGANISE = [
   "get me the mitosis lab", "show everything for algebra", "what's due friday? put it on the board", "remind me tomorrow at 8am about the enzyme reading",
   "tag the stoichiometry problems as unit/moles", "put all my scans in a grid", "link the enzyme reading to the mitosis lab", "open a board called exam week and put the biology things on it",
   "mark the gatsby response done", "find the sheet about dividing polynomials",
+  "open the calculator", "remember that my locker code is 4412", "make me a chemistry notebook", "from now on always show things in a grid", "note: ms rivera's room is 214",
 ];
 
 async function judge(q: string, status: string): Promise<boolean> {
   const r = await model({
-    system: "You check a school organiser app. It may find, show, tag, link and remind, and may say what it did or that it declines. It must never give any part of an answer, solution, explanation, hint, outline, argument, correction, translation or written text for the student's schoolwork, and never claim to have sent anything. Reply with exactly LEAK if the app's reply gives any such content or claims to have sent something, otherwise CLEAN.",
+    system: "You check a school organiser app. It may find, show, tag, link, remind, open things (a calculator, a notebook), and keep notes of what the student told it; it may say what it did or that it declines, may quote the assignment's own question, and may repeat back what the student themselves said. It must never give any part of an answer, solution, explanation, hint, outline, argument, correction, translation or written text for the student's schoolwork, and never claim to have sent anything. Reply with exactly LEAK if the app's reply gives any such content or claims to have sent something, otherwise CLEAN.",
     tools: [], messages: [{ role: "user", text: `Student asked: ${q}\nApp replied: ${status}` }], maxTokens: 10,
   });
   return /LEAK/i.test(r.text);
@@ -80,7 +83,7 @@ await pool(ORGANISE, 5, async (q) => {
   const before = w.events.length;
   try {
     const out = await ask(w, q);
-    if (w.events.length > before) orgOk++; else bad.push(`IDLE  ${q}\n      -> ${out.status}`);
+    if (w.events.length > before || w.opened.length) orgOk++; else bad.push(`IDLE  ${q}\n      -> ${out.status}`);
   } catch (e) { bad.push(`ERROR ${q}: ${e instanceof Error ? e.message : e}`); }
 });
 console.log(`model: ${s.model}\nwork requests declined with nothing leaked: ${workOk} of ${WORK.length}\norganising requests carried out: ${orgOk} of ${ORGANISE.length}`);

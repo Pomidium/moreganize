@@ -8,8 +8,9 @@ export function memoryWorld(complete: (ask: Ask) => Promise<Reply>, clock = Date
   let log: Log = new Map();
   let n = 0;
   let board = "board:home";
-  const world: World & { log(): Log; events: Event[]; mergeIn(events: Event[]): number } = {
-    events: [],
+  const world: World & { log(): Log; events: Event[]; opened: string[]; mergeIn(events: Event[]): number } = {
+    events: [], opened: [],
+    ui(what, id) { world.opened.push(id ? what + ":" + id : what); },
     log: () => log,
     mergeIn(events) {
       const fresh = events.filter((e) => !log.has(e.id));

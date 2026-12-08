@@ -91,5 +91,11 @@ export default async function (page, shot) {
   await page.evaluate(() => window.moreganize.google.syncNow()); await wait(300);
   const n1 = await page.evaluate(() => window.moreganize.now().log.size);
   check("syncing again writes nothing", n0 === n1, `${n0} events before and after`);
+  // the hourly pass runs out: the next tap anywhere renews it, with no button pressed
+  await page.evaluate(() => { const p = JSON.parse(localStorage.getItem("mg.google")); p.until = Date.now() - 1000; localStorage.setItem("mg.google", JSON.stringify(p)); });
+  const lapsed = await page.evaluate(() => window.moreganize.google.signedIn());
+  await page.mouse.click(600, 500); await wait(1200);
+  const renewed = await page.evaluate(() => ({ in: window.moreganize.google.signedIn(), who: localStorage.getItem("mg.google.who"), top: document.querySelector(".top .sync")?.textContent }));
+  check("when the hour is up, the next tap anywhere signs in again by itself", lapsed === false && renewed.in && renewed.who === "student@school.org" && /Synced/.test(renewed.top ?? ""), JSON.stringify(renewed));
   console.log(results.join("\n"));
 }

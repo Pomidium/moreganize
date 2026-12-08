@@ -1,4 +1,5 @@
-// The whiteboard. Ink is the user's; cards are drawn from the state and their moves are written back as events.
+// The whiteboard. Cards are drawn from the state and their moves are written back as events.
+// Ink is events too: each stroke or shape is a field `ink:<its id>` on the board, so drawings sync and merge like everything else.
 import { useEffect, useRef, useState, type ReactNode, type ReactElement } from "react";
 import { Excalidraw, exportToBlob, CaptureUpdateAction, MainMenu } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -6,35 +7,69 @@ import "@excalidraw/excalidraw/index.css";
 import type { State } from "../kernel/log.ts";
 import { posField } from "./agent.ts";
 import { wanted, graph, build } from "./cards.ts";
-import { commit, getBlob, putBlob } from "./store.ts";
+import { commit, getBlob, putBlob, dropBlob } from "./store.ts";
 import { setAnchor } from "./world.ts";
 
-type El = { id: string; type: string; x: number; y: number; isDeleted?: boolean; containerId?: string | null; customData?: Record<string, string> };
+type El = { id: string; type: string; x: number; y: number; isDeleted?: boolean; containerId?: string | null; customData?: Record<string, string>; version?: number; versionNonce?: number; index?: string; fileId?: string };
+const sigOf = (e: El) => `${e.version}:${e.versionNonce}`;
+const INK = "ink:";
+
+function toBlob(dataURL: string): Blob {
+  const [head, data] = dataURL.split(",");
+  const bin = atob(data), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: head.match(/data:([^;]+)/)?.[1] ?? "application/octet-stream" });
+}
+const toDataURL = (b: Blob) => new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsDataURL(b); });
 export type Picked = { node?: string; ink: string[] };
 export type BoardHandle = { focus(ids: string[]): void; inkImage(ids: string[]): Promise<string | null> };
 
 const mine = (e: El) => !!(e.customData?.node || e.customData?.heading);
 
-export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; top: ReactElement | null; menu: ReactNode }) {
+export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; top: ReactElement | null; menu: ReactNode; grid?: boolean }) {
   const { board, state } = props;
   const [ink, setInk] = useState<{ board: string; elements: unknown[]; files: Record<string, unknown> } | null>(null);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const applied = useRef(new Map<string, { x: number; y: number; sig: string }>()); // what this code last drew, per card
   const timer = useRef(0);
+  const wrap = useRef<HTMLDivElement>(null);
   const picked = useRef("");
   const latest = useRef(state);
   latest.current = state;
 
+  const inkSig = useRef(new Map<string, string>()); // per ink element: the version last written or drawn ("" = removed)
+  const inkRaw = useRef(new Map<string, string>()); // per ink element: the stored text last seen
+  const filesHad = useRef(new Set<string>());
+
   useEffect(() => {
     let live = true;
     setInk(null);
-    applied.current = new Map();
-    void getBlob("ink:" + board).then((raw) => {
+    applied.current = new Map(); inkSig.current = new Map(); inkRaw.current = new Map(); filesHad.current = new Set();
+    void (async () => {
+      // drawings made before ink became events were kept as one lump on this device: turn them into events once
+      const old = await getBlob(INK + board);
+      if (typeof old === "string") {
+        try {
+          const saved = JSON.parse(old) as { elements?: El[]; files?: Record<string, { dataURL: string }> };
+          const ops = (saved.elements ?? []).filter((e) => !e.isDeleted).map((e) => ({ op: "set" as const, node: board, field: INK + e.id, value: JSON.stringify(e) }));
+          for (const [id, f] of Object.entries(saved.files ?? {})) await putBlob("inkfile:" + id, toBlob(f.dataURL));
+          if (ops.length) commit("user", ops);
+        } catch { /* a broken save is dropped */ }
+        await dropBlob(INK + board);
+      }
       if (!live) return;
-      let saved = { elements: [] as unknown[], files: {} as Record<string, unknown> };
-      try { if (typeof raw === "string") saved = JSON.parse(raw); } catch { /* a broken save starts clean */ }
-      setInk({ board, elements: saved.elements ?? [], files: saved.files ?? {} });
-    });
+      const elements: El[] = [];
+      for (const [k, v] of latest.current.fields.get(board) ?? []) {
+        if (!k.startsWith(INK)) continue;
+        inkRaw.current.set(k.slice(4), v);
+        if (!v) { inkSig.current.set(k.slice(4), ""); continue; }
+        try { const e = JSON.parse(v) as El; elements.push(e); inkSig.current.set(e.id, sigOf(e)); } catch { /* skipped */ }
+      }
+      elements.sort((a, b) => ((a.index ?? "") < (b.index ?? "") ? -1 : 1));
+      const files: Record<string, unknown> = {};
+      for (const e of elements) if (e.fileId && !files[e.fileId]) { const b = await getBlob("inkfile:" + e.fileId); if (b instanceof Blob) { files[e.fileId] = { id: e.fileId, mimeType: b.type, dataURL: await toDataURL(b), created: Date.now() }; filesHad.current.add(e.fileId); } }
+      if (live) setInk({ board, elements, files });
+    })();
     return () => { live = false; };
   }, [board]);
 
@@ -51,12 +86,26 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       if (!w || w.sig !== a.sig || w.x !== a.x || w.y !== a.y) stale.add(key);
     }
     const fresh = want.filter((w) => !applied.current.has(w.key) || stale.has(w.key));
-    if (!stale.size && !fresh.length) return;
-    const keep = all.filter((e) => !(stale.has(e.id) || stale.has(e.id.replace(/:[a-z]$/, ""))));
+    // ink that changed somewhere else (another device, an undo): the stored stroke replaces the drawn one
+    const inkGone = new Set<string>(), inkNew: El[] = [];
+    for (const [k, v] of latest.current.fields.get(board) ?? []) {
+      if (!k.startsWith(INK)) continue;
+      const id = k.slice(4);
+      if (inkRaw.current.get(id) === v) continue;
+      inkRaw.current.set(id, v);
+      if (!v) { if (inkSig.current.get(id)) inkGone.add(id); inkSig.current.set(id, ""); continue; }
+      try { const e = JSON.parse(v) as El; if (inkSig.current.get(id) !== sigOf(e)) { inkGone.add(id); inkNew.push(e); inkSig.current.set(id, sigOf(e)); } } catch { /* skipped */ }
+    }
+    if (!stale.size && !fresh.length && !inkGone.size) return;
+    const keep = all.filter((e) => !(stale.has(e.id) || stale.has(e.id.replace(/:[a-z]$/, "")) || inkGone.has(e.id)));
     const made = build(fresh.flatMap((w) => w.make()));
     for (const key of stale) applied.current.delete(key);
     for (const w of fresh) applied.current.set(w.key, { x: w.x, y: w.y, sig: w.sig });
-    ex.updateScene({ elements: [...keep, ...made] as never, captureUpdate: CaptureUpdateAction.NEVER });
+    ex.updateScene({ elements: [...keep, ...inkNew, ...made] as never, captureUpdate: CaptureUpdateAction.NEVER });
+    for (const e of inkNew) if (e.fileId && !filesHad.current.has(e.fileId)) {
+      const fileId = e.fileId; filesHad.current.add(fileId);
+      void getBlob("inkfile:" + fileId).then(async (b) => { if (b instanceof Blob) ex.addFiles([{ id: fileId, mimeType: b.type, dataURL: await toDataURL(b), created: Date.now() }] as never); else filesHad.current.delete(fileId); });
+    }
   };
   useEffect(reconcile, [state, board, ink]);
 
@@ -75,10 +124,38 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       const x = Math.round(e.x), y = Math.round(e.y);
       if (x !== a.x || y !== a.y) { ops.push({ op: "set", node, field: posField(board), value: `${x},${y}` }); applied.current.set(key, { ...a, x, y }); }
     }
+    // ink: every stroke or shape that is new or changed since it was last written, and every one that is gone
+    const seen = new Set<string>();
+    for (const e of live) {
+      if (mine(e)) continue;
+      seen.add(e.id);
+      if (inkSig.current.get(e.id) === sigOf(e)) continue;
+      const value = JSON.stringify(e);
+      inkSig.current.set(e.id, sigOf(e)); inkRaw.current.set(e.id, value);
+      ops.push({ op: "set", node: board, field: INK + e.id, value });
+      if (e.fileId && !filesHad.current.has(e.fileId)) {
+        const f = (ex.getFiles() as Record<string, { dataURL: string }>)[e.fileId];
+        if (f) { filesHad.current.add(e.fileId); void putBlob("inkfile:" + e.fileId, toBlob(f.dataURL)); }
+      }
+    }
+    const alive = !!wrap.current?.querySelector("canvas.interactive"); // a canvas already taken down reports nothing: that is not "everything was erased"
+    if (alive) for (const [id, sig] of inkSig.current) if (sig && !seen.has(id)) { inkSig.current.set(id, ""); inkRaw.current.set(id, ""); ops.push({ op: "set", node: board, field: INK + id, value: "" }); }
     if (ops.length) commit("user", ops);
-    const inkOnly = live.filter((e) => !mine(e));
-    void putBlob("ink:" + board, JSON.stringify({ elements: inkOnly, files: ex.getFiles() }));
   };
+  // leaving the page (closing, switching apps, turning the iPad off): write what is on the board now, not in half a second
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+  useEffect(() => {
+    const flush = () => { window.clearTimeout(timer.current); settleRef.current(); };
+    const hidden = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", flush); document.addEventListener("visibilitychange", hidden);
+    // the moment a finger, pen or mouse lifts, what was just drawn or moved is written (not half a second later),
+    // so opening another board or page straight afterwards loses nothing
+    const lifted = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => settleRef.current(), 40); };
+    const el = wrap.current;
+    el?.addEventListener("pointerup", lifted);
+    return () => { window.clearTimeout(timer.current); el?.removeEventListener("pointerup", lifted); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
+  }, [board, ink]);
 
   const onChange = (elements: readonly unknown[], appState: { selectedElementIds: Record<string, boolean> }) => {
     window.clearTimeout(timer.current);
@@ -94,7 +171,6 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 
   // With a Pencil in use, Excalidraw's pen mode stops fingers from drawing but leaves one finger doing nothing
   // (two fingers move the board). Here one finger moves it too, so the hand that holds the iPad can pan.
-  const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -119,6 +195,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
     <Excalidraw
       key={board}
       theme="dark"
+      gridModeEnabled={props.grid ? true : undefined}
       excalidrawAPI={(a) => {
         api.current = a;
         (window.moreganize as Record<string, unknown>).canvas = a; // the whiteboard itself, for tinkering

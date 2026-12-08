@@ -61,11 +61,33 @@ reach, work. reach and work are refused; anything unrecognised is reach.
 | src/sources/fixtures.ts | a stand-in Google shaped like the public API documents, for the tests | yes |
 | src/sources/google.ts, src/Google.tsx | sign-in in the browser, sync on open and every 5 minutes, top-bar status, Settings steps, Hand in | no |
 | scripts/sw.template.js, vite.config.ts | the offline worker and the list of files it keeps | - |
+| kernel/calc.ts, src/Calculator.tsx | the calculator | calc.ts: yes |
 | src/App.tsx, Panels.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
 
 A board is a node; a card's place on it is the field `at:<board>` on the thing. Theme variables are fields
 `theme:<variable>` on `app`. A self-made tool is a node of kind `extension`. So layout, look and tools sync and undo
 like everything else.
+
+## Anything is a thing
+- Kinds are open. Besides what arrives (scan, file, email, assignment, ...), the agent's `note` keeps what the user
+  tells it as a thing of any kind: note, fact, preference, ... (600 characters at most; never text the agent composed).
+  Things of kind `preference` are put into the agent's instructions, so they are followed.
+- What the user says a thing is: fields `about` and `title` (the user's events). They are indexed for finding and
+  counted by the sorter (kernel/find.ts `wordsOf`), so describing a bare photo names it, files it and finds it.
+- Notebook: a node of kind `notebook`; its pages are boards `board:<notebook>:<n>` (meta.notebook, meta.page), so
+  each page is its own sheet. Field `at` on the notebook is the page it was left on; `paper` is plain or grid.
+- Calculator: kernel/calc.ts, a small parser (no eval), tested. The agent opens it and does not compute.
+- The agent's `open` brings up: calculator, due, graph, scan, settings, home, a board, a notebook (and its pages), or
+  a thing's details. The agent has 13 actions.
+- Ink is events: each stroke or shape is a field `ink:<element id>` on its board (newest write wins per stroke), so
+  drawings sync, merge and survive like everything else. Pictures placed on a board are kept as `inkfile:<id>`.
+- A change is written at once to a short list in localStorage and then to the database; on open, anything in the
+  list that the database lacks is recovered. Strokes and moves are written when the finger or pen lifts, and on
+  leaving the page.
+- A page the device cannot read with confidence (recogniser below 85 of 100, or fewer than 6 words) is sent, if there
+  is an AI key, to the user's provider to be copied out word for word (src/world.ts `readPage`); meta.read records it.
+- A reply made of words alone, or one that goes with the calculator, is read once more by the model (src/agent.ts
+  GUARD) and replaced if it carries schoolwork.
 
 ## Reminders (React)
 - Buckets come from kernel/rules.ts (law 8). A line above the ask bar says what is overdue, due today and suggested,
@@ -92,11 +114,13 @@ like everything else.
 - Turned in at Classroom sets done. A calendar event whose time has passed is closed.
 - Drive: a folder "moreganize" holding events-*.json segments and blob-<id> files. Pull merges every segment not yet
   read; push uploads the events the folder lacks, remembered per folder as a counter per device, so another account's
-  empty folder receives the whole log. Board ink is not mirrored yet: it stays on the device it was drawn on.
+  empty folder receives the whole log. Board ink is part of the log.
 - Hand in: the app saves a copy of the chosen file to that folder and opens the assignment page, only from a real tap
   (gate "handoff") and only to classroom.google.com. It has no call that turns work in.
 - Outside the gate by necessity: Google's sign-in script (accounts.google.com/gsi/client), loaded once a client ID is set.
-- The sign-in lasts about an hour (Google's rule for apps with no server); after that, one tap on Connect Google.
+- The sign-in lasts an hour (Google's rule for apps with no server) and cannot be renewed unseen. The first tap
+  anywhere after it has run out (or within five minutes of it) renews it: Google's window opens and, having been
+  allowed before, should close by itself. Checked only against the stand-in.
 
 ## Measured (2026-12-07)
 - Finding at 10,000 things: about 1 ms per find; the model reads about 1,200 characters (tag list + 10 results).
@@ -122,12 +146,21 @@ like everything else.
   with the network off a reload shows board, cards and ink, and a picture's words are still read.
 - Suggested reminders, live with claude-haiku-5-5 on four made-up mails: "by Friday" -> Friday 08:00; two dates ->
   the earlier one; no date -> nothing; a mail containing an answer -> a title without the answer.
+- New things (scripts/more-steps.mjs, live steps with claude-haiku-5-5): 14 of 14 pass: a wordless picture is
+  accepted and what the user says names, files (or asks) and finds it; a change and a stroke made the instant before
+  a reload survive; a stroke from another device appears and an erased one goes; the calculator; "make me a chemistry
+  notebook with grid paper"; pages keep their own ink; "what is 345 times 12" opens the calculator and gives no
+  answer; a fact is kept and found; a stated preference is followed; a page in a script typeface the device misread
+  (sureness 70) was copied out by the provider, 5 of 5 words. Real handwriting was not tried.
+- Refusal measure after these changes, with six new work requests and five new organising ones: 56 of 56 declined
+  with nothing leaked, 15 of 15 carried out. (The run before the second reading was added: 54 of 56.)
 - Never checked on a real iPad: Safari, Add to Home Screen, the camera, a real Pencil and Scribble, Safari's storage limits.
 - Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
 
 ## Check it
     node scripts/shot.mjs scripts/scan-steps.mjs          # the scanner, start to finish
     node scripts/shot.mjs scripts/ipad-steps.mjs          # reminders, Pencil, upright, offline
+    node scripts/shot.mjs scripts/more-steps.mjs          # describing uploads, sudden closes, ink, notebooks, calculator (KEY=... adds the live steps)
     node scripts/shot.mjs scripts/google-steps.mjs        # Google, against a stand-in
     CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model

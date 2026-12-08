@@ -1,6 +1,6 @@
 // Sorting: propose tags for a node from what is already tagged. It only proposes; it never removes.
 import { pair, type State, type Node } from "./log.ts";
-import { words } from "./find.ts";
+import { wordsOf } from "./find.ts";
 
 export type Proposal = { node: string; tag: string; sure: number; why: string }; // sure: 0..100
 export type Sorted = { apply: Proposal[]; ask: Proposal[] };
@@ -29,14 +29,14 @@ export function sortNode(s: State, n: Node): Sorted {
   const bag = new Map<string, Set<string>>();
   const df = new Map<string, number>();
   for (const o of s.nodes.values()) {
-    const ws = new Set(words(o.title + " " + o.text));
+    const ws = new Set(wordsOf(s, o));
     bag.set(o.id, ws);
     for (const w of ws) df.set(w, (df.get(w) ?? 0) + 1);
   }
   // a word found in few things says more than one found in most; one found everywhere says nothing
   const weight = (w: string) => Math.log(s.nodes.size / (df.get(w) ?? 1));
   const norm = (ws: Set<string>) => { let t = 0; for (const w of ws) t += weight(w); return t; };
-  const mine = new Set(words(n.title + " " + n.text));
+  const mine = new Set(wordsOf(s, n));
   const mineNorm = norm(mine);
   const near: { id: string; score: number }[] = [];
 

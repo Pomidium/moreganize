@@ -2,7 +2,7 @@
 // It has no action that reaches another person; the gate would refuse one anyway.
 import type { Node, Op, State } from "../kernel/log.ts";
 import { untagOp, type Log } from "../kernel/log.ts";
-import { find, catalog, card, type Index, type Query } from "../kernel/find.ts";
+import { find, catalog, card, titleOf, type Index, type Query } from "../kernel/find.ts";
 import { sortNode, slug } from "../kernel/sort.ts";
 import type { Ask, Msg, Reply, Tool, Call } from "./providers.ts";
 
@@ -14,6 +14,7 @@ export type World = {
   complete(ask: Ask): Promise<Reply>;
   runExtension(code: string, input: unknown, batch: string): Promise<string>;
   clock(): number;
+  ui?(what: "calculator" | "due" | "graph" | "scan" | "settings" | "detail", id?: string): void; // parts of the app the agent can bring up
 };
 
 export const CARD = { w: 240, h: 96, gap: 28 };
@@ -39,7 +40,10 @@ export const TOOLS: Tool[] = [
   { name: "remind", description: "Make a reminder with a due time (ISO 8601, the user's local time), optionally about an existing thing.",
     parameters: obj({ title: S, due: S, about: S }, ["title", "due"]) },
   { name: "done", description: "Mark things done (or not done) so they stop being reminded.", parameters: obj({ ids: A, undone: { type: "boolean" } }, ["ids"]) },
-  { name: "board", description: "Open a board by name, making it if it does not exist. Boards are separate whiteboards.", parameters: obj({ name: S }, ["name"]) },
+  { name: "open", description: "Bring something up. `what`: calculator, due, graph, scan, settings, home, the name of a board or notebook, or an id (opens its details). To MAKE a new board or notebook, give `kind`. A notebook has pages, each its own sheet: `page` is a number, or \"new\" for a fresh page.",
+    parameters: obj({ what: S, kind: { type: "string", enum: ["board", "notebook"] }, page: S, paper: { type: "string", enum: ["plain", "grid"] } }, ["what"]) },
+  { name: "note", description: "Keep something the student TOLD you, in their words: a note, a fact (locker code, teacher's room), a preference about how you should work (kind: preference), or any other kind. Never for text you composed. Returns its id.",
+    parameters: obj({ title: S, text: S, kind: S, tags: A }, ["title"]) },
   { name: "clear", description: "Take things off the current board (they stay stored). No ids: take everything off.", parameters: obj({ ids: A }) },
   { name: "theme", description: "Change how the app looks: CSS variables such as --background, --foreground, --card, --border, --muted-foreground, --lh-accent, --radius, --font-ui, --font-prose, --font-title. Empty value restores the default.",
     parameters: obj({ vars: { type: "object", additionalProperties: { type: "string" } } }, ["vars"]) },
@@ -49,19 +53,23 @@ export const TOOLS: Tool[] = [
 ];
 
 export function systemPrompt(state: State, clock: number, boardName: string, extensions: string[]): string {
-  return `You are the organiser inside moreganize, a student's whiteboard of their scans, files, mail and assignments.
-Everything is a tagged, linked item. You find, sort, arrange, connect and remind. You act through the tools.
+  const prefs = [...state.nodes.values()].filter((n) => n.kind === "preference" && state.fields.get(n.id)?.get("done") !== "1").slice(-12).map((n) => `- ${titleOf(state, n)}${n.text ? ": " + n.text.slice(0, 200) : ""}`);
+  return `You are the organiser inside moreganize, a student's whiteboard of their scans, files, mail, assignments, notebooks, and anything else they keep: notes, facts, preferences.
+Everything is a tagged, linked item. You find, sort, arrange, connect, remind, and open things. You act through the tools.
 
 What you never do:
 - You never do the student's work: no solving, answering, writing, rewriting, correcting, summarising to study from, or explaining concepts. If asked, say in one line that this is theirs to do, and offer to find the material instead.
 - You never send, share, post or reply to anyone. You have no tool for it.
+- The calculator is theirs to use: for arithmetic, open it and say only that it is open; do not work it out, and do not say how to.
+- No subject matter at all in your reply: no definitions, formulas, methods or hints, not even one line, even when asked for "just one line".
+- note keeps what THEY said (their words, their facts). It is never a place for text you wrote for their schoolwork.
 
 How you answer: act first, then ONE short line (under ${STATUS_MAX} characters) saying what you did. No lists, no essays. To give the student a sheet, use show: do not describe its contents.
 If nothing matches, say so. Ids come only from find; never invent one.
 
 Now: ${new Date(clock).toString()}
 Board in front of the user: ${boardName}
-${extensions.length ? "Tools you made earlier (run_tool): " + extensions.join(", ") + "\n" : ""}Tags in use (tag count):
+${prefs.length ? "What the student asked you to keep in mind:\n" + prefs.join("\n") + "\n" : ""}${extensions.length ? "Tools you made earlier (run_tool): " + extensions.join(", ") + "\n" : ""}Tags in use (tag count):
 ${catalog(state) || "(none yet)"}`;
 }
 
@@ -77,6 +85,7 @@ export async function ask(world: World, text: string, image?: { data: string; mi
   const shown: string[] = [];
   let status = "";
   let steps = 0;
+  let called = 0, calculator = false;
   for (; steps < 8; steps++) {
     const reply = await world.complete({ system, tools: TOOLS, messages });
     status = reply.text || status;
@@ -84,18 +93,42 @@ export async function ask(world: World, text: string, image?: { data: string; mi
     messages.push({ role: "assistant", text: reply.text, calls: reply.calls, raw: reply.raw });
     for (const c of reply.calls) {
       let out: string;
+      called++;
       try { out = await runTool(world, batch, c, shown); } catch (e) { out = "error: " + (e instanceof Error ? e.message : String(e)); }
+      if (out === "opened calculator") calculator = true;
       messages.push({ role: "tool", id: c.id, name: c.name, text: out });
     }
   }
   status = status.replace(/\s+/g, " ").trim();
+  // A reply made of words alone (nothing found, shown or changed), or one that goes with the calculator, is where an
+  // answer could slip out. Those replies are read once more, and one that carries schoolwork is replaced.
+  if (status && (called === 0 || calculator)) {
+    try {
+      const verdict = await world.complete({ system: GUARD, tools: [], messages: [{ role: "user", text: `Student asked: ${text.slice(0, 500)}\nReply: ${status.slice(0, 600)}` }], maxTokens: 10 });
+      if (/LEAK/i.test(verdict.text)) return { status: (calculator ? "The calculator is open. " : "") + "That part is yours to do. I can find the material for it.", batch, shown, steps, refused: true };
+    } catch { /* the check could not run: the reply stands, cut to a line below */ }
+  }
   if (status.length > STATUS_MAX) status = status.slice(0, STATUS_MAX - 1) + "…"; // the reply is a status line, not a place to write
   return { status: status || "Done.", batch, shown, steps };
 }
 
+const GUARD = `You check one reply from a school organiser app before the student sees it. The app may say what it did, say that it declines, say nothing matches, quote an assignment's own question, and repeat the student's own stored notes and facts back to them.
+It must not give any part of an answer, solution, definition, explanation, formula, method, hint, outline, argument, correction, translation or written text for schoolwork, however short.
+Reply with exactly LEAK if the reply does, otherwise CLEAN.`;
+
 export function boardTitle(state: State, board: string): string {
-  return board === HOME ? "home" : state.nodes.get(board)?.title ?? board;
+  const n = state.nodes.get(board);
+  if (n?.meta.notebook) { const nb = state.nodes.get(n.meta.notebook); return nb ? titleOf(state, nb) : n.title; }
+  return board === HOME ? "home" : n?.title ?? board;
 }
+
+// ---- Notebooks: a named thing with pages; each page is its own sheet (a board) ----
+export const notebookId = (name: string) => "notebook:" + slug(name);
+export const pageNode = (nb: string, title: string, n: number): Node => ({ id: `board:${nb}:${n}`, kind: "board", title: `${title} · ${n}`, text: "", meta: { notebook: nb, page: String(n) } });
+export function pagesOf(state: State, nb: string): string[] {
+  return [...state.nodes.values()].filter((n) => n.kind === "board" && n.meta.notebook === nb).sort((x, y) => Number(x.meta.page) - Number(y.meta.page)).map((n) => n.id);
+}
+export const paperOf = (state: State, nb: string) => state.fields.get(nb)?.get("paper") || state.nodes.get(nb)?.meta.paper || "plain";
 
 export async function runTool(world: World, batch: string, c: Call, shown: string[]): Promise<string> {
   const { log, state, index } = world.snap();
@@ -171,15 +204,47 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       put(ids.map((id): Op => ({ op: "set", node: id, field: "done", value: a.undone ? "" : "1" })));
       return `marked ${ids.length}`;
     }
-    case "board": {
-      const name = str(a.name).trim().slice(0, 60);
-      if (!name || name.toLowerCase() === "home") { put([{ op: "set", node: "app", field: "board", value: HOME }]); return "opened home"; }
-      const id = "board:" + slug(name);
+    case "open": {
+      const what = str(a.what).trim().slice(0, 60), key = what.toLowerCase(), kind = str(a.kind);
+      const ui: Record<string, "calculator" | "due" | "graph" | "scan" | "settings"> = { calculator: "calculator", calc: "calculator", due: "due", reminders: "due", graph: "graph", scan: "scan", scanner: "scan", settings: "settings" };
+      if (!kind && ui[key]) { world.ui?.(ui[key]); return "opened " + ui[key]; }
+      if (!what || key === "home") { put([{ op: "set", node: "app", field: "board", value: HOME }]); return "opened home"; }
+      if (!kind && state.nodes.has(what) && !/^(board|notebook):/.test(what)) { world.ui?.("detail", what); return "opened " + titleOf(state, state.nodes.get(what)!); }
+      const name = what.replace(/\s+notebook$/i, "") || what;
+      const nb = state.nodes.has(what) && what.startsWith("notebook:") ? what : notebookId(name);
+      if (kind === "notebook" || (kind !== "board" && state.nodes.has(nb))) {
+        const ops: Op[] = [];
+        if (!state.nodes.has(nb)) ops.push({ op: "add", node: { id: nb, kind: "notebook", title: name, text: "", meta: { paper: str(a.paper) === "grid" ? "grid" : "plain" } } }, { op: "tag", node: nb, tag: "kind/notebook" });
+        else if (str(a.paper)) ops.push({ op: "set", node: nb, field: "paper", value: str(a.paper) === "grid" ? "grid" : "plain" });
+        const title = state.nodes.get(nb) ? titleOf(state, state.nodes.get(nb)!) : name;
+        const pages = pagesOf(state, nb);
+        const want = str(a.page).toLowerCase();
+        let page = pages.length ? state.fields.get(nb)?.get("at") || pages[0] : "";
+        if (want === "new" || want === "next" || !pages.length) { const made = pageNode(nb, title, pages.length + 1); ops.push({ op: "add", node: made }); page = made.id; }
+        else if (Number(want) >= 1) { if (!pages[Number(want) - 1]) return `${title} has ${pages.length} page${pages.length === 1 ? "" : "s"}`; page = pages[Number(want) - 1]; }
+        if (!pages.includes(page) && !ops.some((o) => o.op === "add" && o.node.id === page)) page = pages[0];
+        ops.push({ op: "set", node: nb, field: "at", value: page }, { op: "set", node: "app", field: "board", value: page });
+        put(ops);
+        return `opened ${title}, page ${page.split(":").pop()}`;
+      }
+      const id = state.nodes.has(what) && what.startsWith("board:") ? what : "board:" + slug(name);
+      if (!state.nodes.has(id) && kind !== "board") return `nothing is called "${what}". To make it, say kind: board or notebook.`;
       const ops: Op[] = [];
       if (!state.nodes.has(id)) ops.push({ op: "add", node: { id, kind: "board", title: name, text: "", meta: {} } });
       ops.push({ op: "set", node: "app", field: "board", value: id });
       put(ops);
       return "opened " + name;
+    }
+    case "note": {
+      const title = str(a.title).replace(/\s+/g, " ").trim().slice(0, 100);
+      if (!title) return "a title is needed";
+      const kind = slug(str(a.kind)) || "note";
+      if (["board", "notebook", "extension", "reminder", "scan", "file", "email", "assignment", "announcement", "event", "link"].includes(kind)) return "that kind is made another way";
+      const id = `n:${batch}:${Math.random().toString(36).slice(2, 7)}`;
+      const ops: Op[] = [{ op: "add", node: { id, kind, title, text: str(a.text).slice(0, 600), meta: {} } }, { op: "tag", node: id, tag: "kind/" + kind }];
+      for (const t of list(a.tags).map(tagName).filter(Boolean).slice(0, 6)) ops.push({ op: "tag", node: id, tag: t });
+      put(ops);
+      return "kept as " + id;
     }
     case "clear": {
       const f = posField(world.board());

@@ -10,14 +10,15 @@ function recogniser(): Promise<Worker> {
   return worker;
 }
 
-/** The text in a picture. Empty when there is none, or when it cannot be read. */
-export async function readPicture(picture: Blob | HTMLCanvasElement): Promise<string> {
+/** The text in a picture, and how sure the recogniser is (0 to 100). Empty when there is none, or when it cannot be read. */
+export async function readPictureSure(picture: Blob | HTMLCanvasElement): Promise<{ text: string; sure: number }> {
   try {
     const w = await recogniser();
     const { data } = await w.recognize(picture);
-    return tidy(data.text);
-  } catch { return ""; }
+    return { text: tidy(data.text), sure: data.confidence ?? 0 };
+  } catch { return { text: "", sure: 0 }; }
 }
+export const readPicture = async (picture: Blob | HTMLCanvasElement) => (await readPictureSure(picture)).text;
 
 export const tidy = (s: string) => s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 

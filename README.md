@@ -30,7 +30,12 @@ Everything is in the menu at the top left, under **Settings**.
 - **Ask** in the bar at the bottom. Every request the agent carries out has an Undo.
 - **Write a request** on the board, select it, tap *Ask what I wrote*.
 - **Scan** photographs a page, finds its corners, flattens and cleans it, reads its words and files it.
-- **+ Add** takes files; pictures and PDFs are read so they can be found by their words.
+- **+ Add** takes any file, pictures included. You can say what it is (typed, or written with the Pencil into the
+  field); pictures and PDFs are also read so they can be found by their words.
+- **Keep anything**: "remember that my locker code is 4412", "from now on show things in a grid". Facts are found
+  again by asking; preferences are followed.
+- **Notebooks**: "make me a chemistry notebook with grid paper". Each page is its own sheet; turn pages at the top.
+- **Calculator**: "open the calculator", or from the menu. The agent opens it; it does not do the sum.
 - **Graph** shows tags as hubs. **Due** lists what is overdue, today, this week and later; a line above the ask bar
   says so without being asked. Things can be marked done, put off or dismissed.
 - A tag you remove from a card is never suggested for it again; dashed orange tags are questions, one tap to keep or drop.
@@ -49,8 +54,9 @@ it refuses anything another person would receive, and anything it does not recog
 
 ## Not yet
 
-Drawings on the board stay on the device they were drawn on. Handwritten pages are stored but not read (the
-recogniser reads print). Google signs a browser app in for about an hour at a time.
+What is handwritten on a board or notebook page is not searchable (scanned handwriting is, when there is an AI key:
+the page is sent to your provider to be copied out). Google signs a browser app in for an hour at a time; the app
+renews it on your next tap.
 
 ## Credits
 

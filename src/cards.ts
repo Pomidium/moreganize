@@ -2,6 +2,7 @@
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import type { State } from "../kernel/log.ts";
 import { CARD, posField } from "./agent.ts";
+import { titleOf } from "../kernel/find.ts";
 
 // Colours are given as they should look on a light canvas: Excalidraw's dark mode inverts them.
 const INK = "#1e1e1e", FAINT = "#868e96", PAPER = "#f3f3f3", MARK = "#f08c00";
@@ -9,7 +10,7 @@ export type Skeleton = NonNullable<Parameters<typeof convertToExcalidrawElements
 export type Want = { key: string; sig: string; x: number; y: number; make: () => Skeleton[] };
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-const KIND: Record<string, string> = { scan: "SCAN", file: "FILE", email: "MAIL", assignment: "DUE", announcement: "POST", reminder: "REMIND", note: "NOTE", extension: "TOOL", event: "EVENT", doc: "DOC" };
+const KIND: Record<string, string> = { scan: "SCAN", file: "FILE", email: "MAIL", assignment: "DUE", announcement: "POST", reminder: "REMIND", note: "NOTE", fact: "FACT", preference: "PREFERENCE", notebook: "NOTEBOOK", link: "LINK", extension: "TOOL", event: "EVENT", doc: "DOC" };
 
 export function cardLines(s: State, id: string): [string, string, string] {
   const n = s.nodes.get(id)!;
@@ -18,7 +19,7 @@ export function cardLines(s: State, id: string): [string, string, string] {
   const due = Number(f?.get("due") ?? n.meta.due);
   const head = (KIND[n.kind] ?? n.kind.toUpperCase()) + (Number.isFinite(due) ? "  ·  " + when(due).toUpperCase() : "") + (f?.get("done") === "1" ? "  ·  DONE" : "");
   const asks = (f?.get("ask") ?? "").split(" ").filter(Boolean).map((t) => "#" + t + "?");
-  return [clip(head, 36), clip(n.title || "(untitled)", 27), clip([...tags, ...asks].join("  "), 36)];
+  return [clip(head, 36), clip(titleOf(s, n) || "(untitled)", 27), clip([...tags, ...asks].join("  "), 36)];
 }
 
 export function when(ms: number): string {
@@ -99,7 +100,7 @@ export function graph(s: State): Skeleton[] {
     const mine = tagsOf(n.id);
     for (const t of mine) lines.push(tie(p.x, p.y, hub.get(t)!.x, hub.get(t)!.y, FAINT));
     shapes.push({ type: "rectangle", id: "g:" + n.id, x: p.x - W / 2, y: p.y - H / 2, width: W, height: H, strokeColor: mine.length ? INK : MARK, backgroundColor: PAPER, fillStyle: "solid", strokeWidth: 1, roughness: 0, roundness: { type: 3 }, customData: { node: n.id } } as Skeleton);
-    shapes.push(label("g:" + n.id + ":l", p.x - W / 2, p.y, W, clip(n.title || "(untitled)", 26), 12, 6, { node: n.id }));
+    shapes.push(label("g:" + n.id + ":l", p.x - W / 2, p.y, W, clip(titleOf(s, n) || "(untitled)", 26), 12, 6, { node: n.id }));
   }
   for (const e of s.edges) {
     const a = place.get(e.from), b = place.get(e.to);

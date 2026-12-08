@@ -27,10 +27,30 @@ function changed() {
   for (const l of listeners) l();
 }
 
+// A change is first written, at once, to a small list that survives a sudden close (localStorage is immediate),
+// then to the device's database (which is not). The list is emptied as the database confirms.
+const WAL = "mg.wal";
+let unconfirmed: Event[] = [];
+function keep(events: Event[]) {
+  unconfirmed = unconfirmed.concat(events);
+  try { localStorage.setItem(WAL, JSON.stringify(unconfirmed)); } catch { /* too big for the list: the database write below still happens */ }
+  void setMany(events.map((e) => [e.id, e] as [string, Event]), eventsDb).then(() => {
+    const done = new Set(events.map((e) => e.id));
+    unconfirmed = unconfirmed.filter((e) => !done.has(e.id));
+    try { if (unconfirmed.length) localStorage.setItem(WAL, JSON.stringify(unconfirmed)); else localStorage.removeItem(WAL); } catch { /* as above */ }
+  });
+}
+
 export async function load(): Promise<void> {
   const all = await values<Event>(eventsDb);
   log = new Map(all.map((e) => [e.id, e]));
-  for (const e of all) if (e.stamp[0] > counter) counter = e.stamp[0];
+  let saved: Event[] = [];
+  try { saved = JSON.parse(localStorage.getItem(WAL) ?? "[]"); } catch { /* an unreadable list is dropped */ }
+  const lost = saved.filter((e) => e && e.id && !log.has(e.id)); // written to the list but not yet to the database when the app closed
+  for (const e of lost) log.set(e.id, e);
+  for (const e of log.values()) if (e.stamp[1] === device && e.stamp[0] > counter) counter = e.stamp[0];
+  for (const e of log.values()) if (e.stamp[0] > counter) counter = e.stamp[0];
+  if (lost.length) keep(lost); else localStorage.removeItem(WAL);
   changed();
 }
 
@@ -42,7 +62,7 @@ export function commit(actor: Actor, ops: Op[], batch?: string): Event[] {
   });
   log = new Map(log);
   for (const e of events) log.set(e.id, e);
-  void setMany(events.map((e) => [e.id, e] as [string, Event]), eventsDb);
+  keep(events);
   changed();
   return events;
 }
