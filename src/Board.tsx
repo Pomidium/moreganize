@@ -28,6 +28,18 @@ export type BoardHandle = { focus(ids: string[]): void; inkImage(ids: string[]):
 
 const mine = (e: El) => !!(e.customData?.node || e.customData?.heading);
 
+/**
+ * Dots behind the board, so that moving and zooming can be seen. The canvas is see-through and the dots are the
+ * wrapper's background, moved with the board: one dot every 24 board units, doubled while they would crowd.
+ */
+function dots(el: HTMLElement | null, scrollX: number, scrollY: number, zoom: number) {
+  if (!el) return;
+  let gap = 24 * zoom;
+  while (gap < 14) gap *= 2;
+  el.style.backgroundSize = `${gap}px ${gap}px`;
+  el.style.backgroundPosition = `${scrollX * zoom - gap / 2}px ${scrollY * zoom - gap / 2}px`;
+}
+
 export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; top: ReactElement | null; menu: ReactNode; grid?: boolean }) {
   const { board, state } = props;
   const [ink, setInk] = useState<{ board: string; elements: unknown[]; files: Record<string, unknown> } | null>(null);
@@ -201,13 +213,14 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 
   if (!ink || ink.board !== board) return null;
   return (
-    <div ref={wrap} style={{ height: "100%" }}>
+    <div ref={wrap} className={"dots" + (props.grid ? " off" : "")} style={{ height: "100%" }}>
     <Excalidraw
       key={board}
       theme="dark"
       gridModeEnabled={props.grid ? true : undefined}
       excalidrawAPI={(a) => {
         api.current = a;
+        window.setTimeout(() => { const st = a.getAppState(); dots(wrap.current, st.scrollX, st.scrollY, st.zoom.value); }, 0);
         (window.moreganize as Record<string, unknown>).canvas = a; // the whiteboard itself, for tinkering
         setAnchor(() => {
           const s = a.getAppState();
@@ -237,9 +250,10 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       }}
       initialData={{
         elements: ink.elements as never, files: ink.files as never,
-        appState: { viewBackgroundColor: "#ffffff", currentItemRoughness: 0, currentItemStrokeWidth: 1, currentItemFontFamily: 6, theme: "dark" },
+        appState: { viewBackgroundColor: "transparent", currentItemRoughness: 0, currentItemStrokeWidth: 1, currentItemFontFamily: 6, theme: "dark" },
       }}
       onChange={onChange as never}
+      onScrollChange={(x, y, zoom) => dots(wrap.current, x, y, zoom.value)}
       UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, toggleTheme: false, changeViewBackgroundColor: false, saveAsImage: true, clearCanvas: false } }}
       renderTopRightUI={() => props.top}
     >
@@ -252,11 +266,14 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 /** The graph of tags: read-only, drawn fresh from the state each time it is opened. */
 export function Graph(props: { state: State; onPick(node: string): void; top: ReactElement | null }) {
   const [elements] = useState(() => build(graph(props.state)));
+  const wrap = useRef<HTMLDivElement>(null);
   return (
+    <div ref={wrap} className="dots" style={{ height: "100%" }}>
     <Excalidraw
+      onScrollChange={(x, y, zoom) => dots(wrap.current, x, y, zoom.value)}
       key="graph" theme="dark" viewModeEnabled
       excalidrawAPI={(a) => window.setTimeout(() => a.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.8, maxZoom: 1 }), 250)}
-      initialData={{ elements, appState: { viewBackgroundColor: "#ffffff", theme: "dark" } }}
+      initialData={{ elements, appState: { viewBackgroundColor: "transparent", theme: "dark" } }}
       onChange={((els: El[], st: { selectedElementIds: Record<string, boolean> }) => {
         const id = Object.keys(st.selectedElementIds ?? {})[0];
         const node = els.find((e) => e.id === id)?.customData?.node;
@@ -264,5 +281,6 @@ export function Graph(props: { state: State; onPick(node: string): void; top: Re
       }) as never}
       renderTopRightUI={() => props.top}
     />
+    </div>
   );
 }
