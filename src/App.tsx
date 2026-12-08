@@ -3,7 +3,7 @@ import { MainMenu } from "@excalidraw/excalidraw";
 import { find } from "../kernel/find.ts";
 import { ask, boardTitle, HOME, posField, CARD } from "./agent.ts";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
-import { Detail, Due, SettingsSheet, dueNow } from "./Panels.tsx";
+import { Detail, Due, SettingsSheet, dueNow, suggestions } from "./Panels.tsx";
 import { Scanner } from "./Scanner.tsx";
 import { GoogleStatus } from "./Google.tsx";
 import { commit, useStore, settings, field, now } from "./store.ts";
@@ -23,6 +23,9 @@ export function App() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
+  const [hushed, setHushed] = useState("");
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 1000);
+  useEffect(() => { const f = () => setNarrow(window.innerWidth < 1000); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const handle = useRef<BoardHandle | null>(null);
   const files = useRef<HTMLInputElement>(null);
 
@@ -84,9 +87,12 @@ export function App() {
 
   const r = dueNow(state);
   const dueCount = r.overdue.length + r.today.length;
+  const nSugg = suggestions(state).length;
+  const parts = [r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
+  const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board");
   const top = (
-    <div className="top">
+    <div className={"top" + (narrow ? " own" : "")}>
       <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board)}</span>
       <button className="btn" onClick={() => setScanning(true)}>Scan</button>
       <button className="btn" onClick={() => files.current?.click()}>+ Add</button>
@@ -105,15 +111,22 @@ export function App() {
   );
 
   return (
-    <div className={"app" + (picked.node ? " card-picked" : "")} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
+    <div className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "")} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
       <div className="stage">
         {mode === "board"
-          ? <Board board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} top={top} menu={menu} />
-          : <Graph state={state} onPick={setOpen} top={top} />}
+          ? <Board board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} top={narrow ? null : top} menu={menu} />
+          : <Graph state={state} onPick={setOpen} top={narrow ? null : top} />}
       </div>
+      {narrow && top}
       {due && <Due state={state} onClose={() => setDue(false)} onShow={showOnBoard} />}
       {open && state.nodes.has(open) && <Detail id={open} state={state} onClose={() => setOpen(null)} onShow={showOnBoard} />}
       <div className="ask">
+        {nudge && !due && hushed !== nudge && (
+          <div className="nudge">
+            <button className="btn plain say" onClick={() => setDue(true)}>{nudge}</button>
+            <button className="btn plain" aria-label="hide" onClick={() => setHushed(nudge)}>×</button>
+          </div>
+        )}
         {status && (
           <div className={"status" + (status.error ? " err" : "")}>
             <span>{status.text}</span>
@@ -124,7 +137,7 @@ export function App() {
           </div>
         )}
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
-          <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for anything you have, or say what to do with it" enterKeyHint="send" />
+          <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for anything you have, or say what to do with it" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
           {picked.ink.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void submit(true)}>Ask what I wrote</button>}
           <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : "Ask"}</button>
         </form>

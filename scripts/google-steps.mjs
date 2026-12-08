@@ -55,7 +55,7 @@ export default async function (page, shot) {
   // put everything on the board to look at, then open the lab report
   await page.evaluate(() => { const m = window.moreganize; const ids = [...m.now().state.nodes.values()].filter((n) => n.kind !== "link").map((n) => n.id); m.commit("user", ids.map((id, i) => ({ op: "set", node: id, field: "at:board:home", value: `${(i % 4) * 268 - 400},${Math.floor(i / 4) * 124 - 60}` }))); });
   await wait(500); await shot("g2-synced");
-  await page.evaluate(() => [...document.querySelectorAll(".panel.left .item div")].find((d) => d.textContent.startsWith("Cell lab report"))?.click()); await wait(600);
+  await page.evaluate(() => [...document.querySelectorAll(".panel.left .item div")].find((d) => d.textContent === "Cell lab report")?.click()); await wait(600);
   const has = await page.evaluate(() => document.querySelector(".handin")?.innerText.replace(/\n+/g, " | "));
   check("an assignment's panel offers Hand in", /put my file in my drive/i.test(has ?? "") && /never turns work in/.test(has ?? ""), has);
   const { writeFileSync } = await import("node:fs");

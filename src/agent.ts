@@ -241,7 +241,51 @@ export async function take(world: World, node: Node, useModel = true): Promise<T
   const ops: Op[] = tags.map((t) => ({ op: "tag", node: node.id, tag: t }));
   if (asked.length) ops.push({ op: "set", node: node.id, field: "ask", value: asked.slice(0, 2).join(" ") });
   if (ops.length) world.commit("agent", ops, batch);
+  if (useModel) {
+    try {
+      const sg = await suggest(world, node);
+      if (sg) world.commit("agent", [{ op: "set", node: node.id, field: "suggest", value: JSON.stringify(sg) }], batch);
+    } catch { /* no key, no network: no suggestion */ }
+  }
   return { id: node.id, tags, asked };
+}
+
+// ---- A reminder the agent thinks the input calls for. It is only ever a suggestion: the user adds it or drops it. ----
+export type Suggestion = { due: number; title: string; quote: string };
+export const DATEISH = /\b(mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b\d{1,2}(st|nd|rd|th)\b|\btomorrow\b|\btonight\b|\bnext week\b/i;
+const squash = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** At most one, and only with a date that is written in the thing itself (the quote must be its words and must hold the date). */
+export async function suggest(world: World, node: Node): Promise<Suggestion | null> {
+  const text = node.title + "\n" + node.text;
+  if (node.meta.due || !["email", "announcement", "scan", "file", "note"].includes(node.kind) || !DATEISH.test(text)) return null; // nothing dated: the model is not asked
+  const clock = world.clock();
+  const reply = await world.complete({
+    system: `You read one item a student received. If it says the student must do, bring or attend something by a date written in the item, call propose once. Otherwise reply "none" and call nothing.
+title: what it is, under 8 words, in the item's own words; no advice, no answers.
+due: local date-time (ISO 8601, no zone) worked out from the item's date words and today's date; with no time written use 08:00.
+quote: the exact words of the item that state the date.
+Do not explain. With more than one date, propose only the earliest thing the student must do.
+Today is ${new Date(clock).toString()}.`,
+    tools: [{ name: "propose", description: "Propose one reminder.", parameters: obj({ title: S, due: S, quote: S }, ["title", "due", "quote"]) }],
+    messages: [{ role: "user", text: text.slice(0, 2500) }], maxTokens: 700,
+  });
+  const a = reply.calls.find((c) => c.name === "propose")?.args;
+  if (!a) return null;
+  const due = Date.parse(str(a.due)), quote = str(a.quote).trim(), title = str(a.title).replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!title || !quote || !squash(text).includes(squash(quote)) || !DATEISH.test(quote)) return null;
+  if (!Number.isFinite(due) || due <= clock || due > clock + 366 * 86_400_000) return null;
+  return { due, title, quote: quote.slice(0, 120) };
+}
+
+export function readSuggestion(raw: string | undefined): Suggestion | null {
+  try { const v = JSON.parse(raw || "null"); return v && Number.isFinite(v.due) && typeof v.title === "string" ? v : null; } catch { return null; }
+}
+/** The user's tap on Add: only now does a reminder exist. */
+export function acceptOps(node: string, sg: Suggestion): Op[] {
+  const id = `r:${node}:${sg.due}`;
+  return [{ op: "add", node: { id, kind: "reminder", title: sg.title, text: "", meta: { due: String(sg.due) } } }, { op: "tag", node: id, tag: "kind/reminder" },
+    { op: "link", from: id, label: "about", to: node }, { op: "set", node, field: "suggest", value: "" }];
 }
 
 /** Layer 3: the model picks among tags that already exist; a tag it invents is only ever a question. */

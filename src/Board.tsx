@@ -15,7 +15,7 @@ export type BoardHandle = { focus(ids: string[]): void; inkImage(ids: string[]):
 
 const mine = (e: El) => !!(e.customData?.node || e.customData?.heading);
 
-export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; top: ReactElement; menu: ReactNode }) {
+export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; top: ReactElement | null; menu: ReactNode }) {
   const { board, state } = props;
   const [ink, setInk] = useState<{ board: string; elements: unknown[]; files: Record<string, unknown> } | null>(null);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
@@ -92,13 +92,36 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
     props.onPick({ node: nodes.size === 1 ? [...nodes][0] : undefined, ink: els.filter((e) => !mine(e)).map((e) => e.id) });
   };
 
+  // With a Pencil in use, Excalidraw's pen mode stops fingers from drawing but leaves one finger doing nothing
+  // (two fingers move the board). Here one finger moves it too, so the hand that holds the iPad can pan.
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const fingers = new Map<number, { x: number; y: number }>();
+    const down = (e: PointerEvent) => { if (e.pointerType === "touch" && e.target instanceof HTMLCanvasElement) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); };
+    const move = (e: PointerEvent) => {
+      const was = fingers.get(e.pointerId), ex = api.current;
+      if (!was || !ex) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const s = ex.getAppState();
+      if (fingers.size !== 1 || !s.penMode || ["selection", "text", "image"].includes(s.activeTool.type)) return;
+      ex.updateScene({ appState: { scrollX: s.scrollX + (e.clientX - was.x) / s.zoom.value, scrollY: s.scrollY + (e.clientY - was.y) / s.zoom.value }, captureUpdate: CaptureUpdateAction.NEVER });
+    };
+    const up = (e: PointerEvent) => { fingers.delete(e.pointerId); };
+    el.addEventListener("pointerdown", down); el.addEventListener("pointermove", move); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+    return () => { el.removeEventListener("pointerdown", down); el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up); el.removeEventListener("pointercancel", up); };
+  }, [ink, board]);
+
   if (!ink || ink.board !== board) return null;
   return (
+    <div ref={wrap} style={{ height: "100%" }}>
     <Excalidraw
       key={board}
       theme="dark"
       excalidrawAPI={(a) => {
         api.current = a;
+        (window.moreganize as Record<string, unknown>).canvas = a; // the whiteboard itself, for tinkering
         setAnchor(() => {
           const s = a.getAppState();
           return { x: Math.round(-s.scrollX + s.width / 2 / s.zoom.value), y: Math.round(-s.scrollY + s.height / 2 / s.zoom.value) };
@@ -135,11 +158,12 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
     >
       <MainMenu>{props.menu}<MainMenu.Separator /><MainMenu.DefaultItems.SaveAsImage /><MainMenu.DefaultItems.Help /></MainMenu>
     </Excalidraw>
+    </div>
   );
 }
 
 /** The graph of tags: read-only, drawn fresh from the state each time it is opened. */
-export function Graph(props: { state: State; onPick(node: string): void; top: ReactElement }) {
+export function Graph(props: { state: State; onPick(node: string): void; top: ReactElement | null }) {
   const [elements] = useState(() => build(graph(props.state)));
   return (
     <Excalidraw

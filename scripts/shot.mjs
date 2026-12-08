@@ -1,7 +1,8 @@
 // Drive the built app in Chrome at iPad size and save pictures. node scripts/shot.mjs
 import puppeteer from "puppeteer-core";
 import { preview } from "vite";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, mkdirSync } from "node:fs";
+mkdirSync("/tmp/mg", { recursive: true }); // where the pictures go
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const server = await preview({ preview: { port: 4517, strictPort: true }, logLevel: "silent" });

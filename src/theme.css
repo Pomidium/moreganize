@@ -124,3 +124,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.off { opacity: 0.45; pointer-events: none; }
 .hint { color: var(--muted-foreground); font-size: var(--text-sm); margin-top: 4px; }
 .sheet label.btn { display: inline-flex; margin-top: 0; }
+
+/* reminders: the quiet line above the ask bar, and the list's actions */
+.nudge { display: flex; align-items: center; justify-content: space-between; background: var(--card); border: 1px solid var(--border); border-left: 2px solid var(--mark); border-radius: var(--radius); margin-bottom: 8px; padding-left: 4px; }
+.nudge .say { color: var(--foreground); flex: 1; justify-content: flex-start; }
+.item.col { flex-direction: column; gap: 2px; cursor: default; }
+.item .row.top { align-items: flex-start; width: 100%; cursor: pointer; }
+.item .acts { display: flex; gap: 2px; flex-wrap: wrap; padding-left: 36px; }
+.item .tick { width: 36px; height: 36px; margin: -6px 0 0 -8px; display: grid; place-items: center; flex: none; cursor: pointer; }
+.item .tick input, label.row input[type="checkbox"] { width: 20px; height: 20px; margin: 0; accent-color: var(--foreground); }
+label.row { min-height: 36px; }
+.chip { min-height: 36px; padding: 0 4px 0 12px; }
+.chip button { min-width: 32px; height: 36px; font-size: 16px; }
+.item { min-height: 36px; }
+
+/* narrow screens (iPad upright): the app's buttons sit in their own row under the drawing tools */
+.top.own { position: absolute; z-index: 4; top: 68px; right: 16px; left: 16px; justify-content: flex-end; flex-wrap: wrap; pointer-events: none; }
+.top.own > * { pointer-events: auto; }
+.app.narrow .panel { top: 118px; max-height: calc(100% - 240px); }
+.app.narrow .ask { bottom: calc(76px + env(safe-area-inset-bottom)); }

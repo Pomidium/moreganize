@@ -12,3 +12,6 @@ window.EXCALIDRAW_ASSET_PATH = new URL("./", location.href).href; // the whitebo
 window.moreganize = { ...store, ...w, google, ask: (q: string) => ask(w.world, q), take: (n: Parameters<typeof take>[1]) => take(w.world, n) };
 
 void store.load().then(() => createRoot(document.getElementById("root")!).render(<App />)).then(() => google.start());
+
+// Kept on the device so it opens with no network (only in the built app).
+if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("./sw.js").catch(() => {});

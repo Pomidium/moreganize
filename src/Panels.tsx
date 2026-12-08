@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { State } from "../kernel/log.ts";
 import { untagOp } from "../kernel/log.ts";
-import { reminders, DAY, type Bucket } from "../kernel/rules.ts";
+import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
+import { readSuggestion, acceptOps, type Suggestion } from "./agent.ts";
 import { slug } from "../kernel/sort.ts";
 import { commit, getBlob, now, settings, saveSettings, mergeIn, request } from "./store.ts";
 import { complete, PRESETS, type Settings } from "./providers.ts";
@@ -75,24 +76,53 @@ export function dueNow(state: State) {
   return reminders(state, t.getTime(), end);
 }
 
+export function suggestions(state: State): { id: string; sg: Suggestion }[] {
+  const out: { id: string; sg: Suggestion }[] = [];
+  for (const [id, f] of state.fields) { const sg = readSuggestion(f.get("suggest")); if (sg && state.nodes.has(id) && sg.due > Date.now()) out.push({ id, sg }); }
+  return out.sort((x, y) => x.sg.due - y.sg.due);
+}
+
 /** React: what the user has to get done, worked out from what is stored, each time it is looked at. */
 export function Due(props: { state: State; onClose(): void; onShow(id: string): void }) {
   const r = dueNow(props.state);
+  const sugg = suggestions(props.state);
   const total = NAMES.reduce((n, [b]) => n + r[b].length, 0);
   const dueOf = (id: string) => Number(props.state.fields.get(id)?.get("due") ?? props.state.nodes.get(id)!.meta.due);
+  const set = (id: string, name: string, value: string) => commit("user", [{ op: "set", node: id, field: name, value }]);
   return (
-    <aside className="panel left">
+    <aside className="panel left due">
       <div className="row spread"><span className="label">To get done</span><button className="btn plain" onClick={props.onClose}>Close</button></div>
-      {total === 0 && <p className="empty">Nothing is due. Things with a due date appear here on their own.</p>}
+      {total === 0 && sugg.length === 0 && <p className="empty">Nothing is due. Things with a due date appear here on their own.</p>}
+      {sugg.length > 0 && (
+        <section>
+          <div className="label" style={{ color: "var(--mark)" }}>Suggested · {sugg.length}</div>
+          {sugg.map(({ id, sg }) => (
+            <div className="item col" key={id}>
+              <div onClick={() => props.onShow(id)}>
+                <div>{sg.title}</div>
+                <div className="sub">{when(sg.due)} · from “{sg.quote}” in {props.state.nodes.get(id)!.title}</div>
+              </div>
+              <div className="acts"><button className="btn" onClick={() => commit("user", acceptOps(id, sg))}>Add reminder</button><button className="btn plain" onClick={() => set(id, "suggest", "")}>Drop</button></div>
+            </div>
+          ))}
+        </section>
+      )}
       {NAMES.map(([b, name]) => r[b].length > 0 && (
         <section key={b}>
           <div className="label" style={b === "overdue" ? { color: "var(--error)" } : undefined}>{name} · {r[b].length}</div>
           {r[b].sort((x, y) => dueOf(x) - dueOf(y)).map((id) => (
-            <div className="item" key={id}>
-              <input type="checkbox" aria-label="done" onChange={() => commit("user", [{ op: "set", node: id, field: "done", value: "1" }])} />
-              <div onClick={() => props.onShow(id)} style={{ flex: 1 }}>
-                <div>{props.state.nodes.get(id)!.title}</div>
-                <div className="sub">{when(dueOf(id))}{Math.abs(dueOf(id) - Date.now()) < DAY ? "" : ""}</div>
+            <div className="item col" key={id}>
+              <div className="row top">
+                <label className="tick"><input type="checkbox" aria-label="done" onChange={() => set(id, "done", "1")} /></label>
+                <div onClick={() => props.onShow(id)} style={{ flex: 1 }} title="Put it on the board">
+                  <div>{props.state.nodes.get(id)!.title}</div>
+                  <div className="sub">{when(dueOf(id))}</div>
+                </div>
+              </div>
+              <div className="acts">
+                <button className="btn plain" onClick={() => set(id, "due", String(snooze(dueOf(id), Date.now(), 1)))}>Tomorrow</button>
+                <button className="btn plain" onClick={() => set(id, "due", String(snooze(dueOf(id), Date.now(), 7)))}>Next week</button>
+                <button className="btn plain" onClick={() => set(id, "dismissed", "1")}>Dismiss</button>
               </div>
             </div>
           ))}

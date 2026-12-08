@@ -9,7 +9,7 @@ import {
 } from "./log.ts";
 import { buildIndex, find, catalog } from "./find.ts";
 import { sortNode } from "./sort.ts";
-import { bucket, reminders, gate, classify, DAY, type Effect } from "./rules.ts";
+import { bucket, reminders, snooze, gate, classify, DAY, type Effect } from "./rules.ts";
 
 // A seeded random source, so a failure can be replayed.
 function rng(seed: number) {
@@ -230,6 +230,20 @@ test("law 8: every open due thing is in exactly one bucket; closed ones are in n
   assert.equal(new Set(seen).size, seen.length);
   assert.equal(seen.length, 32); // the 8 without a due date are not reminders
   assert.ok(rem.overdue.length && rem.today.length && rem.week.length && rem.later.length && rem.none.length);
+});
+
+test("snoozing and dismissing: a snoozed thing moves to its new day, a dismissed one is in no bucket", () => {
+  const now = new Date(2026, 11, 7, 16, 0).getTime(), dayEnd = new Date(2026, 11, 7, 23, 59, 59).getTime();
+  const due = new Date(2026, 11, 5, 9, 30).getTime();
+  const p = pen("d");
+  let log: Log = append(new Map(), p("source", { op: "add", node: { ...node(1), meta: { due: String(due) } } }), p("source", { op: "add", node: { ...node(2), meta: { due: String(due) } } }));
+  assert.deepEqual(reminders(materialize(log), now, dayEnd).overdue.sort(), ["n1", "n2"]);
+  const tomorrow = snooze(due, now, 1);
+  assert.equal(tomorrow, new Date(2026, 11, 8, 9, 30).getTime());
+  for (let days = 1; days <= 30; days++) assert.ok(snooze(due, now, days) > now);
+  log = append(log, p("user", { op: "set", node: "n1", field: "due", value: String(tomorrow) }), p("user", { op: "set", node: "n2", field: "dismissed", value: "1" }));
+  const r = reminders(materialize(log), now, dayEnd);
+  assert.deepEqual([r.overdue, r.week, r.none], [[], ["n1"], ["n2"]]);
 });
 
 test("laws 6 and 7: the gate refuses what reaches other people, and unknown requests", () => {

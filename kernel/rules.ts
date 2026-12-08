@@ -15,6 +15,12 @@ export function bucket(due: number, now: number, dayEnd: number, closed: boolean
   return "later";
 }
 
+/** Putting a due thing off: `days` days after today, at the time of day it was due. Always later than now for days >= 1. */
+export function snooze(due: number, now: number, days: number): number {
+  const d = new Date(due), t = new Date(now);
+  return new Date(t.getFullYear(), t.getMonth(), t.getDate() + days, d.getHours(), d.getMinutes()).getTime();
+}
+
 export function reminders(s: State, now: number, dayEnd: number): Record<Bucket, string[]> {
   const out: Record<Bucket, string[]> = { none: [], overdue: [], today: [], week: [], later: [] };
   for (const n of s.nodes.values()) {

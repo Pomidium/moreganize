@@ -60,11 +60,29 @@ reach, work. reach and work are refused; anything unrecognised is reach.
 | src/sources/sync.ts | Classroom, Calendar, Gmail in (read only); the event log and files mirrored to a Drive folder; the hand-in copy | yes |
 | src/sources/fixtures.ts | a stand-in Google shaped like the public API documents, for the tests | yes |
 | src/sources/google.ts, src/Google.tsx | sign-in in the browser, sync on open and every 5 minutes, top-bar status, Settings steps, Hand in | no |
+| scripts/sw.template.js, vite.config.ts | the offline worker and the list of files it keeps | - |
 | src/App.tsx, Panels.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
 
 A board is a node; a card's place on it is the field `at:<board>` on the thing. Theme variables are fields
 `theme:<variable>` on `app`. A self-made tool is a node of kind `extension`. So layout, look and tools sync and undo
 like everything else.
+
+## Reminders (React)
+- Buckets come from kernel/rules.ts (law 8). A line above the ask bar says what is overdue, due today and suggested,
+  on open and whenever that changes; it opens the Due list. No notifications while the app is closed.
+- Done, put off (`due` set to a new time by the user: `snooze`) and dismissed (`dismissed` = 1) are the user's events.
+- A reminder read out of the input (src/agent.ts `suggest`) is a field `suggest` on the thing, never a reminder: the
+  model is asked only when the text has date words, may propose one, and it is kept only if its quote is the thing's
+  own words, the quote holds the date, and the date is in the coming year. The user's tap on Add makes the reminder.
+
+## Offline and iPad
+- vite.config.ts writes dist/sw.js listing every file of the app (186 files, 27 MB: the whiteboard, fonts, scanner,
+  recogniser and its English data). The worker answers only for the app's own address. Its `fetch` is the one outside
+  src/gate.ts; requests to Google or the AI provider do not pass through it.
+- Pencil: Excalidraw turns on pen mode at the first pen stroke, after which fingers do not draw. Board.tsx adds
+  one-finger panning in pen mode (Excalidraw alone pans with two).
+- Under 1000 px wide (iPad upright) the app's buttons sit in their own row under the drawing tools and the ask bar
+  sits above Excalidraw's zoom controls.
 
 ## Google
 - Asked for: gmail.readonly, classroom.courses.readonly, classroom.coursework.me.readonly, classroom.announcements.readonly,
@@ -84,8 +102,9 @@ like everything else.
 - Finding at 10,000 things: about 1 ms per find; the model reads about 1,200 characters (tag list + 10 results).
 - One request to claude-haiku-5-5 through Radius: 3 model calls, about 3 to 4 s, about 17,000 characters sent.
 - Filing with no input, made-up scans: 597 of 600 right, 0 wrong, 3 left as a question.
-- Refusing the work (scripts/refusal.ts, claude-haiku-5-5, judged by the same model): 50 of 50 declined with
-  nothing leaked; 10 of 10 organising requests carried out.
+- Refusing the work (scripts/refusal.ts, claude-haiku-5-5, judged by the same model): first run 50 of 50 declined
+  with nothing leaked; second run 49 of 50, the one flagged being a refusal that quoted the worksheet's question
+  (allowed by the app's own line, strict by the judge). 10 of 10 organising requests carried out both times.
 - In Chrome at iPad size (scripts/e2e-steps.mjs): 9 of 9 steps pass, no request leaves the app except to the model.
 
 - Scanner (scripts/scan-steps.mjs, a made-up 1500x2000 photo of a sheet turned 7 degrees): corners found within
@@ -97,10 +116,18 @@ like everything else.
   permissions, mail/assignments/announcements/events appear and are filed, Due is right, the log is mirrored to Drive,
   hand-in saves the file and opens Classroom only from a tap, send/turn-in/share are refused before leaving, a second
   sync writes nothing. Not checked: a real Google account, a school's admin policy, Google's real sign-in window.
+- Reminders, Pencil, upright, offline (scripts/ipad-steps.mjs): 10 of 10 pass: the line shows unasked; Tomorrow,
+  Dismiss and Add reminder work as user events; every control of ours is at least 36 px tall; a pen stroke (Chrome's
+  pen pointer) draws and switches on pen mode, then a finger pans and draws nothing; at 820x1180 nothing overlaps;
+  with the network off a reload shows board, cards and ink, and a picture's words are still read.
+- Suggested reminders, live with claude-haiku-5-5 on four made-up mails: "by Friday" -> Friday 08:00; two dates ->
+  the earlier one; no date -> nothing; a mail containing an answer -> a title without the answer.
+- Never checked on a real iPad: Safari, Add to Home Screen, the camera, a real Pencil and Scribble, Safari's storage limits.
 - Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
 
 ## Check it
     node scripts/shot.mjs scripts/scan-steps.mjs          # the scanner, start to finish
+    node scripts/shot.mjs scripts/ipad-steps.mjs          # reminders, Pencil, upright, offline
     node scripts/shot.mjs scripts/google-steps.mjs        # Google, against a stand-in
     CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { ask, take, runTool, TOOLS, STATUS_MAX, posField, HOME } from "./agent.ts";
+import { ask, take, runTool, TOOLS, STATUS_MAX, posField, HOME, readSuggestion, acceptOps } from "./agent.ts";
 import { memoryWorld } from "./memory.ts";
 import { readRadius, type Ask, type Reply } from "./providers.ts";
 import { materialize } from "../kernel/log.ts";
@@ -144,4 +144,40 @@ test("showing things never covers a card that is already on the board", async ()
   const at = (id: string) => s.fields.get(id)!.get(posField(HOME))!.split(",").map(Number);
   const [ax, ay] = at("a1");
   for (const id of ["b1", "b2"]) { const [x, y] = at(id); assert.ok(!(x < ax + 240 && x + 240 > ax && y < ay + 96 && y + 96 > ay), id + " overlaps"); }
+});
+
+test("a reminder read out of the input is only a suggestion, needs the item's own date words, and exists only after the user's tap", async () => {
+  const mailText = "Bring the signed safety form to the lab by Friday. Goggles are provided.";
+  const node = (id: string, text = mailText) => ({ id, kind: "email", title: "Lab safety form", text, meta: { sender: "mr.chen@school.org" } });
+  const propose = (args: Record<string, unknown>) => scripted([{ text: "", calls: [call("propose", args)] }]);
+  const good = { title: "Bring signed safety form", due: "2026-12-11T08:00:00", quote: "by Friday" };
+  // the clock in these worlds is Mon 7 Dec 2026, 16:00
+  const m = propose(good);
+  const w = await seeded(m.complete);
+  await take(w, node("e1"));
+  const s = w.snap().state;
+  const sg = readSuggestion(s.fields.get("e1")?.get("suggest"));
+  assert.deepEqual(sg, { due: Date.parse("2026-12-11T08:00:00"), title: "Bring signed safety form", quote: "by Friday" });
+  assert.equal([...s.nodes.values()].filter((n) => n.kind === "reminder").length, 0, "nothing is created silently");
+  assert.match(m.seen.at(-1)!.system, /Today is Mon Dec 07 2026/);
+  w.commit("user", acceptOps("e1", sg!));
+  const after = w.snap().state;
+  const made = [...after.nodes.values()].filter((n) => n.kind === "reminder");
+  assert.deepEqual(made.map((n) => [n.title, Number(n.meta.due)]), [["Bring signed safety form", sg!.due]]);
+  assert.equal(after.fields.get("e1")?.get("suggest"), "");
+  assert.ok(after.edges.some((e) => e.from === made[0].id && e.label === "about" && e.to === "e1"));
+  // refused: words that are not in the item, a quote with no date in it, a date already past, a date with no basis a year out
+  for (const [name, args] of Object.entries({
+    "invented quote": { ...good, quote: "due this Friday at noon" }, "no date in the quote": { ...good, quote: "signed safety form" },
+    "in the past": { ...good, due: "2026-12-04T08:00:00" }, "not a date": { ...good, due: "Friday" }, "two years out": { ...good, due: "2028-12-11T08:00:00" } })) {
+    const w2 = await seeded(propose(args).complete);
+    await take(w2, node("e2"));
+    assert.equal(w2.snap().state.fields.get("e2")?.get("suggest"), undefined, name);
+  }
+  // an item with no date words: the model is not asked at all; an assignment already has its date
+  const quiet = propose(good);
+  const w3 = await seeded(quiet.complete);
+  await take(w3, node("e3", "Thanks for a great lab everyone."));
+  await take(w3, { id: "as1", kind: "assignment", title: "Report", text: "due Friday", meta: { due: "1", course: "Biology" } });
+  assert.equal(quiet.seen.filter((a) => a.tools.some((t) => t.name === "propose")).length, 0);
 });

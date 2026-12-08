@@ -1,0 +1,67 @@
+# moreganize
+
+A whiteboard for school. Your scans, files, mail, Classroom assignments and calendar land on it as tagged, linked
+cards. You ask for what you need, by typing or by writing with the Pencil, and an agent finds it, arranges it and
+reminds you. It reads and organises; it never sends anything for you and never does the schoolwork.
+
+It is a web app with no server: everything is kept on your device, and optionally mirrored to a folder in your own
+Google Drive.
+
+## Open it
+
+- **On an iPad:** open the app's address in Safari, tap Share, then **Add to Home Screen**. After the first visit it
+  opens with no network.
+- **On a Mac:** double-click `Open moreganize.command` (needs Node 22 or newer).
+- **Put your own copy online:** double-click `Publish moreganize.command` (needs the GitHub CLI, signed in). It
+  builds the app and publishes it to GitHub Pages.
+
+## Set it up
+
+Everything is in the menu at the top left, under **Settings**.
+
+- **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. A small, fast model is enough. Without a key,
+  asking still works as a plain word search. The text of what you ask about is sent to that provider.
+- **Google.** Settings walks through making a client ID (about ten minutes, once). The app asks only to read mail,
+  Classroom and calendar, and to write files it makes itself in a `moreganize` folder in your Drive.
+- **Where keys live.** In this browser on this device only. They are never synced, and never in this repository.
+
+## Using it
+
+- **Ask** in the bar at the bottom. Every request the agent carries out has an Undo.
+- **Write a request** on the board, select it, tap *Ask what I wrote*.
+- **Scan** photographs a page, finds its corners, flattens and cleans it, reads its words and files it.
+- **+ Add** takes files; pictures and PDFs are read so they can be found by their words.
+- **Graph** shows tags as hubs. **Due** lists what is overdue, today, this week and later; a line above the ask bar
+  says so without being asked. Things can be marked done, put off or dismissed.
+- A tag you remove from a card is never suggested for it again; dashed orange tags are questions, one tap to keep or drop.
+
+## How it is built
+
+One set of events is stored; everything shown is computed from it. `DESIGN.md` has the objects, the ten laws, which
+are proved (in Truss, `model/`) and which are tested, and what has been measured. The core (`kernel/`) has no screen
+and no network. One gate (`src/gate.ts`, decided by `kernel/rules.ts`) stands between the app and everything outside:
+it refuses anything another person would receive, and anything it does not recognise.
+
+    npm install
+    npm test                 # the laws, the agent, the scanner core, the Google sources
+    npm run build            # the app, in dist/
+    node scripts/shot.mjs scripts/e2e-steps.mjs      # the app driven in Chrome (see DESIGN.md for the rest)
+
+## Not yet
+
+Drawings on the board stay on the device they were drawn on. Handwritten pages are stored but not read (the
+recogniser reads print). Google signs a browser app in for about an hour at a time.
+
+## Credits
+
+- [Excalidraw](https://github.com/excalidraw/excalidraw) (MIT): the whiteboard.
+- [OSS-DocumentScanner](https://github.com/ossappscollective/OSS-DocumentScanner) (MIT): the page finding and cleanup,
+  its C++ core compiled to WebAssembly unchanged.
+- [opencv-mobile](https://github.com/nihui/opencv-mobile) / OpenCV (Apache-2.0): under the scanner.
+- [tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0) and [pdf.js](https://github.com/mozilla/pdf.js)
+  (Apache-2.0): reading words on the device.
+- [learnharness](https://github.com/amosblomqvist/learnharness): the look (colours, type scale, the three typefaces)
+  follows its values; no code was taken from it.
+- JetBrains Mono, Source Sans 3 and CMU Serif (SIL Open Font License).
+
+MIT licensed.
