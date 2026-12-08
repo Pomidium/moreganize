@@ -1,6 +1,6 @@
 # Scanner core in the browser: checked 2026-12-07
 
-To rebuild: `sh scanner/build.sh` (fetches what it needs under ~/.cache/moreganize-scanner, writes src/scanner/core.js and core.wasm).
+To rebuild: `sh src/scanner/build.sh` (fetches what it needs under ~/.cache/moreganize-scanner, writes src/scanner/core.js and core.wasm).
 The notes below are the first trial that showed it works.
 
 The C++ core of OSS-DocumentScanner (MIT) compiles to WebAssembly unchanged and runs.

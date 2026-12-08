@@ -40,7 +40,7 @@ export const POSTS: Record<string, object[]> = {
   "1001": [{ courseId: "1001", id: "a1", text: "Lab moved to room 214 on Thursday.\nBring goggles.", state: "PUBLISHED", alternateLink: "https://classroom.google.com/c/MTAwMQ/p/YTE", creationTime: "2026-12-06T18:00:00Z", updateTime: "2026-12-06T18:05:00Z" }],
   "1002": [],
 };
-export const SUBMISSIONS: Record<string, object[]> = {
+const SUBMISSIONS: Record<string, object[]> = {
   "1001": [{ courseId: "1001", courseWorkId: "w1", id: "s1", userId: "u", state: "CREATED" }],
   "1002": [{ courseId: "1002", courseWorkId: "w2", id: "s2", userId: "u", state: "CREATED" }, { courseId: "1002", courseWorkId: "w3", id: "s3", userId: "u", state: "TURNED_IN" }, { courseId: "1002", courseWorkId: "w4", id: "s4", userId: "u", state: "NEW" }],
 };

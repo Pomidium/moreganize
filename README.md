@@ -56,14 +56,23 @@ Everything is in the menu at the top left, under **Settings**.
 ## How it is built
 
 One set of events is stored; everything shown is computed from it. `DESIGN.md` has the objects, the ten laws, which
-are proved (in Truss, `model/`) and which are tested, and what has been measured. The core (`kernel/`) has no screen
-and no network. One gate (`src/gate.ts`, decided by `kernel/rules.ts`) stands between the app and everything outside:
+are proved (in Truss, `model/`) and which are tested, what has been measured, and under **Parts** a line for every file.
+
+| Folder | What is in it |
+|---|---|
+| `kernel/` | the core: events, finding, filing, reminders, the gate's rules |
+| `model/` | the proof of those rules |
+| `src/` | the app: screens (capitalised files), the agent, storage; `sources/` is Google, `scanner/` is the scanner |
+| `public/` | icons and fonts, served as they are |
+| `scripts/` | what the build needs |
+| `checks/` | the app driven in a real browser, and against a real AI provider |
+The core (`kernel/`) has no screen and no network. One gate (`src/gate.ts`, decided by `kernel/rules.ts`) stands between the app and everything outside:
 it refuses anything another person would receive, and anything it does not recognise.
 
     npm install
     npm test                 # the laws, the agent, the scanner core, the Google sources
     npm run build            # the app, in dist/
-    node scripts/shot.mjs scripts/e2e-steps.mjs      # the app driven in Chrome (see DESIGN.md for the rest)
+    node checks/shot.mjs checks/e2e-steps.mjs      # the app driven in Chrome (see DESIGN.md for the rest)
 
 ## Not yet
 

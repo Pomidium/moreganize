@@ -7,9 +7,8 @@ import {
   merge, materialize, fingerprint, pen, append, untagOp, contentId, pair,
   type Log, type Event, type Node, type Op,
 } from "./log.ts";
-import { buildIndex, find, catalog } from "./find.ts";
+import { buildIndex, find, catalog, dateOf, whenTag } from "./find.ts";
 import { sortNode, reorganise } from "./sort.ts";
-import { dateOf, whenTag } from "./find.ts";
 import { calc, shown } from "./calc.ts";
 import { bucket, reminders, snooze, gate, classify, DAY, type Effect } from "./rules.ts";
 

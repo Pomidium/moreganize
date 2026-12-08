@@ -1,4 +1,4 @@
-// Drive the built app in Chrome at iPad size and save pictures. node scripts/shot.mjs
+// Drive the built app in Chrome at iPad size and save pictures. node checks/shot.mjs
 import puppeteer from "puppeteer-core";
 import { preview } from "vite";
 import { mkdtempSync, mkdirSync } from "node:fs";

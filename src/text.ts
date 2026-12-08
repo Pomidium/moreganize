@@ -18,9 +18,9 @@ export async function readPictureSure(picture: Blob | HTMLCanvasElement): Promis
     return { text: tidy(data.text), sure: data.confidence ?? 0 };
   } catch { return { text: "", sure: 0 }; }
 }
-export const readPicture = async (picture: Blob | HTMLCanvasElement) => (await readPictureSure(picture)).text;
+const readPicture = async (picture: Blob | HTMLCanvasElement) => (await readPictureSure(picture)).text;
 
-export const tidy = (s: string) => s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+const tidy = (s: string) => s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 
 /** The text of a PDF: what it carries as text, and for pages that are only pictures, what can be read off them. */
 export async function readPdf(bytes: ArrayBuffer, maxPages = 30, maxPicturePages = 5): Promise<string> {

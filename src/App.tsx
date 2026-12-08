@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
-import { find } from "../kernel/find.ts";
+import { find, titleOf } from "../kernel/find.ts";
 import { ask, type Turn, boardTitle, HOME, posField, CARD, pagesOf, pageNode, paperOf } from "./agent.ts";
-import { titleOf } from "../kernel/find.ts";
 import { Calculator } from "./Calculator.tsx";
 import { Widget } from "./Widget.tsx";
 import { HandPad, isTextField, typeInto, nameOf } from "./HandPad.tsx";

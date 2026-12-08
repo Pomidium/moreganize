@@ -11,7 +11,7 @@ type Core = {
 let core: Promise<Core> | null = null;
 
 /** `wasmUrl` is where core.wasm is served from (the app passes its own copy; Node finds it beside core.js). */
-export function loadCore(wasmUrl?: string): Promise<Core> {
+function loadCore(wasmUrl?: string): Promise<Core> {
   core ??= import("./core.js").then((m) => (m.default as (o: object) => Promise<Core>)(wasmUrl ? { locateFile: () => wasmUrl } : {}));
   return core;
 }

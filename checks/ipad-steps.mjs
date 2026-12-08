@@ -1,4 +1,4 @@
-// Offline, Pencil, and both ways of holding an iPad. node scripts/shot.mjs scripts/ipad-steps.mjs
+// Offline, Pencil, and both ways of holding an iPad. node checks/shot.mjs checks/ipad-steps.mjs
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export default async function (page, shot) {
   const results = [];

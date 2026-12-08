@@ -1,7 +1,7 @@
 // Every request the app makes goes through here. (A test fails if `fetch(` appears anywhere else in src.)
 import { classify, gate, type Effect } from "../kernel/rules.ts";
 
-export class Refused extends Error {
+class Refused extends Error {
   effect: Effect;
   constructor(effect: Effect, what: string) {
     super(`moreganize does not do this: ${what} (${effect === "work" ? "that is your work to do" : "it would reach someone else or somewhere unknown"})`);

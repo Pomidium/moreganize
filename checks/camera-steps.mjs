@@ -1,4 +1,4 @@
-// The live camera path, with Chrome's stand-in camera: CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs
+// The live camera path, with Chrome's stand-in camera: CAMERA=1 node checks/shot.mjs checks/camera-steps.mjs
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export default async function (page, shot) {
   const click = (label) => page.evaluate((l) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim().toLowerCase().startsWith(l))?.click(), label);

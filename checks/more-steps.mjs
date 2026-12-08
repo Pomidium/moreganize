@@ -1,5 +1,5 @@
 // Saying what an upload is, sudden closes, drawings as events, notebooks, the calculator, keeping anything, handwriting.
-// node scripts/shot.mjs scripts/more-steps.mjs      (KEY=... adds the steps that need the real model)
+// node checks/shot.mjs checks/more-steps.mjs      (KEY=... adds the steps that need the real model)
 import { writeFileSync } from "node:fs";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export default async function (page, shot) {

@@ -1,4 +1,4 @@
-// A World with no browser: the log in memory. Used by tests and by scripts/live.ts.
+// A World with no browser: the log in memory. Used by tests and by checks/live.ts.
 import { materialize, type Event, type Log, type Op } from "../kernel/log.ts";
 import { buildIndex } from "../kernel/find.ts";
 import type { World } from "./agent.ts";

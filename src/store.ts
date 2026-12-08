@@ -3,6 +3,8 @@ import { createStore, get, set, setMany, values, del, keys } from "idb-keyval";
 import { useSyncExternalStore } from "react";
 import { materialize, type Actor, type Event, type Log, type Op, type State } from "../kernel/log.ts";
 import { buildIndex, type Index } from "../kernel/find.ts";
+import type { Settings } from "./providers.ts";
+import { request as gated } from "./gate.ts";
 
 const eventsDb = createStore("moreganize-events", "events");
 const blobsDb = createStore("moreganize-blobs", "blobs");
@@ -90,8 +92,6 @@ export const blobKeys = () => keys<string>(blobsDb);
 export const dropBlob = (id: string) => del(id, blobsDb);
 
 // Settings stay on this device and are never synced: they hold the key.
-import type { Settings } from "./providers.ts";
-import { request as gated } from "./gate.ts";
 const DEFAULTS: Settings = { provider: "radius", baseUrl: "https://radius.pi.dev/v1", key: "", model: "claude-haiku-5-5", googleClientId: "" };
 export function settings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("mg.settings") ?? "{}") }; } catch { return DEFAULTS; }

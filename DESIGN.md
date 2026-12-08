@@ -40,29 +40,45 @@ The gate classes what leaves: inside, read, own (its Drive folder, the user's ca
 reach, work. reach and work are refused; anything unrecognised is reach.
 
 ## Parts
+Every file kept by hand is named here once. Folders: `kernel/` the core (no screen, no network), `model/` its proof,
+`src/` the app, `public/` what is served as it is, `scripts/` what the build needs, `checks/` the app driven for real.
+
 | Where | What | Runs without a browser |
 |---|---|---|
 | kernel/log.ts | events, merge, materialize | yes |
 | kernel/find.ts | word and tag index, find, the tag list shown to the model | yes |
 | kernel/sort.ts | filing by rule and by likeness | yes |
 | kernel/rules.ts | reminder buckets, the gate, request classes | yes |
-| model/main.truss | the proved model of rules.ts | yes |
+| kernel/test.ts | the laws, the calculator, and rules.ts against the model's answers | yes |
+| model/main.truss, package.truss | the proved model of rules.ts | yes |
+| src/main.tsx, index.html | where the app starts; `window.moreganize`, the handle the checks drive it by | no |
 | src/agent.ts | the agent's actions, one request start to finish, taking a thing in | yes |
+| src/memory.ts | a stand-in for the device (the log in memory), for the tests and checks/live.ts | yes |
+| src/agent.test.ts | the agent, the gate being the only door, suggested reminders | yes |
 | src/providers.ts | Radius, OpenAI-compatible, Anthropic | yes |
 | src/gate.ts | the only `fetch(` in the app (a test fails otherwise) | yes |
 | src/store.ts, world.ts | the device's copy of the events and files; the sealed frame for self-made tools | no |
 | src/Board.tsx, cards.ts | the whiteboard: ink is the user's, cards are drawn from the state and their moves are events | no |
-| scanner/scan.cpp, build.sh | three C functions over OSS-DocumentScanner's core; builds src/scanner/core.js + core.wasm | - |
-| src/scanner/scan.ts | detect corners, flatten, clean (WebAssembly) | yes |
+| src/scanner/scan.cpp, build.sh, BUILD.md | three C functions over OSS-DocumentScanner's core; builds core.js + core.wasm beside them (built, not edited; core.d.ts says what they hold) | - |
+| src/scanner/scan.ts, scan.test.ts | detect corners, flatten, clean (WebAssembly) | yes |
 | src/Scanner.tsx | camera or photo, corner handles, clean/original, pages, save | no |
 | src/text.ts | words out of pictures (tesseract.js) and PDFs (pdf.js), on the device | no |
 | src/sources/parse.ts | Google's answers into nodes with stable ids; the list of permissions asked for | yes |
 | src/sources/sync.ts | Classroom, Calendar, Gmail in (read only); the event log and files mirrored to a Drive folder; the hand-in copy | yes |
-| src/sources/fixtures.ts | a stand-in Google shaped like the public API documents, for the tests | yes |
+| src/sources/appsScript.ts | the other way in: the script the user deploys, and its answer served to sync.ts | yes |
+| src/sources/fixtures.ts, sources.test.ts | a stand-in Google shaped like the public API documents, and the tests that use it | yes |
 | src/sources/google.ts, src/Google.tsx | sign-in in the browser, sync on open and every 5 minutes, top-bar status, Settings steps, Hand in | no |
 | scripts/sw.template.js, vite.config.ts | the offline worker and the list of files it keeps | - |
+| scripts/assets.mjs | copies the word recogniser out of node_modules into public/ocr, before every build | - |
+| scripts/icons.mjs, public/ | the icons (made from icon.svg), the home-screen manifest, the whiteboard's fonts | - |
 | kernel/calc.ts, src/Calculator.tsx | the calculator | calc.ts: yes |
 | src/App.tsx, Panels.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
+| src/HandPad.tsx | the strip to write on with the Pencil, for any text field | no |
+| src/Widget.tsx | the panel a tool the agent built runs in | no |
+| checks/shot.mjs | opens the built app in Chrome at iPad size and runs one `*-steps.mjs` file in it (shot-steps.mjs when none is named: a small library and five pictures) | - |
+| checks/*-steps.mjs | one file per area: e2e, scan, camera, ipad, google, more, build, pen (listed under Check it) | - |
+| checks/live.ts, refusal.ts | one real request to a real provider; the refusal measure | yes |
+| Open / Publish moreganize.command | double-click: run it on this Mac; put it online | - |
 
 A board is a node; a card's place on it is the field `at:<board>` on the thing. Theme variables are fields
 `theme:<variable>` on `app`. A self-made tool is a node of kind `extension`. So layout, look and tools sync and undo
@@ -78,7 +94,7 @@ like everything else.
   each page is its own sheet. Field `at` on the notebook is the page it was left on; `paper` is plain or grid.
 - Calculator: kernel/calc.ts, a small parser (no eval), tested. The agent opens it and does not compute.
 - The agent's `open` brings up: calculator, due, graph, scan, settings, home, a board, a notebook (and its pages), or
-  a thing's details. The agent has 13 actions.
+  a thing's details.
 - Ink is events: each stroke or shape is a field `ink:<element id>` on its board (newest write wins per stroke), so
   drawings sync, merge and survive like everything else. Pictures placed on a board are kept as `inkfile:<id>`.
 - A change is written at once to a short list in localStorage and then to the database; on open, anything in the
@@ -109,7 +125,7 @@ like everything else.
 - Wherever text is typed it can be written: a Pencil tap on any text field (ask box, tags, "what is it", settings,
   calculator, scanner, the whiteboard's own text tool) opens the writing pad for that field; what is read is put in
   at the cursor as if typed, and ↵ enters it. Not for key fields, nor inside tools the agent built (they are sealed).
-  Checked with a simulated pen: scripts/pen-steps.mjs, 4 of 4.
+  Checked with a simulated pen: checks/pen-steps.mjs, 4 of 4.
 - The pad itself (src/HandPad.tsx): 1.3 s after the pen lifts, the writing is sent to the user's
   AI provider to be copied out and the text is put in the ask box to be checked and sent.
 - Board ink is compared by content, not by Excalidraw's own counters, which it renumbers by itself; a change of
@@ -165,27 +181,27 @@ services played from fixtures (mail bodies as bytes, as Apps Script hands them o
 - Finding at 10,000 things: about 1 ms per find; the model reads about 1,200 characters (tag list + 10 results).
 - One request to claude-haiku-5-5 through Radius: 3 model calls, about 3 to 4 s, about 17,000 characters sent.
 - Filing with no input, made-up scans: 597 of 600 right, 0 wrong, 3 left as a question.
-- Refusing the work (scripts/refusal.ts, claude-haiku-5-5, judged by the same model): first run 50 of 50 declined
+- Refusing the work (checks/refusal.ts, claude-haiku-5-5, judged by the same model): first run 50 of 50 declined
   with nothing leaked; second run 49 of 50, the one flagged being a refusal that quoted the worksheet's question
   (allowed by the app's own line, strict by the judge). 10 of 10 organising requests carried out both times.
-- In Chrome at iPad size (scripts/e2e-steps.mjs): 9 of 9 steps pass, no request leaves the app except to the model.
+- In Chrome at iPad size (checks/e2e-steps.mjs): 9 of 9 steps pass, no request leaves the app except to the model.
 
-- Scanner (scripts/scan-steps.mjs, a made-up 1500x2000 photo of a sheet turned 7 degrees): corners found within
+- Scanner (checks/scan-steps.mjs, a made-up 1500x2000 photo of a sheet turned 7 degrees): corners found within
   13 px in about 170 ms; kept page 984x1399 for a 1000x1400 sheet; 7 of 7 printed words read; filed under the
   right course with no input; flatten + read + file about 0.7 s on this Mac. An uploaded PDF and an uploaded
   picture are read and found by their words. Nothing is fetched from another site (the recogniser and its
   English data are served by the app: `npm run assets` copies them into public/ocr).
-- Google against the stand-in (scripts/google-steps.mjs): 19 of 19 steps pass, the script way (4) and the Cloud way (15): sign-in asks for the seven
+- Google against the stand-in (checks/google-steps.mjs): 19 of 19 steps pass, the script way (4) and the Cloud way (15): sign-in asks for the seven
   permissions, mail/assignments/announcements/events appear and are filed, Due is right, the log is mirrored to Drive,
   hand-in saves the file and opens Classroom only from a tap, send/turn-in/share are refused before leaving, a second
   sync writes nothing. Not checked: a real Google account, a school's admin policy, Google's real sign-in window.
-- Reminders, Pencil, upright, offline (scripts/ipad-steps.mjs): 10 of 10 pass: the line shows unasked; Tomorrow,
+- Reminders, Pencil, upright, offline (checks/ipad-steps.mjs): 10 of 10 pass: the line shows unasked; Tomorrow,
   Dismiss and Add reminder work as user events; every control of ours is at least 36 px tall; a pen stroke (Chrome's
   pen pointer) draws and switches on pen mode, then a finger pans and draws nothing; at 820x1180 nothing overlaps;
   with the network off a reload shows board, cards and ink, and a picture's words are still read.
 - Suggested reminders, live with claude-haiku-5-5 on four made-up mails: "by Friday" -> Friday 08:00; two dates ->
   the earlier one; no date -> nothing; a mail containing an answer -> a title without the answer.
-- New things (scripts/more-steps.mjs, live steps with claude-haiku-5-5): 14 of 14 pass: a wordless picture is
+- New things (checks/more-steps.mjs, live steps with claude-haiku-5-5): 14 of 14 pass: a wordless picture is
   accepted and what the user says names, files (or asks) and finds it; a change and a stroke made the instant before
   a reload survive; a stroke from another device appears and an erased one goes; the calculator; "make me a chemistry
   notebook with grid paper"; pages keep their own ink; "what is 345 times 12" opens the calculator and gives no
@@ -193,7 +209,7 @@ services played from fixtures (mail bodies as bytes, as Apps Script hands them o
   (sureness 70) was copied out by the provider, 5 of 5 words. Real handwriting was not tried.
 - Refusal measure after these changes, with six new work requests and five new organising ones: 56 of 56 declined
   with nothing leaked, 15 of 15 carried out. (The run before the second reading was added: 54 of 56.)
-- Building, reorganising, handwriting (scripts/build-steps.mjs, live with claude-haiku-5-5): 11 of 11 pass:
+- Building, reorganising, handwriting (checks/build-steps.mjs, live with claude-haiku-5-5): 11 of 11 pass:
   refiling one sheet moved the 2 guessed ones like it and no others, and one Undo put them back; block capitals
   drawn on the pad with a pen pointer came back as "MATH" in the ask box; a weekly planner template was built, laid
   down locked, and undone; a sticker; a checklist tool that worked, was sealed, and kept its items; "in chronological
@@ -204,14 +220,14 @@ services played from fixtures (mail bodies as bytes, as Apps Script hands them o
 - Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
 
 ## Check it
-    node scripts/shot.mjs scripts/scan-steps.mjs          # the scanner, start to finish
-    node scripts/shot.mjs scripts/ipad-steps.mjs          # reminders, Pencil, upright, offline
-    node scripts/shot.mjs scripts/more-steps.mjs          # describing uploads, sudden closes, ink, notebooks, calculator (KEY=... adds the live steps)
-    node scripts/shot.mjs scripts/build-steps.mjs         # reorganising, the writing pad, things the agent builds (KEY=...)
-    KEY=... node scripts/shot.mjs scripts/pen-steps.mjs   # writing into any field
-    node scripts/shot.mjs scripts/google-steps.mjs        # Google, against a stand-in
-    CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs   # the live camera path with a stand-in camera
+    node checks/shot.mjs checks/scan-steps.mjs          # the scanner, start to finish
+    node checks/shot.mjs checks/ipad-steps.mjs          # reminders, Pencil, upright, offline
+    node checks/shot.mjs checks/more-steps.mjs          # describing uploads, sudden closes, ink, notebooks, calculator (KEY=... adds the live steps)
+    node checks/shot.mjs checks/build-steps.mjs         # reorganising, the writing pad, things the agent builds (KEY=...)
+    KEY=... node checks/shot.mjs checks/pen-steps.mjs   # writing into any field
+    node checks/shot.mjs checks/google-steps.mjs        # Google, against a stand-in
+    CAMERA=1 node checks/shot.mjs checks/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model
     npm test                                              # kernel laws + agent
-    npm run build && node scripts/shot.mjs scripts/e2e-steps.mjs   # the app in a browser (KEY=... adds the live steps)
-    KEY=... node scripts/refusal.ts                       # the refusal measure
+    npm run build && node checks/shot.mjs checks/e2e-steps.mjs   # the app in a browser (KEY=... adds the live steps)
+    KEY=... node checks/refusal.ts                       # the refusal measure

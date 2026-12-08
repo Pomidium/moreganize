@@ -1,5 +1,5 @@
 // Reorganising after a correction, writing a request by hand, and the agent building new things.
-// KEY=... node scripts/shot.mjs scripts/build-steps.mjs      (most steps need the real model)
+// KEY=... node checks/shot.mjs checks/build-steps.mjs      (most steps need the real model)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export default async function (page, shot) {
   const results = [];

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import type { State } from "../kernel/log.ts";
-import { untagOp } from "../kernel/log.ts";
+import { untagOp, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
 import { readSuggestion, acceptOps, type Suggestion } from "./agent.ts";
 import { slug } from "../kernel/sort.ts";

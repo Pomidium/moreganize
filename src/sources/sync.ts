@@ -11,7 +11,7 @@ const CALENDAR = "https://www.googleapis.com/calendar/v3/calendars/primary/event
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
 
-export class ApiError extends Error {
+class ApiError extends Error {
   status: number;
   constructor(status: number, what: string) {
     super(status === 403 ? `${what}: Google refused (403). On a school account this usually means the school's admin has not allowed this app.`

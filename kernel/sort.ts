@@ -5,8 +5,8 @@ import { wordsOf } from "./find.ts";
 export type Proposal = { node: string; tag: string; sure: number; why: string }; // sure: 0..100
 export type Sorted = { apply: Proposal[]; ask: Proposal[] };
 
-export const NEAR = 0.3; // likeness of the nearest thing at which wording alone is trusted
-export const SURE = 70; // at or above: tagged without asking. Below: kept as a question.
+const NEAR = 0.3; // likeness of the nearest thing at which wording alone is trusted
+const SURE = 70; // at or above: tagged without asking. Below: kept as a question.
 
 /** Layer 1: exact rules. Layer 2: the nearest already-tagged nodes. (Layer 3, the model, sits outside the kernel.) */
 export function sortNode(s: State, n: Node, ignore?: Set<string>, certainOnly = false): Sorted {

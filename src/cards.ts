@@ -1,8 +1,7 @@
 // Turning the state into what is drawn: cards on a board, and the graph of tags.
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
-import type { State } from "../kernel/log.ts";
+import type { Op, State } from "../kernel/log.ts";
 import { CARD, posField, type Shape } from "./agent.ts";
-import type { Op } from "../kernel/log.ts";
 import { titleOf } from "../kernel/find.ts";
 
 // Colours are given as they should look on a light canvas: Excalidraw's dark mode inverts them.
@@ -13,7 +12,7 @@ export type Want = { key: string; sig: string; x: number; y: number; make: () =>
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 const KIND: Record<string, string> = { scan: "SCAN", file: "FILE", email: "MAIL", assignment: "DUE", announcement: "POST", reminder: "REMIND", note: "NOTE", fact: "FACT", preference: "PREFERENCE", notebook: "NOTEBOOK", link: "LINK", template: "TEMPLATE", sticker: "STICKER", widget: "TOOL", extension: "TOOL", event: "EVENT", doc: "DOC" };
 
-export function cardLines(s: State, id: string): [string, string, string] {
+function cardLines(s: State, id: string): [string, string, string] {
   const n = s.nodes.get(id)!;
   const f = s.fields.get(id);
   const tags = [...(s.tags.get(id) ?? [])].filter((t) => !t.startsWith("kind/")).sort().map((t) => "#" + t);

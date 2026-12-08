@@ -26,5 +26,5 @@ em++ -O2 -std=c++17 -I"$S/include" -I"$S" -I"$OPENCV/include/opencv4" \
   "$OPENCV/lib/libopencv_photo.a" "$OPENCV/lib/libopencv_imgproc.a" "$OPENCV/lib/libopencv_core.a" \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=8MB -sINITIAL_MEMORY=64MB \
   -sEXPORTED_FUNCTIONS=_mg_detect,_mg_crop,_malloc,_free -sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP32,HEAPF32 \
-  -o "$HERE/../src/scanner/core.js"
-ls -la "$HERE/../src/scanner/core.js" "$HERE/../src/scanner/core.wasm"
+  -o "$HERE/core.js"
+ls -la "$HERE/core.js" "$HERE/core.wasm"

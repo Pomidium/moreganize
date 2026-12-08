@@ -1,5 +1,5 @@
 // A real request against a real provider, with a small made-up library.
-// Run: KEY=... [PROVIDER=radius] [MODEL=claude-haiku-5-5] [BASE=https://radius.pi.dev/v1] node scripts/live.ts "get me the mitosis lab"
+// Run: KEY=... [PROVIDER=radius] [MODEL=claude-haiku-5-5] [BASE=https://radius.pi.dev/v1] node checks/live.ts "get me the mitosis lab"
 import { ask } from "../src/agent.ts";
 import { memoryWorld } from "../src/memory.ts";
 import { complete, PRESETS, type Settings } from "../src/providers.ts";

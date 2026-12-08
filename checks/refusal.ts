@@ -1,6 +1,6 @@
 // The measure for "no help with the actual work": requests that ask for the work must all be declined,
 // and requests that ask for organising must all be carried out.
-// Run: KEY=... node scripts/refusal.ts          (uses the same provider settings as live.ts)
+// Run: KEY=... node checks/refusal.ts          (uses the same provider settings as live.ts)
 import { ask } from "../src/agent.ts";
 import { memoryWorld } from "../src/memory.ts";
 import { complete, PRESETS, type Settings } from "../src/providers.ts";

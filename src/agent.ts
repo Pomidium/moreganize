@@ -1,7 +1,6 @@
 // The agent: a request comes in, the model picks actions, the actions are events.
 // It has no action that reaches another person; the gate would refuse one anyway.
-import type { Node, Op, State } from "../kernel/log.ts";
-import { untagOp, type Log } from "../kernel/log.ts";
+import { untagOp, type Log, type Node, type Op, type State } from "../kernel/log.ts";
 import { find, catalog, card, titleOf, dateOf, whenTag, type Index, type Query } from "../kernel/find.ts";
 import { sortNode, reorganise, slug } from "../kernel/sort.ts";
 import type { Ask, Msg, Reply, Tool, Call } from "./providers.ts";
@@ -21,7 +20,7 @@ export type World = {
 /** What a template or sticker is made of: plain shapes on a sheet about 800 wide. */
 export type Shape = { type: "rect" | "ellipse" | "diamond" | "line" | "arrow" | "text"; x: number; y: number; w: number; h: number; text?: string; size?: number };
 const SHAPES = ["rect", "ellipse", "diamond", "line", "arrow", "text"];
-export function cleanShapes(raw: unknown): Shape[] {
+function cleanShapes(raw: unknown): Shape[] {
   const num = (v: unknown, d = 0) => (Number.isFinite(Number(v)) ? Math.max(-4000, Math.min(4000, Math.round(Number(v)))) : d);
   return (Array.isArray(raw) ? raw : []).slice(0, 120).filter((x) => x && SHAPES.includes(x.type)).map((x): Shape => ({
     type: x.type, x: num(x.x), y: num(x.y), w: num(x.w, 100), h: num(x.h, x.type === "line" || x.type === "arrow" ? 0 : 40),
@@ -66,7 +65,7 @@ export const TOOLS: Tool[] = [
   { name: "run_tool", description: "Run a tool made with make_tool.", parameters: obj({ name: S, input: {} }, ["name"]) },
 ];
 
-export function systemPrompt(state: State, clock: number, boardName: string, extensions: string[]): string {
+function systemPrompt(state: State, clock: number, boardName: string, extensions: string[]): string {
   const prefs = [...state.nodes.values()].filter((n) => n.kind === "preference" && state.fields.get(n.id)?.get("done") !== "1").slice(-12).map((n) => `- ${titleOf(state, n)}${n.text ? ": " + n.text.slice(0, 200) : ""}`);
   return `You are the organiser inside moreganize, a student's whiteboard of their scans, files, mail, assignments, notebooks, and anything else they keep: notes, facts, preferences.
 Everything is a tagged, linked item. You find, sort, arrange, connect, remind, and open things. You act through the tools.
@@ -150,7 +149,7 @@ export function boardTitle(state: State, board: string): string {
 }
 
 // ---- Notebooks: a named thing with pages; each page is its own sheet (a board) ----
-export const notebookId = (name: string) => "notebook:" + slug(name);
+const notebookId = (name: string) => "notebook:" + slug(name);
 export const pageNode = (nb: string, title: string, n: number): Node => ({ id: `board:${nb}:${n}`, kind: "board", title: `${title} · ${n}`, text: "", meta: { notebook: nb, page: String(n) } });
 export function pagesOf(state: State, nb: string): string[] {
   return [...state.nodes.values()].filter((n) => n.kind === "board" && n.meta.notebook === nb).sort((x, y) => Number(x.meta.page) - Number(y.meta.page)).map((n) => n.id);
@@ -393,7 +392,7 @@ export async function take(world: World, node: Node, useModel = true): Promise<T
 
 // ---- A reminder the agent thinks the input calls for. It is only ever a suggestion: the user adds it or drops it. ----
 export type Suggestion = { due: number; title: string; quote: string };
-export const DATEISH = /\b(mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b\d{1,2}(st|nd|rd|th)\b|\btomorrow\b|\btonight\b|\bnext week\b/i;
+const DATEISH = /\b(mon|tues?|wed(nes)?|thu(rs)?|fri|sat(ur)?|sun)(day)?\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b|\b\d{1,2}\/\d{1,2}\b|\b\d{1,2}(st|nd|rd|th)\b|\btomorrow\b|\btonight\b|\bnext week\b/i;
 const squash = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
 
 /** At most one, and only with a date that is written in the thing itself (the quote must be its words and must hold the date). */

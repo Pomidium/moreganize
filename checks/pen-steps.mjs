@@ -1,4 +1,4 @@
-// Writing with the Pencil wherever text can be typed. KEY=... node scripts/shot.mjs scripts/pen-steps.mjs
+// Writing with the Pencil wherever text can be typed. KEY=... node checks/shot.mjs checks/pen-steps.mjs
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export default async function (page, shot) {
   const results = [];
