@@ -1,5 +1,9 @@
 # moreganize
 
+## ▶ Open the app: https://pomidium.github.io/moreganize/
+
+On an iPad: open that link in Safari, tap Share, then **Add to Home Screen**.
+
 A whiteboard for school. Your scans, files, mail, Classroom assignments and calendar land on it as tagged, linked
 cards. You ask for what you need, by typing or by writing with the Pencil, and an agent finds it, arranges it and
 reminds you. It reads and organises; it never sends anything for you and never does the schoolwork.
@@ -9,7 +13,7 @@ Google Drive.
 
 ## Open it
 
-- **On an iPad:** open the app's address in Safari, tap Share, then **Add to Home Screen**. After the first visit it
+- **On an iPad:** open https://pomidium.github.io/moreganize/ in Safari, tap Share, then **Add to Home Screen**. After the first visit it
   opens with no network.
 - **On a Mac:** double-click `Open moreganize.command` (needs Node 22 or newer).
 - **Put your own copy online:** double-click `Publish moreganize.command` (needs the GitHub CLI, signed in). It
