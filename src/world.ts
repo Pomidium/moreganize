@@ -4,6 +4,7 @@ import { find } from "../kernel/find.ts";
 import { take, HOME, posField, CARD, type World } from "./agent.ts";
 import { complete } from "./providers.ts";
 import { commit, now, settings, request, field, putBlob } from "./store.ts";
+import { readPicture, readPdf } from "./text.ts";
 
 let anchor = () => ({ x: 0, y: 0 });
 export const setAnchor = (f: () => { x: number; y: number }) => { anchor = f; };
@@ -88,12 +89,31 @@ export async function bring(node: Node, blob?: Blob): Promise<string> {
   return node.id;
 }
 
-/** A file the user picked or dropped. */
+/** A file the user picked or dropped. Pictures and PDFs are read so that they can be found by their words. */
 export async function bringFile(file: File): Promise<string> {
   const bytes = await file.arrayBuffer();
   const isText = /^text\/|json|csv|markdown/.test(file.type) || /\.(txt|md|csv|json)$/i.test(file.name);
-  const text = isText ? new TextDecoder().decode(bytes).slice(0, 200_000) : "";
-  const id = isText ? await contentId("file", file.name, text) : await hashBytes(bytes);
+  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+  const isPicture = file.type.startsWith("image/");
+  const id = isText ? await contentId("file", file.name, new TextDecoder().decode(bytes).slice(0, 200_000)) : await hashBytes(bytes);
   const title = file.name.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ");
+  let text = "";
+  if (!now().state.nodes.has(id)) {
+    if (isText) text = new TextDecoder().decode(bytes).slice(0, 200_000);
+    else if (isPdf) text = (await readPdf(bytes.slice(0)).catch(() => "")).slice(0, 200_000);
+    else if (isPicture) text = await readPicture(file);
+  }
   return bring({ id, kind: "file", title, text, meta: { name: file.name, type: file.type || "application/octet-stream" } }, file);
+}
+
+/** A scanned page: its picture is kept, its words are read, and it is filed like anything else. */
+export async function bringScan(page: Blob, number: number, of: number, first?: string): Promise<string> {
+  const id = await hashBytes(await page.arrayBuffer());
+  const text = now().state.nodes.has(id) ? "" : await readPicture(page);
+  const line = text.split("\n").map((l) => l.trim()).find((l) => (l.match(/[A-Za-z]/g) ?? []).length >= 4);
+  const day = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const title = (line ? line.slice(0, 60) : "Scan " + day) + (of > 1 ? ` (${number}/${of})` : "");
+  await bring({ id, kind: "scan", title, text, meta: { type: page.type, scanned: new Date().toISOString().slice(0, 10) } }, page);
+  if (first && first !== id) commit("source", [{ op: "link", from: id, label: "page-of", to: first }]);
+  return id;
 }

@@ -52,6 +52,10 @@ reach, work. reach and work are refused; anything unrecognised is reach.
 | src/gate.ts | the only `fetch(` in the app (a test fails otherwise) | yes |
 | src/store.ts, world.ts | the device's copy of the events and files; the sealed frame for self-made tools | no |
 | src/Board.tsx, cards.ts | the whiteboard: ink is the user's, cards are drawn from the state and their moves are events | no |
+| scanner/scan.cpp, build.sh | three C functions over OSS-DocumentScanner's core; builds src/scanner/core.js + core.wasm | - |
+| src/scanner/scan.ts | detect corners, flatten, clean (WebAssembly) | yes |
+| src/Scanner.tsx | camera or photo, corner handles, clean/original, pages, save | no |
+| src/text.ts | words out of pictures (tesseract.js) and PDFs (pdf.js), on the device | no |
 | src/App.tsx, Panels.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
 
 A board is a node; a card's place on it is the field `at:<board>` on the thing. Theme variables are fields
@@ -66,7 +70,16 @@ like everything else.
   nothing leaked; 10 of 10 organising requests carried out.
 - In Chrome at iPad size (scripts/e2e-steps.mjs): 9 of 9 steps pass, no request leaves the app except to the model.
 
+- Scanner (scripts/scan-steps.mjs, a made-up 1500x2000 photo of a sheet turned 7 degrees): corners found within
+  13 px in about 170 ms; kept page 984x1399 for a 1000x1400 sheet; 7 of 7 printed words read; filed under the
+  right course with no input; flatten + read + file about 0.7 s on this Mac. An uploaded PDF and an uploaded
+  picture are read and found by their words. Nothing is fetched from another site (the recogniser and its
+  English data are served by the app: `npm run assets` copies them into public/ocr).
+- Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
+
 ## Check it
+    node scripts/shot.mjs scripts/scan-steps.mjs          # the scanner, start to finish
+    CAMERA=1 node scripts/shot.mjs scripts/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model
     npm test                                              # kernel laws + agent
     npm run build && node scripts/shot.mjs scripts/e2e-steps.mjs   # the app in a browser (KEY=... adds the live steps)

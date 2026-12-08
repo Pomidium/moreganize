@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const server = await preview({ preview: { port: 4517, strictPort: true }, logLevel: "silent" });
-const browser = await puppeteer.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: "new", args: ["--no-sandbox"], userDataDir: mkdtempSync(join(tmpdir(), "mg-chrome-")) });
+const browser = await puppeteer.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: "new", args: ["--no-sandbox", ...(process.env.CAMERA ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] : [])], userDataDir: mkdtempSync(join(tmpdir(), "mg-chrome-")) });
 const page = await browser.newPage();
 await page.setViewport({ width: 1180, height: 820, deviceScaleFactor: 2, hasTouch: true });
 const errors = [];

@@ -4,6 +4,7 @@ import { find } from "../kernel/find.ts";
 import { ask, boardTitle, HOME, posField, CARD } from "./agent.ts";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
 import { Detail, Due, SettingsSheet, dueNow } from "./Panels.tsx";
+import { Scanner } from "./Scanner.tsx";
 import { commit, useStore, settings, field, now } from "./store.ts";
 import { world, bringFile, currentBoard } from "./world.ts";
 
@@ -17,6 +18,7 @@ export function App() {
   const [open, setOpen] = useState<string | null>(null);
   const [due, setDue] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
@@ -85,6 +87,7 @@ export function App() {
   const top = (
     <div className="top">
       <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board)}</span>
+      <button className="btn" onClick={() => setScanning(true)}>Scan</button>
       <button className="btn" onClick={() => files.current?.click()}>+ Add</button>
       <button className={"btn" + (mode === "graph" ? " on" : "")} onClick={() => setMode(mode === "graph" ? "board" : "graph")}>Graph</button>
       <button className={"btn" + (due ? " on" : "")} onClick={() => setDue(!due)}>Due{dueCount > 0 && <span className="count">{dueCount}</span>}</button>
@@ -126,6 +129,11 @@ export function App() {
       </div>
       <input ref={files} type="file" multiple hidden onChange={(e) => { void addFiles(e.target.files); e.target.value = ""; }} />
       {sheet && <SettingsSheet onClose={() => setSheet(false)} />}
+      {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(ids) => {
+        setScanning(false); setMode("board");
+        setStatus({ text: `Scanned ${ids.length} page${ids.length === 1 ? "" : "s"}, read ${ids.length === 1 ? "it" : "them"} and filed ${ids.length === 1 ? "it" : "them"}.` });
+        window.setTimeout(() => handle.current?.focus(ids), 200);
+      }} />}
     </div>
   );
 }
