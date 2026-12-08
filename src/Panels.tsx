@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { untagOp, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
 import { readSuggestion, acceptOps, type Suggestion } from "./agent.ts";
 import { slug } from "../kernel/sort.ts";
 import { titleOf, aboutOf } from "../kernel/find.ts";
 import { describe, userFiled } from "./world.ts";
-import { commit, getBlob, now, settings, saveSettings, mergeIn, request } from "./store.ts";
+import { commit, getBlob, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
 import { complete, PRESETS, type Settings } from "./providers.ts";
 import { when } from "./cards.ts";
 import { ConnectGoogle, HandIn } from "./Google.tsx";
+import { useGoogle, signedIn } from "./sources/google.ts";
+import { checklist, left, type Line, type Mark } from "./setup.ts";
 
 const tagName = (t: string) => t.toLowerCase().trim().replace(/^#/, "").split("/").map(slug).filter(Boolean).join("/");
 
@@ -145,13 +147,37 @@ export function Due(props: { state: State; onClose(): void; onShow(id: string): 
   );
 }
 
-export function SettingsSheet(props: { onClose(): void }) {
+/** Where setup stands now, read from the device: the settings, the provider's last answer, Google's last sync. */
+export function setupNow(s: Settings = settings(), google: { state: "off" | "out" | "syncing" | "ok" | "trouble"; problems: string[] } = { state: "off", problems: [] }): Line[] {
+  const touch = navigator.maxTouchPoints > 1 && /iPad|iPhone|Macintosh/.test(navigator.userAgent);
+  const home = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+  const things = [...now().state.nodes.values()].filter((n) => n.kind !== "board" && n.kind !== "notebook").length;
+  return checklist({ s, key: keyCheck(), google, signedIn: signedIn(), things, ios: touch, home });
+}
+/** How many setup lines still want something, for the menu. */
+export const useSetupLeft = () => left(setupNow(settings(), useGoogle()));
+
+const GLYPH: Record<Mark, string> = { done: "✓", todo: "○", trouble: "!", skipped: "–" };
+const SAID: Record<Mark, string> = { done: "done", todo: "not yet", trouble: "needs a look", skipped: "skipped" };
+
+/** `first`: the first time the app is opened, the same sheet is the welcome. `onAdd` closes it and points at Scan and + Add. */
+export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(): void }) {
   const [s, setS] = useState<Settings>(settings());
   const [note, setNote] = useState("");
+  const g = useGoogle();
+  const box = useRef<HTMLDivElement>(null);
+  const lines = setupNow(s, g);
+  const todo = left(lines);
+  const go = (l: Line) => {
+    if (l.to === "add") return (props.onAdd ?? props.onClose)();
+    if (l.act === "try") void test();
+    const part = box.current?.querySelector<HTMLElement>(`[data-part="${l.to}"]`);
+    part?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const up = (patch: Partial<Settings>) => { const next = { ...s, ...patch }; setS(next); saveSettings(next); };
   const test = async () => {
     setNote("Asking…");
-    try { const r = await complete({ system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request); setNote("It answered: " + (r.text || "(nothing)").slice(0, 60)); }
+    try { const r = await tried(s, complete({ system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request)); setNote("It answered: " + (r.text || "(nothing)").slice(0, 60)); }
     catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
   };
   const save = () => {
@@ -164,9 +190,25 @@ export function SettingsSheet(props: { onClose(): void }) {
   };
   return (
     <div className="sheet" onClick={props.onClose}>
-      <div className="box" onClick={(e) => e.stopPropagation()}>
-        <div className="row spread"><h2>Settings</h2><button className="btn plain" onClick={props.onClose}>Close</button></div>
-        <div className="hint">Keys stay on this device. They are never synced or copied anywhere.</div>
+      <div className="box" ref={box} onClick={(e) => e.stopPropagation()}>
+        <div className="row spread"><h2>{props.first ? "Welcome to moreganize" : "Settings"}</h2><button className="btn plain" onClick={props.onClose}>{props.first ? "Later" : "Close"}</button></div>
+        {props.first && <div className="hint">A whiteboard for school. You can scan, add and find things straight away; the first two lines below make it do more. This list stays at the top of Settings.</div>}
+        <section className="setup" aria-label="setup checklist">
+          <div className="label">Setup · {todo ? `${todo} to do` : "all set"}</div>
+          {lines.map((l) => (
+            <div className={"line " + l.mark} key={l.id} data-line={l.id} data-mark={l.mark}>
+              <button className="head" onClick={() => go(l)} disabled={l.to === "home"}>
+                <span className="mark" aria-label={SAID[l.mark]}>{GLYPH[l.mark]}</span>
+                <span className="what"><b>{l.title}</b>{l.optional && <span className="opt"> optional</span>}<span className="say">{l.say}</span></span>
+                {l.to !== "home" && <span className="go">{l.act === "try" ? "Try it" : l.to === "add" ? "Add" : l.mark === "done" ? "See" : l.mark === "trouble" ? "Look" : "Set up"}</span>}
+              </button>
+              {l.parts && l.mark !== "done" && (
+                <ul>{l.parts.map((p) => <li className={p.mark} key={p.title} data-mark={p.mark}><span className="mark" aria-label={SAID[p.mark]}>{GLYPH[p.mark]}</span><span><b>{p.title}</b>{p.mark !== "done" && <span className="say">{p.say}</span>}</span></li>)}</ul>
+              )}
+            </div>
+          ))}
+        </section>
+        <div className="hint" data-part="key">Keys stay on this device. They are never synced or copied anywhere.</div>
         <label><span className="label">AI provider</span>
           <select className="field" value={s.provider} onChange={(e) => { const p = e.target.value as Settings["provider"]; up({ provider: p, baseUrl: PRESETS[p].baseUrl, model: PRESETS[p].model }); }}>
             {Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
@@ -175,7 +217,7 @@ export function SettingsSheet(props: { onClose(): void }) {
         <label><span className="label">Model</span><input className="field" value={s.model} onChange={(e) => up({ model: e.target.value.trim() })} placeholder="a small, fast model is enough" autoCapitalize="none" /></label>
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
         <div className="row" style={{ marginTop: 14 }}><button className="btn" onClick={test} disabled={!s.key}>Test</button><span className="hint" style={{ margin: 0 }}>{note}</span></div>
-        <ConnectGoogle s={s} up={up} />
+        <div data-part="google"><ConnectGoogle s={s} up={up} /></div>
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn" onClick={save}>Save a copy</button>

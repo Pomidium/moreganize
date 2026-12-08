@@ -21,7 +21,8 @@ Google Drive.
 
 ## Set it up
 
-Everything is in the menu at the top left, under **Settings**.
+Everything is in the menu at the top left, under **Settings**. The first time you open the app it comes up by itself,
+with a checklist at the top: what is set up, what is not, and what needs a look. Tap a line to go to it.
 
 - **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. A small, fast model is enough. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.

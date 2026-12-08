@@ -73,10 +73,11 @@ Every file kept by hand is named here once. Folders: `kernel/` the core (no scre
 | scripts/icons.mjs, public/ | the icons (made from icon.svg), the home-screen manifest, the whiteboard's fonts | - |
 | kernel/calc.ts, src/Calculator.tsx | the calculator | calc.ts: yes |
 | src/App.tsx, Panels.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
+| src/setup.ts, setup.test.ts | the setup checklist: each line read from what is so (settings, the provider's last answer, Google's last sync) | yes |
 | src/HandPad.tsx | the strip to write on with the Pencil, for any text field | no |
 | src/Widget.tsx | the panel a tool the agent built runs in | no |
 | checks/shot.mjs | opens the built app in Chrome at iPad size and runs one `*-steps.mjs` file in it (shot-steps.mjs when none is named: a small library and five pictures) | - |
-| checks/*-steps.mjs | one file per area: e2e, scan, camera, ipad, google, more, build, pen (listed under Check it) | - |
+| checks/*-steps.mjs | one file per area: e2e, scan, camera, ipad, google, more, build, pen, setup (listed under Check it) | - |
 | checks/live.ts, refusal.ts | one real request to a real provider; the refusal measure | yes |
 | Open / Publish moreganize.command | double-click: run it on this Mac; put it online | - |
 
@@ -219,7 +220,22 @@ services played from fixtures (mail bodies as bytes, as Apps Script hands them o
 - Never checked on a real iPad: Safari, Add to Home Screen, the camera, a real Pencil and Scribble, Safari's storage limits.
 - Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
 
+## Setup checklist
+The first open brings Settings up by itself as the welcome (once: `mg.setup.seen`); the checklist stays at its top, and
+the menu reads "Settings · n to set up" while anything is left. src/setup.ts decides the lines from facts, never ticks:
+- **AI key**: not added; added, not tried; works; refused. It is ticked only when the provider has answered with these
+  very settings (provider, address, model, key): `tried` in src/store.ts notes every answer, from Test and from ordinary
+  use, so a key that later stops working shows as needing a look. A refusal is the provider's own 4xx; a lost network,
+  a busy provider (429) or a broken one (5xx) changes nothing. What is kept (`mg.key.check`) has a short hash, not the key.
+- **Google**: not chosen; Not connected (a choice: skipped, not left); or, per way, its steps and then Mail, Classroom,
+  Calendar (and the Drive backup, Cloud way) each by itself, from the last sync's problems: a school that refuses
+  Classroom leaves mail ticked. A sign-in that has run out is not done.
+- **Your first thing** and, on an iPad, **On your Home Screen**: shown, never counted as left.
+Checked (checks/setup-steps.mjs, a stand-in provider and the stand-in script): 9 of 9. Not checked: a real provider's
+refusal wording, a real Google account, the Home Screen line on a real iPad.
+
 ## Check it
+    FIRST=1 node checks/shot.mjs checks/setup-steps.mjs   # the first open and the setup checklist
     node checks/shot.mjs checks/scan-steps.mjs          # the scanner, start to finish
     node checks/shot.mjs checks/ipad-steps.mjs          # reminders, Pencil, upright, offline
     node checks/shot.mjs checks/more-steps.mjs          # describing uploads, sudden closes, ink, notebooks, calculator (KEY=... adds the live steps)

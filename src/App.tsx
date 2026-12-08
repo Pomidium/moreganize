@@ -6,7 +6,7 @@ import { Calculator } from "./Calculator.tsx";
 import { Widget } from "./Widget.tsx";
 import { HandPad, isTextField, typeInto, nameOf } from "./HandPad.tsx";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
-import { Detail, Due, SettingsSheet, dueNow, suggestions } from "./Panels.tsx";
+import { Detail, Due, SettingsSheet, useSetupLeft, dueNow, suggestions } from "./Panels.tsx";
 import { Scanner } from "./Scanner.tsx";
 import { GoogleStatus } from "./Google.tsx";
 import { commit, useStore, settings, field, now } from "./store.ts";
@@ -21,7 +21,9 @@ export function App() {
   const [picked, setPicked] = useState<Picked>({ ink: [] });
   const [open, setOpen] = useState<string | null>(null);
   const [due, setDue] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  const [first, setFirst] = useState(() => !localStorage.getItem("mg.setup.seen")); // the first open: Settings comes up by itself, as the welcome
+  const [sheet, setSheet] = useState(first);
+  const closeSheet = () => { setSheet(false); setFirst(false); localStorage.setItem("mg.setup.seen", "1"); };
   const [scanning, setScanning] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -130,6 +132,7 @@ export function App() {
   const nSugg = suggestions(state).length;
   const parts = [r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
   const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
+  const toSetUp = useSetupLeft();
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
   const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
   const top = (
@@ -158,7 +161,7 @@ export function App() {
       <MainMenu.Separator />
       <MainMenu.Item onSelect={() => setCalcOpen(true)}>Calculator</MainMenu.Item>
       {[...state.nodes.values()].filter((n) => n.kind === "widget").map((n) => <MainMenu.Item key={n.id} onSelect={() => setWidget(n.id)}>{titleOf(state, n)}</MainMenu.Item>)}
-      <MainMenu.Item onSelect={() => setSheet(true)}>Settings</MainMenu.Item>
+      <MainMenu.Item onSelect={() => setSheet(true)}>Settings{toSetUp > 0 && ` · ${toSetUp} to set up`}</MainMenu.Item>
     </>
   );
 
@@ -218,7 +221,7 @@ export function App() {
             onEnter={() => { const f = penField; if (f.form) f.form.requestSubmit(); else f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); setPenField(null); }} />
         </div>
       )}
-      {sheet && <SettingsSheet onClose={() => setSheet(false)} />}
+      {sheet && <SettingsSheet first={first} onClose={closeSheet} onAdd={() => { closeSheet(); setStatus({ text: "Scan photographs a page; + Add takes any file. Both are at the top." }); }} />}
       {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(ids) => {
         setScanning(false); setMode("board");
         setStatus({ text: `Scanned ${ids.length} page${ids.length === 1 ? "" : "s"}, read ${ids.length === 1 ? "it" : "them"} and filed ${ids.length === 1 ? "it" : "them"}.` });

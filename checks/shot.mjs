@@ -15,6 +15,8 @@ page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + 
 page.on("requestfailed", (r) => errors.push("failed: " + r.url()));
 const offsite = new Set();
 page.on("request", (r) => { const u = new URL(r.url()); if (u.host !== "localhost:4517" && !["data:", "blob:"].includes(u.protocol)) offsite.add(u.host); });
+// The welcome that comes up on a first open would cover the board: only checks/setup-steps.mjs (FIRST=1) starts with it.
+if (!process.env.FIRST) await page.evaluateOnNewDocument(() => { try { localStorage.setItem("mg.setup.seen", "1"); } catch { /* a page with no storage */ } });
 await page.goto("http://localhost:4517/", { waitUntil: "networkidle0" });
 const steps = (await import(process.argv[2] ? new URL(process.argv[2], "file://" + process.cwd() + "/").href : "./shot-steps.mjs")).default;
 await steps(page, (name) => page.screenshot({ path: `/tmp/mg/${name}.png` }));

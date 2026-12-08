@@ -5,6 +5,7 @@ import { materialize, type Actor, type Event, type Log, type Op, type State } fr
 import { buildIndex, type Index } from "../kernel/find.ts";
 import type { Settings } from "./providers.ts";
 import { request as gated } from "./gate.ts";
+import { keySig, type KeyCheck } from "./setup.ts";
 
 const eventsDb = createStore("moreganize-events", "events");
 const blobsDb = createStore("moreganize-blobs", "blobs");
@@ -100,5 +101,22 @@ export function saveSettings(s: Settings) { localStorage.setItem("mg.settings", 
 /** The app's way out: every module asks through this. */
 export const request = (url: string, init?: RequestInit) => gated(modelHost(), url, init, settings().googleScript ?? "");
 export const modelHost = () => { try { return new URL(settings().baseUrl).host; } catch { return ""; } };
+
+// What the AI provider last said to the key, for the setup checklist. An answer ticks it; a refusal (the provider's own
+// 4xx, not a busy or broken provider, and not a lost network) marks it. Kept with the settings asked with, never the key.
+export const keyCheck = (): KeyCheck | null => { try { return JSON.parse(localStorage.getItem("mg.key.check") ?? "null"); } catch { return null; } };
+export async function tried<T>(s: Settings, asking: Promise<T>): Promise<T> {
+  const keep = (ok: boolean, note: string) => { const was = keyCheck(), sig = keySig(s); if (!was || was.sig !== sig || was.ok !== ok || was.note !== note) localStorage.setItem("mg.key.check", JSON.stringify({ sig, ok, note })); };
+  try { const r = await asking; keep(true, ""); return r; }
+  catch (e) {
+    const m = /^The AI provider answered (4\d\d): ([\s\S]*)/.exec(e instanceof Error ? e.message : "");
+    if (m && m[1] !== "429" && m[1] !== "408") {
+      let why = m[2];
+      try { const j = JSON.parse(why); why = j.error?.message ?? j.message ?? (typeof j.error === "string" ? j.error : why); } catch { /* not JSON: said as it came */ }
+      keep(false, `It answered ${m[1]}: ${String(why).replace(/\s+/g, " ").slice(0, 140)}`);
+    }
+    throw e;
+  }
+}
 
 export const field = (s: State, node: string, name: string) => s.fields.get(node)?.get(name);

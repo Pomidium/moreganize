@@ -125,6 +125,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .hint { color: var(--muted-foreground); font-size: var(--text-sm); margin-top: 4px; }
 .sheet label.btn { display: inline-flex; margin-top: 0; }
 
+/* the setup checklist at the top of Settings */
+.setup { margin: 14px 0 6px; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 6px 4px; background: var(--background); }
+.setup > .label { padding: 0 8px 4px; }
+.setup .line + .line { border-top: 1px solid var(--border); }
+.setup .head { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 44px; padding: 9px 8px; background: none; border: 0; border-radius: var(--radius); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.setup .head:hover:not(:disabled) { background: var(--accent); }
+.setup .head:disabled { cursor: default; }
+.setup .mark { font-family: var(--font-ui); width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 50%; font-size: var(--text-sm); color: var(--muted-foreground); }
+.setup .done > .head .mark, .setup li.done .mark { color: var(--success); }
+.setup .trouble > .head .mark, .setup li.trouble .mark { color: var(--mark); font-weight: 700; }
+.setup .what { flex: 1; min-width: 0; }
+.setup .say { display: block; color: var(--muted-foreground); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.setup .trouble > .head .say, .setup li.trouble .say { color: var(--mark); }
+.setup .opt { font-family: var(--font-ui); font-size: var(--text-xs); color: var(--muted-foreground); }
+.setup .go { font-family: var(--font-ui); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); white-space: nowrap; padding-top: 2px; }
+.setup ul { list-style: none; margin: 0 0 8px; padding: 0 8px 0 38px; display: grid; gap: 4px; font-size: var(--text-sm); }
+.setup li { display: flex; gap: 8px; align-items: flex-start; }
+.setup li b { font-weight: 400; }
+
 /* reminders: the quiet line above the ask bar, and the list's actions */
 .nudge { display: flex; align-items: center; justify-content: space-between; background: var(--card); border: 1px solid var(--border); border-left: 2px solid var(--mark); border-radius: var(--radius); margin-bottom: 8px; padding-left: 4px; }
 .nudge .say { color: var(--foreground); flex: 1; justify-content: flex-start; }

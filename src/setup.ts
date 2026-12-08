@@ -1,0 +1,93 @@
+// The setup checklist: what the app can be given by its user, and where each stands.
+// Every line is read from what is so (the settings, the provider's last answer, Google's last sync), never from a tick.
+import { PRESETS, type Settings } from "./providers.ts";
+import { isScriptUrl } from "./sources/appsScript.ts";
+
+/** done: it works. todo: not yet. trouble: tried, and it failed. skipped: the user chose not to. */
+export type Mark = "done" | "todo" | "trouble" | "skipped";
+export type Part = { title: string; mark: Mark; say: string };
+/** `to` is where the line leads; `act` names the one thing to press next, when there is one. Optional lines are never counted as left. */
+export type Line = Part & { id: "key" | "google" | "first" | "home"; to: "key" | "google" | "add" | "home"; act?: "try"; optional?: boolean; parts?: Part[] };
+
+/** The provider's last word on a key, kept with the settings it was asked with: change any of them and it is unknown again. */
+export type KeyCheck = { sig: string; ok: boolean; note: string };
+export const keySig = (s: Settings) => {
+  let h = 5381;
+  for (const c of s.key) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  return [s.provider, s.baseUrl, s.model, s.key.length, h.toString(36)].join("|");
+};
+
+export type Facts = {
+  s: Settings;
+  key: KeyCheck | null;
+  google: { state: "off" | "out" | "syncing" | "ok" | "trouble"; problems: string[] };
+  signedIn: boolean; // the Google Cloud way: is there a sign-in that has not run out
+  things: number; // what the user has on the app, boards aside
+  ios: boolean; home: boolean; // on an iPad or iPhone; opened from the Home Screen
+};
+
+const SERVICES: [title: string, named: RegExp][] = [["Mail", /gmail|mail/i], ["Classroom", /classroom/i], ["Calendar", /calendar/i]];
+const DRIVE: [string, RegExp] = ["Backup to your Drive", /drive/i];
+const worst = (parts: Part[]): Mark => (parts.some((p) => p.mark === "trouble") ? "trouble" : parts.some((p) => p.mark === "todo") ? "todo" : "done");
+
+function keyLine(f: Facts): Line {
+  const s = f.s, base = { id: "key", title: "AI key", to: "key" } as const;
+  if (!s.key) return { ...base, mark: "todo", say: "Not added. Until it is, asking is a plain word search and handwriting is not read." };
+  if (!s.model) return { ...base, mark: "todo", say: "Key added. Name a model: a small, fast one is enough." };
+  const known = f.key && f.key.sig === keySig(s) ? f.key : null;
+  if (!known) return { ...base, mark: "todo", say: "Key added, not tried yet.", act: "try" };
+  if (!known.ok) return { ...base, mark: "trouble", say: "The provider refused it. " + known.note, act: "try" };
+  return { ...base, mark: "done", say: `Works: ${PRESETS[s.provider].label.split(" (")[0]}, ${s.model}.` };
+}
+
+/** Each of Google's services stands by itself: a school may allow the calendar and refuse Classroom. */
+function services(f: Facts, reached: boolean, list: [string, RegExp][]): { parts: Part[]; rest: string[] } {
+  const g = f.google, mine = (r: RegExp) => g.problems.filter((p) => r.test(p));
+  const rest = g.problems.filter((p) => !list.some(([, r]) => r.test(p))); // a problem that names no service is about the connection itself
+  const answered = reached && (g.state === "ok" || g.state === "trouble") && rest.length === 0;
+  const parts = list.map(([title, r]): Part => {
+    const bad = mine(r);
+    if (reached && bad.length) return { title, mark: "trouble", say: bad[0].replace(/^[a-z]+: /, "") };
+    if (answered) return { title, mark: "done", say: "Arriving." };
+    return { title, mark: "todo", say: g.state === "syncing" ? "Asking Google…" : "Not known until Google answers." };
+  });
+  return { parts, rest };
+}
+
+function googleLine(f: Facts): Line {
+  const s = f.s, g = f.google, base = { id: "google", title: "Google: mail, Classroom, calendar", to: "google" } as const;
+  const way = s.googleWay ?? (s.googleClientId ? "cloud" : undefined);
+  if (!way) return { ...base, mark: "todo", say: "Not chosen yet. Connect it one of two ways, or choose Not connected." };
+  if (way === "off") return { ...base, mark: "skipped", say: "Not connected, by your choice. Things come in by Scan and + Add." };
+  const parts: Part[] = [];
+  if (way === "script") {
+    const url = s.googleScript ?? "", valid = isScriptUrl(url);
+    parts.push({ title: "Your script, deployed, and its address pasted here", mark: valid ? "done" : url ? "trouble" : "todo",
+      say: valid ? "Pasted." : url ? "That is not a web app address." : "Follow the six steps below, then paste the address." });
+    const sv = services(f, valid, SERVICES);
+    parts.push({ title: "The script answers", ...(!valid || g.state === "off" ? { mark: "todo", say: valid ? "Not asked yet: tap Check and sync." : "Not asked yet." }
+      : g.state === "syncing" ? { mark: "todo", say: "Asking…" } : sv.rest.length ? { mark: "trouble", say: sv.rest[0] } : { mark: "done", say: "It answered." }) } as Part, ...sv.parts);
+  } else {
+    const id = !!s.googleClientId, on = id && f.signedIn;
+    parts.push({ title: "Client ID pasted here", mark: id ? "done" : "todo", say: id ? "Pasted." : "Follow the five steps below, then paste the ID." });
+    const sv = services(f, on, [...SERVICES, DRIVE]);
+    parts.push({ title: "Signed in to Google", ...(!id ? { mark: "todo", say: "Needs the client ID first." }
+      : sv.rest.length && g.state === "trouble" ? { mark: "trouble", say: sv.rest[0] }
+      : on ? { mark: "done", say: "Signed in. Google asks again each hour; your next tap renews it." } : { mark: "todo", say: "Not signed in: tap Connect." }) } as Part, ...sv.parts);
+  }
+  const mark = worst(parts), open = parts.find((p) => p.mark === mark)!;
+  const n = parts.filter((p) => p.mark === "done").length;
+  return { ...base, mark, parts, say: mark === "done" ? `Connected, by ${way === "script" ? "your own script" : "your Google Cloud ID"}.` : mark === "trouble" ? `${n} of ${parts.length} working. Needs a look: ${open.title}.` : `${n} of ${parts.length} done. Next: ${open.title[0].toLowerCase() + open.title.slice(1)}.` };
+}
+
+/** The whole list, in the order it is worth doing. */
+export function checklist(f: Facts): Line[] {
+  const lines: Line[] = [keyLine(f), googleLine(f),
+    { id: "first", title: "Your first thing", to: "add", optional: true, ...(f.things > 0 ? { mark: "done", say: `${f.things} thing${f.things === 1 ? "" : "s"} here.` } : { mark: "todo", say: "Nothing here yet: Scan a page, or + Add a file." }) } as Line];
+  if (f.ios) lines.push({ id: "home", title: "On your Home Screen", to: "home", optional: true, ...(f.home ? { mark: "done", say: "Opened from the Home Screen; it opens with no network." }
+    : { mark: "todo", say: "In Safari: tap Share, then Add to Home Screen. It then opens full screen, with no network." }) } as Line);
+  return lines;
+}
+
+/** How many lines still want something from the user: not done, not skipped, not optional. */
+export const left = (lines: Line[]) => lines.filter((l) => !l.optional && (l.mark === "todo" || l.mark === "trouble")).length;

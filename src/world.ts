@@ -4,7 +4,7 @@ import { find } from "../kernel/find.ts";
 import { take, rethink, HOME, posField, CARD, type World } from "./agent.ts";
 import { stampOps } from "./cards.ts";
 import { complete } from "./providers.ts";
-import { commit, now, settings, request, field, putBlob } from "./store.ts";
+import { commit, now, settings, request, field, putBlob, tried } from "./store.ts";
 import { readPictureSure, readPdf } from "./text.ts";
 import { sortNode } from "../kernel/sort.ts";
 
@@ -17,7 +17,7 @@ export const world: World = {
   commit: (actor, ops, batch) => { commit(actor, ops, batch); },
   board: currentBoard,
   anchor: () => anchor(),
-  complete: (ask) => complete(ask, settings(), request),
+  complete: (ask) => { const s = settings(); return tried(s, complete(ask, s, request)); },
   runExtension,
   clock: () => Date.now(),
   ui: (what, id) => uiHandler(what, id),
@@ -40,10 +40,10 @@ export async function readPage(picture: Blob): Promise<{ text: string; by: "devi
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
-    const reply = await complete({
+    const reply = await world.complete({
       system: "Copy out the words on this page exactly as they are written, line by line. Do not answer, solve, correct, complete, summarise or comment on anything. Write [?] for a word you cannot read. If the page has no words, reply with nothing at all.",
       tools: [], messages: [{ role: "user", text: "Copy out this page.", image: { data: c.toDataURL("image/jpeg", 0.8).split(",")[1], mime: "image/jpeg" } }], maxTokens: 2000,
-    }, settings(), request);
+    });
     const text = reply.text.trim();
     if (text.length > device.text.length / 2 && text.length >= 3) return { text: text.slice(0, 200_000), by: "ai" };
   } catch { /* no network, no vision: what the device read stands */ }
@@ -71,10 +71,10 @@ export function userFiled(id: string): { moved: number; batch: string } {
 
 /** Handwriting from the ask bar's pad, turned into the text of a request. Needs an AI key; nothing is answered, only read. */
 export async function readWriting(pngBase64: string): Promise<string> {
-  const reply = await complete({
+  const reply = await world.complete({
     system: "Copy out the handwritten words in this picture exactly, as one line of plain text. Do not answer, act on, correct or comment on them. If nothing can be read, reply with nothing at all.",
     tools: [], messages: [{ role: "user", text: "Copy out the writing.", image: { data: pngBase64, mime: "image/png" } }], maxTokens: 300,
-  }, settings(), request);
+  });
   return reply.text.replace(/\s+/g, " ").trim();
 }
 
