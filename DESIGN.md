@@ -66,6 +66,8 @@ Every file kept by hand is named here once. Folders: `kernel/` the core (no scre
 | src/sources/parse.ts | Google's answers into nodes with stable ids; the list of permissions asked for | yes |
 | src/sources/sync.ts | Classroom, Calendar, Gmail in (read only); the event log and files mirrored to a Drive folder; the hand-in copy | yes |
 | src/sources/appsScript.ts | the other way in: the script the user deploys, and its answer served to sync.ts | yes |
+| src/sources/reader.ts | the third way in: the code, and opening what the reader on a Mac left | yes |
+| reader/pages.ts, read.ts, reader.test.ts | the reader: what Classroom's and Gmail's pages show, as Google's API shapes; the browser, the schedule, leaving it sealed | pages yes |
 | src/sources/fixtures.ts, sources.test.ts | a stand-in Google shaped like the public API documents, and the tests that use it | yes |
 | src/sources/google.ts, src/Google.tsx | sign-in in the browser, sync on open and every 5 minutes, top-bar status, Settings steps, Hand in | no |
 | scripts/sw.template.js, vite.config.ts | the offline worker and the list of files it keeps | - |
@@ -150,7 +152,7 @@ like everything else.
   sits above Excalidraw's zoom controls.
 
 ## Google
-There are two ways in, chosen in Settings; both stay built and one is in use (`googleWay`: script, cloud or off).
+There are three ways in, chosen in Settings; all stay built and one is in use (`googleWay`: script, cloud, reader or off).
 - **The user's own Apps Script** (src/sources/appsScript.ts): no Google Cloud project, no payment details. The user
   pastes the script and its settings file at script.google.com and deploys it as a web app running as themselves.
   The settings file asks for six permissions, all read-only (no Drive). The app asks the script once per sync
@@ -160,6 +162,21 @@ There are two ways in, chosen in Settings; both stay built and one is in use (`g
   The gate cannot see inside a script: what keeps this one to reading is its own code and its read-only permissions.
   Not in this way: the Drive mirror and "put my file in my Drive". No hourly sign-in.
 - **A Google Cloud client ID** (below), as before.
+- **The reader on a Mac** (reader/, src/sources/reader.ts), for a school that blocks both. On the user's Mac, Chrome
+  on a profile of the reader's own (signed in once, by the user, in a window) is run with no window every half hour
+  by launchd. It loads Classroom's home, its three to-do lists and each open assignment's page (15 a run at most,
+  again when half a day old) and the inbox list; it reads links and words, unfolds folded lists, and nothing else: no
+  mail is opened (that would mark it read), nothing is typed. reader/pages.ts turns what it saw into the shapes
+  Google's APIs use, with the API's own ids, so `bundleApi` and `syncSources` serve it unchanged. No announcements,
+  no calendar, no mail bodies yet.
+  What it read is sealed (AES-256-GCM, a key made on the Mac) and left in a secret gist of the user's GitHub account;
+  the app is given one code (`mg1.<gist>.<key>`), fetches that one address and opens it. For the gate, a GET to exactly
+  that address is a read; any other GitHub address, or any other method, is refused. Without the code the text
+  cannot be read; the login never leaves the Mac. What it left says when it was read: past 26 hours the app says so.
+  Checked: reader/reader.test.ts (due lines, ids, sealing); checks/reader.ts (the reader in real Chrome against
+  stand-in pages, through the app's sync: 8 of 8); checks/reader-steps.mjs (the app's side in a browser: 6 of 6);
+  a real gist made, changed, fetched with the app's origin and opened, then deleted. Not checked: Google's real
+  pages (their layout is assumed, and a Google sign-in may not carry into a windowless Chrome), the schedule.
 Checked only against stand-ins: the real script text is run in Node and in the browser check with Google's script
 services played from fixtures (mail bodies as bytes, as Apps Script hands them over). It has never run at Google.
 
@@ -242,6 +259,7 @@ refusal wording, a real Google account, the Home Screen line on a real iPad.
     node checks/shot.mjs checks/build-steps.mjs         # reorganising, the writing pad, things the agent builds (KEY=...)
     KEY=... node checks/shot.mjs checks/pen-steps.mjs   # writing into any field
     node checks/shot.mjs checks/google-steps.mjs        # Google, against a stand-in
+    node checks/reader.ts && node checks/shot.mjs checks/reader-steps.mjs   # the reader on a Mac, and the app's side of it
     CAMERA=1 node checks/shot.mjs checks/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model
     npm test                                              # kernel laws + agent

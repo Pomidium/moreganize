@@ -54,6 +54,18 @@ test("Google by script: address, answer, then each service by itself", () => {
   assert.deepEqual(marks(dead, "google"), { Your: "done", The: "trouble", Mail: "todo", Classroom: "todo", Calendar: "todo" });
 });
 
+test("Google by the reader on a Mac: the code, what it left, then mail and Classroom (it does not read the calendar)", () => {
+  const code = "mg1.0123456789abcdef0123456789abcdef." + "k".repeat(43);
+  assert.deepEqual(marks(facts({ googleWay: "reader" }), "google"), { The: "todo", What: "todo", Mail: "todo", Classroom: "todo" });
+  assert.equal(marks(facts({ googleWay: "reader", googleReader: "mg1.half" }), "google").The, "trouble");
+  const s = { googleWay: "reader" as const, googleReader: code };
+  assert.equal(line(facts(s, { google: { state: "ok", problems: [] } }), "google").mark, "done");
+  const out = facts(s, { google: { state: "trouble", problems: ["The reader: it is signed out of the school account. On the Mac, double-click Connect school account."] } });
+  assert.deepEqual(marks(out, "google"), { The: "done", What: "trouble", Mail: "todo", Classroom: "todo" });
+  const partly = facts(s, { google: { state: "trouble", problems: ["classroom: Navigation timeout"] } });
+  assert.deepEqual(marks(partly, "google"), { The: "done", What: "done", Mail: "done", Classroom: "trouble" });
+});
+
 test("Google by Cloud ID: ID, sign-in, the services and the Drive backup; a sign-in that ran out is not done", () => {
   const s = { googleClientId: "x.apps.googleusercontent.com" };
   assert.deepEqual(marks(facts({ googleWay: "cloud" }), "google"), { Client: "todo", Signed: "todo", Mail: "todo", Classroom: "todo", Calendar: "todo", Backup: "todo" });

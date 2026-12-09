@@ -280,6 +280,9 @@ test("laws 6 and 7: the gate refuses what reaches other people, and unknown requ
     assert.equal(gate(cls(m, u), true), "deny");
   }
   // the user's own Apps Script: asking the one address they set is a read; anything else there is not
+  const left = "https://api.github.com/gists/0123456789abcdef0123456789abcdef";
+  assert.equal(classify("GET", left, model, left), "read", "what the reader on the Mac left");
+  for (const [m, u, set] of [["PATCH", left, left], ["POST", left, left], ["GET", left, ""], ["GET", left.slice(0, -1) + "0", left], ["GET", left + "/comments", left], ["GET", "https://api.github.com/user", left]]) assert.equal(classify(m, u, model, set), "reach", m + " " + u);
   const mine = "https://script.google.com/macros/s/AKfycb_abc-123/exec";
   assert.equal(classify("GET", mine + "?key=k&have=a,b", model, mine), "read");
   for (const [m, u, set] of [["POST", mine, mine], ["GET", "https://script.google.com/macros/s/SOMEONE_ELSES/exec", mine], ["GET", mine, ""], ["GET", mine + "/../../other", mine], ["GET", "https://script.google.com.evil.example/macros/s/AKfycb_abc-123/exec", mine]]) {

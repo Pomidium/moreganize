@@ -1,6 +1,6 @@
 // Talking to the user's AI provider. One neutral shape in, one out; an adapter per wire format.
 export type Settings = { provider: "radius" | "openai" | "anthropic"; baseUrl: string; key: string; model: string; googleClientId: string;
-  googleWay?: "script" | "cloud" | "off"; googleScript?: string; googleSecret?: string }; // how Google is reached: the user's own Apps Script, a Google Cloud client ID, or not at all
+  googleWay?: "script" | "cloud" | "reader" | "off"; googleScript?: string; googleSecret?: string; googleReader?: string }; // how Google is reached: the user's own Apps Script, a Google Cloud client ID, or not at all
 export type Request = (url: string, init?: RequestInit) => Promise<Response>;
 
 export type Tool = { name: string; description: string; parameters: object };

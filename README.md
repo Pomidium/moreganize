@@ -26,10 +26,16 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
 
 - **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. A small, fast model is enough. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.
-- **Google** (mail, Classroom, calendar), two ways, both read-only; Settings walks through each:
+- **Google** (mail, Classroom, calendar), three ways, all read-only; Settings walks through each:
   - *Your own script*: paste a small script into script.google.com and deploy it. No Google Cloud, no payment details.
   - *Google Cloud client ID*: also backs your data up to a `moreganize` folder in your Drive. Some accounts are asked
     for payment details; someone else can make the ID for you.
+  - *Reader on a Mac*: for a school that allows neither. Double-click `Connect school account.command`, sign in to
+    the school account in the window it opens, and paste the code it shows into the app on each device. Every half
+    hour while the Mac is awake it reads Classroom (assignments, due dates) and the inbox (sender, subject, first
+    lines) with no window, and leaves it sealed for the app; other devices get what the Mac last read.
+    `Disconnect school account.command` undoes all of it. It needs the GitHub CLI signed in (that is where the sealed
+    text is left) and has not yet been run against a real school account.
   - Or not connected: add things with Scan and + Add.
 - **Where keys live.** In this browser on this device only. They are never synced, and never in this repository.
 
@@ -65,6 +71,7 @@ are proved (in Truss, `model/`) and which are tested, what has been measured, an
 | `model/` | the proof of those rules |
 | `src/` | the app: screens (capitalised files), the agent, storage; `sources/` is Google, `scanner/` is the scanner |
 | `public/` | icons and fonts, served as they are |
+| `reader/` | the reader on a Mac: Classroom and the inbox read in a signed-in browser, for schools that block the other ways |
 | `scripts/` | what the build needs |
 | `checks/` | the app driven in a real browser, and against a real AI provider |
 The core (`kernel/`) has no screen and no network. One gate (`src/gate.ts`, decided by `kernel/rules.ts`) stands between the app and everything outside:

@@ -3,6 +3,7 @@ import type { Node } from "../kernel/log.ts";
 import { handoff } from "./gate.ts";
 import { prepare, connect, disconnect, syncNow, handIn, signedIn, useGoogle, way } from "./sources/google.ts";
 import { scriptFor, MANIFEST, isScriptUrl } from "./sources/appsScript.ts";
+import { parseCode } from "./sources/reader.ts";
 import type { Settings } from "./providers.ts";
 
 /** The small status in the top bar. */
@@ -25,7 +26,7 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
   // the script's key is made up here, once, and written into the script that is copied
   useEffect(() => { if (chosen === "script" && !s.googleSecret) up({ googleSecret: Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => "abcdefghijklmnopqrstuvwxyz0123456789"[n % 36]).join("") }); }, [chosen, s.googleSecret]);
   const copy = (what: string, text: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(what), () => setCopied("")); };
-  const pick = (w: "script" | "cloud" | "off") => { up({ googleWay: w }); window.setTimeout(() => void syncNow(), 50); };
+  const pick = (w: "script" | "cloud" | "reader" | "off") => { up({ googleWay: w }); window.setTimeout(() => void syncNow(), 50); };
   return (
     <section className="connect">
       <label><span className="label">Google: mail, Classroom, calendar</span></label>
@@ -33,6 +34,7 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
       <div className="ways">
         <button className={"btn" + (chosen === "script" ? " on" : "")} onClick={() => pick("script")}>Your own script</button>
         <button className={"btn" + (chosen === "cloud" ? " on" : "")} onClick={() => pick("cloud")}>Google Cloud ID</button>
+        <button className={"btn" + (chosen === "reader" ? " on" : "")} onClick={() => pick("reader")}>Reader on a Mac</button>
         <button className={"btn" + (chosen === "off" ? " on" : "")} onClick={() => pick("off")}>Not connected</button>
       </div>
 
@@ -83,9 +85,26 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
         </>
       )}
 
+      {chosen === "reader" && (
+        <>
+          <div className="hint">For a school that allows neither of the other ways. A small reader on your own Mac looks at Classroom and your inbox in a browser signed in to the school account, every half hour while the Mac is awake, and leaves what it read, sealed, for this app. Your login stays on the Mac. It reads assignments and their due dates, and each mail's sender, subject and first lines; not the calendar.</div>
+          <ol>
+            <li>On the Mac, in the <b>moreganize</b> folder, double-click <b>Connect school account.command</b>. A browser window opens: sign in to the school account, then quit that browser.</li>
+            <li>It reads once and shows a <b>code</b> (also copied). Paste it below, here and on every device that should get it.</li>
+          </ol>
+          <input className="field" value={s.googleReader ?? ""} onChange={(e) => up({ googleReader: e.target.value.trim() })} placeholder="mg1.…" autoCapitalize="none" autoCorrect="off" aria-label="reader code" />
+          {!!s.googleReader && !parseCode(s.googleReader) && <div className="hint problem">That is not a whole code: it starts with mg1. and has two more parts.</div>}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="btn" disabled={!parseCode(s.googleReader ?? "")} onClick={() => void syncNow()}>Check and sync</button>
+            <span className="hint" style={{ margin: 0 }}>{g.state === "ok" || g.state === "trouble" || g.state === "syncing" ? g.text : ""}</span>
+          </div>
+          <div className="hint">The code opens what the reader left: keep it to yourself. This device gets what the Mac last read, so it works with the Mac asleep, a little behind.</div>
+        </>
+      )}
+
       {chosen === "off" && <div className="hint">Nothing arrives by itself. Add things with Scan and + Add: a download from Classroom, a screenshot of a mail, a photo of a sheet.</div>}
       {chosen !== "off" && g.problems.map((p, i) => <div className="hint problem" key={i}>{p}</div>)}
-      {chosen !== "off" && <div className="hint">If Classroom or Gmail is refused on a school account, the school's admin has to allow it; nothing in moreganize can change that. The other way may still work.</div>}
+      {chosen !== "off" && chosen !== "reader" && <div className="hint">If Classroom or Gmail is refused on a school account, the school's admin has to allow it; nothing in moreganize can change that. The other way may still work.</div>}
     </section>
   );
 }

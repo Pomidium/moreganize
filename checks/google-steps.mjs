@@ -44,7 +44,7 @@ export default async function (page, shot) {
   page.__scriptKey = copiedScript.match(/var KEY = "([a-z0-9]+)";/)?.[1];
   await page.evaluate(() => [...document.querySelectorAll(".connect ol button")].find((b) => b.textContent === "Copy the settings file").click()); await wait(200);
   const copiedManifest = await page.evaluate(() => window.__clip.last);
-  check("Settings offers the ways side by side; the script way hands over a script with its own key, and a read-only settings file", ways.length === 3 && (page.__scriptKey ?? "").length >= 16 && JSON.parse(copiedManifest).oauthScopes.every((x) => x.endsWith(".readonly")), ways.join(" | ") + " | key " + (page.__scriptKey ?? "").length + " characters");
+  check("Settings offers the ways side by side; the script way hands over a script with its own key, and a read-only settings file", ways.length === 4 && (page.__scriptKey ?? "").length >= 16 && JSON.parse(copiedManifest).oauthScopes.every((x) => x.endsWith(".readonly")), ways.join(" | ") + " | key " + (page.__scriptKey ?? "").length + " characters");
   await page.type('.connect input[aria-label="script address"]', "https://script.google.com/home"); await wait(200);
   const wrongUrl = await page.evaluate(() => document.querySelector(".connect .problem")?.textContent ?? "");
   await page.evaluate(() => document.querySelector('.connect input[aria-label="script address"]').select()); await page.keyboard.press("Backspace");

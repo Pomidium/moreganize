@@ -5,6 +5,7 @@ import { materialize, type Actor, type Event, type Log, type Op, type State } fr
 import { buildIndex, type Index } from "../kernel/find.ts";
 import type { Settings } from "./providers.ts";
 import { request as gated } from "./gate.ts";
+import { address } from "./sources/reader.ts";
 import { keySig, type KeyCheck } from "./setup.ts";
 
 const eventsDb = createStore("moreganize-events", "events");
@@ -99,7 +100,7 @@ export function settings(): Settings {
 }
 export function saveSettings(s: Settings) { localStorage.setItem("mg.settings", JSON.stringify(s)); }
 /** The app's way out: every module asks through this. */
-export const request = (url: string, init?: RequestInit) => gated(modelHost(), url, init, settings().googleScript ?? "");
+export const request = (url: string, init?: RequestInit) => gated(modelHost(), url, init, settings().googleWay === "reader" ? address(settings().googleReader ?? "") : settings().googleScript ?? "");
 export const modelHost = () => { try { return new URL(settings().baseUrl).host; } catch { return ""; } };
 
 // What the AI provider last said to the key, for the setup checklist. An answer ticks it; a refusal (the provider's own

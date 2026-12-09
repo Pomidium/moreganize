@@ -6,9 +6,10 @@ import { settings, request, now, mergeIn, blobKeys, getBlob, putBlob } from "../
 import { SCOPES } from "./parse.ts";
 import { syncSources, syncDrive, saveForHandIn, type Api, type Local } from "./sync.ts";
 import { bundleApi, isScriptUrl, type Bundle } from "./appsScript.ts";
+import { parseCode, address, unseal, sealedIn, ago, STALE } from "./reader.ts";
 
 /** Which way Google is reached. Both stay built; one is in use. */
-export const way = (): "script" | "cloud" | "off" => { const s = settings(); return s.googleWay ?? (s.googleClientId ? "cloud" : "off"); };
+export const way = (): "script" | "cloud" | "reader" | "off" => { const s = settings(); return s.googleWay ?? (s.googleClientId ? "cloud" : "off"); };
 
 export type Status = { state: "off" | "out" | "syncing" | "ok" | "trouble"; text: string; problems: string[] };
 let status: Status = { state: "off", text: "", problems: [] };
@@ -119,9 +120,35 @@ async function syncByScript(): Promise<void> {
   set({ state: problems.length ? "trouble" : "ok", text: "Synced " + at, problems });
 }
 
+/** Through the reader on the user's Mac: fetch what it last left, open it with the key in the code, then the same sync. */
+async function syncByReader(): Promise<void> {
+  const code = parseCode(settings().googleReader ?? "");
+  if (!code) return set({ state: "off", text: "", problems: [] });
+  running = true;
+  set({ ...status, state: "syncing", text: "Syncing…" });
+  const problems: string[] = [];
+  let read = 0;
+  try {
+    const r = await request(address(settings().googleReader ?? ""));
+    if (!r.ok) throw new Error(r.status === 404 ? "The reader: nothing is at that code's address. Run Connect school account on the Mac again and paste the new code." : `The reader: its address answered ${r.status}.`);
+    let b;
+    try { b = await unseal(code.key, sealedIn(await r.json())); } catch (e) { throw new Error("The reader: " + (e instanceof Error && /reader/.test(e.message) ? e.message : "what it left does not open with this code. Paste the code again, whole.")); }
+    read = b.read ?? 0;
+    if (b.error) throw new Error("The reader: " + b.error);
+    for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${why.slice(0, 200)}`);
+    if (read && Date.now() - read > STALE) problems.push(`The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
+    let budget = 12;
+    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    problems.push(...got.errors);
+  } catch (e) { problems.push(e instanceof Error ? (/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? "The reader: what it left could not be fetched. Check the network." : e.message) : String(e)); }
+  running = false;
+  set({ state: problems.length ? "trouble" : "ok", text: read ? "Read " + ago(Date.now() - read) : "Synced", problems });
+}
+
 export async function syncNow(): Promise<void> {
   if (running) return;
   if (way() === "script") return syncByScript();
+  if (way() === "reader") return syncByReader();
   if (way() === "off") return set({ state: "off", text: "", problems: [] });
   const p = pass();
   if (!p) return set({ state: settings().googleClientId ? "out" : "off", text: "Connect Google", problems: [] });
@@ -148,7 +175,7 @@ export async function handIn(title: string, file: File): Promise<string> { retur
 export function start(): void {
   document.addEventListener("pointerup", renewOnTap, true);
   window.setInterval(() => { if (way() !== "off") void syncNow(); }, 5 * 60_000);
-  if (way() === "script") { void syncNow(); return; }
+  if (way() === "script" || way() === "reader") { void syncNow(); return; }
   if (way() === "off" || !settings().googleClientId) return;
   void loadGis().catch(() => {});
   void syncNow();

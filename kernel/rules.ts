@@ -62,6 +62,8 @@ export function classify(method: string, url: string, modelHost: string, script 
   const m = method.toUpperCase();
   // the user's own Apps Script (the one address they set, and only asked, never told): a read
   if (script && m === "GET" && u.host === "script.google.com" && /^\/macros\/s\/[\w-]+\/exec$/.test(u.pathname) && u.origin + u.pathname === script.split("?")[0]) return "read";
+  // what the reader on the user's own Mac left for the app (sealed; one address, only asked): a read
+  if (script && m === "GET" && u.host === "api.github.com" && /^\/gists\/[0-9a-f]{20,40}$/.test(u.pathname) && !u.search && u.href === script) return "read";
   const google = u.host === "www.googleapis.com" || u.host.endsWith(".googleapis.com");
   if (!google) return "reach";
   const p = u.pathname;
