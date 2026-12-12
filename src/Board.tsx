@@ -9,6 +9,7 @@ import { posField } from "./agent.ts";
 import { wanted, graph, build } from "./cards.ts";
 import { now, commit, getBlob, putBlob, dropBlob } from "./store.ts";
 import { setAnchor } from "./world.ts";
+import { pencil } from "./pencil.ts";
 
 type El = { id: string; type: string; x: number; y: number; isDeleted?: boolean; containerId?: string | null; customData?: Record<string, string>; version?: number; versionNonce?: number; index?: string; fileId?: string };
 const sigOf = (e: El) => `${e.version}:${e.versionNonce}`;
@@ -181,7 +182,9 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 
   const onChange = (elements: readonly unknown[], appState: { selectedElementIds: Record<string, boolean> }) => {
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(settle, 450);
+    // Don't save a half-drawn stroke just before the hold gesture snaps it.
+    // Pointer-up and page-hide still flush immediately.
+    if (api.current?.getAppState().newElement?.type !== "freedraw") timer.current = window.setTimeout(settle, 450);
     const ids = Object.keys(appState.selectedElementIds ?? {}).filter((k) => appState.selectedElementIds[k]);
     const key = ids.join(",");
     if (key === picked.current) return;
@@ -190,6 +193,10 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
     const nodes = new Set(els.map((e) => e.customData?.node).filter(Boolean) as string[]);
     props.onPick({ node: nodes.size === 1 ? [...nodes][0] : undefined, ink: els.filter((e) => !mine(e)).map((e) => e.id) });
   };
+
+  useEffect(() => {
+    if (wrap.current) return pencil(wrap.current, () => api.current);
+  }, [ink, board]);
 
   // With a Pencil in use, Excalidraw's pen mode stops fingers from drawing but leaves one finger doing nothing
   // (two fingers move the board). Here one finger moves it too, so the hand that holds the iPad can pan.
@@ -203,7 +210,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       if (!was || !ex) return;
       fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       const s = ex.getAppState();
-      if (fingers.size !== 1 || !s.penMode || ["selection", "text", "image"].includes(s.activeTool.type)) return;
+      if (fingers.size !== 1 || s.newElement?.type === "freedraw" || !s.penMode || ["selection", "text", "image"].includes(s.activeTool.type)) return;
       ex.updateScene({ appState: { scrollX: s.scrollX + (e.clientX - was.x) / s.zoom.value, scrollY: s.scrollY + (e.clientY - was.y) / s.zoom.value }, captureUpdate: CaptureUpdateAction.NEVER });
     };
     const up = (e: PointerEvent) => { fingers.delete(e.pointerId); };

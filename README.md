@@ -49,6 +49,12 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
 ## Using it
 
 - **Ask** in the bar at the bottom. Every request the agent carries out has an Undo.
+- **Draw and hold**: in Draw, make a line, rectangle, oval or triangle with the Pencil and keep the tip
+  still at the end for half a second. Drag before lifting to aim the line or resize the shape. Lines snap
+  near horizontal, vertical and 45° angles; near-squares and near-circles become exact. Lift right away
+  to keep ordinary handwriting. The result stays one erasable ink stroke.
+- **Erase with the Pencil**: while drawing freehand, tap the board twice quickly in the same spot with the tip.
+  This selects the eraser without leaving dots. Choose Draw to write again. Safari cannot read taps on the barrel.
 - **Write a request** on the board, select it, tap *Ask what I wrote*.
 - **Scan** photographs a page, finds its corners, flattens and cleans it, reads its words and files it.
 - **+ Add** takes any file, pictures included. You can say what it is (typed, or written with the Pencil into the
