@@ -9,13 +9,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error the bot's tool is plain JavaScript, served as it is
-import { toRead, toAnswer, okId } from "../../public/grokbot.mjs";
+import { toRead } from "../../public/grokbot.mjs";
 import { syncSources } from "./sync.ts";
 import { bundleApi } from "./appsScript.ts";
-import { parseCode, unseal, address, sealedIn } from "./reader.ts";
-import { answerAddress, firstMessage, newId } from "./grokbot.ts";
-import { complete, quick, type Settings } from "../providers.ts";
-import { classify } from "../../kernel/rules.ts";
+import { parseCode, unseal, sealedIn } from "./reader.ts";
+import { firstMessage } from "./grokbot.ts";
+import { PRESETS } from "../providers.ts";
 import { reminders } from "../../kernel/rules.ts";
 import { take } from "../agent.ts";
 import { memoryWorld } from "../memory.ts";
@@ -67,19 +66,14 @@ test("a part the bot did not read is said, never taken as nothing there", () => 
   assert.equal(odd.mail.length, 1);
 });
 
-test("a reply is kept to words and calls", () => {
-  assert.deepEqual(toAnswer("abc123", "Two things are due."), { id: "abc123", text: "Two things are due.", calls: [] });
-  assert.deepEqual(toAnswer("abc123", { text: 7, calls: [{ name: "find", args: { words: "math" } }, { name: "" }, null, { name: "show", args: [1] }] }),
-    { id: "abc123", text: "7", calls: [{ id: "abc123-1", name: "find", args: { words: "math" } }, { id: "abc123-2", name: "show", args: {} }] });
-  assert.ok(okId(newId()) && !okId("../x") && !okId("ab"));
-});
-
-test("the first message names the tool, the limits and both routines", () => {
+test("the first message names the tool, the limits and the daily routine, and nothing about being asked by the app", () => {
   const m = firstMessage("https://example.org/app/grokbot.mjs", "America/New_York");
-  for (const part of ["https://example.org/app/grokbot.mjs", "America/New_York", "Never open a mail", "Never do my schoolwork", "Daily school check", "moreganize app", "Gists: read and write", "grokbot.mjs leave", "grokbot.mjs answer"]) assert.ok(m.includes(part), part);
+  for (const part of ["https://example.org/app/grokbot.mjs", "America/New_York", "Never open a mail", "Never do my schoolwork", "Daily school check", "Gists: read and write", "grokbot.mjs leave"]) assert.ok(m.includes(part), part);
+  for (const gone of ["webhook", "grokbot.mjs answer", "APP ANSWER"]) assert.ok(!m.includes(gone), gone);
+  assert.deepEqual(Object.keys(PRESETS), ["radius", "openai", "anthropic"], "the bot is not something the app asks");
 });
 
-test("asked from the app, the bot's tool leaves a sealed reply and the app opens it", async () => {
+test("the bot's tool, run as the bot runs it, leaves the day sealed and gives the app's code", async () => {
   // a stand-in GitHub: gists made, changed and read
   const gists = new Map<string, Record<string, string>>();
   const github = createServer((q, a) => {
@@ -109,45 +103,9 @@ test("asked from the app, the bot's tool leaves a sealed reply and the app opens
     assert.equal(left.courses?.length, 2);
     assert.ok(!JSON.stringify([...gists.values()]).includes("Cell diagram"), "nothing readable lies in the gist");
     await assert.rejects(tool("leave", join(home, "none.json")), /not readable JSON/);
-    await assert.rejects(tool("answer", "../../x", join(home, "check.json")), /which question/);
-
-    // the app asks: its request goes to the webhook; the stand-in Bot does the app answer procedure with the tool
-    const hook = "https://hooks.grokbot.example/r/abc";
-    const s: Settings = { provider: "grokbot", baseUrl: hook, key: "whk", model: "moreganize", googleClientId: "", googleWay: "reader", googleBot: true, googleReader: code };
-    const seen: string[] = [];
-    let slow = 2;
-    const request = async (url: string, init?: RequestInit): Promise<Response> => {
-      const method = init?.method ?? "GET";
-      assert.notEqual(classify(method, url, "hooks.grokbot.example", address(code)), "reach", "the gate lets the app make this request: " + method + " " + url);
-      seen.push(method + " " + url.split("?")[0]);
-      if (url === hook) {
-        assert.equal((init!.headers as Record<string, string>).authorization, "Bearer whk");
-        const ask = JSON.parse(String(init!.body)).moreganize;
-        assert.deepEqual(Object.keys(ask), ["do", "id", "system", "tools", "messages"], "what to do comes first");
-        assert.ok(ask.do.includes(`grokbot.mjs answer ${ask.id} `), "with the command written out for this very question");
-        writeFileSync(join(home, "reply.json"), JSON.stringify(ask.messages.length === 1 ? { text: "", calls: [{ name: ask.tools[0].name, args: { words: "due" } }] } : { text: "Cell diagram is due Tuesday.", calls: [] }));
-        setTimeout(() => void tool("answer", ask.id, join(home, "reply.json")), 30);
-        return new Response("{}", { status: 200 });
-      }
-      const f = /^https:\/\/gist\.githubusercontent\.com\/raw\/([0-9a-f]+)\/(answer-[\w-]+\.txt)\?t=\d+$/.exec(url);
-      assert.ok(f, url);
-      const text = gists.get(f[1])?.[f[2]];
-      return text && slow-- <= 0 ? new Response(text, { status: 200 }) : new Response("404: Not Found", { status: 404 });
-    };
-    const tools = [{ name: "find", description: "find things", parameters: { type: "object", properties: { words: { type: "string" } } } }];
-    const first = await complete({ system: "You are the app.", tools, messages: [{ role: "user", text: "what is due?" }] }, s, request, 40);
-    assert.deepEqual(first.calls.map((k) => [k.name, k.args]), [["find", { words: "due" }]]);
-    const second = await complete({ system: "You are the app.", tools, messages: [{ role: "user", text: "what is due?" }, { role: "assistant", text: "", calls: first.calls }, { role: "tool", id: first.calls[0].id, name: "find", text: "Cell diagram, due Dec 15" }] }, s, request, 40);
-    assert.deepEqual(second, { text: "Cell diagram is due Tuesday.", calls: [] });
-    assert.deepEqual(Object.keys(gists.get(c.gist)!).filter((n) => n.startsWith("answer-")).length, 1, "an old reply is cleared when the next is left");
-    assert.ok(gists.get(c.gist)!["moreganize.txt"], "and the day's reading is still there");
-    assert.equal(seen.filter((x) => x.startsWith("POST")).length, 2);
-
-    // what stands in the way is said
-    await assert.rejects(complete({ system: "", tools: [], messages: [{ role: "user", text: "x" }] }, { ...s, googleBot: false }, request, 40), /connect it first/);
-    await assert.rejects(complete({ system: "", tools: [], messages: [{ role: "user", text: "x", image: { data: "AA", mime: "image/png" } }] }, s, request, 40), /pictures/);
-    await assert.rejects(complete({ system: "", tools: [], messages: [{ role: "user", text: "x" }] }, s, async () => new Response("no such routine", { status: 404 }), 40), /answered 404/);
-    assert.equal(quick(s), false, "the bot is not asked to sort each thing or to read pictures");
-    assert.equal(answerAddress(code, "../x", 1), "");
+    assert.match(await tool("answer", "abc123", join(home, "check.json")), /^leave check\.json \| code/, "there is no answering");
+    writeFileSync(join(home, "check.json"), JSON.stringify({ ...CHECK, mail: [] }));
+    assert.match(await tool("leave", join(home, "check.json")), new RegExp(code.replace(/\./g, "\\.")), "the next day: the same gist, the same code");
+    assert.deepEqual(Object.keys(gists.get(c.gist)!), ["moreganize.txt"]);
   } finally { github.close(); }
 });

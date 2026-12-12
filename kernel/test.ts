@@ -283,11 +283,6 @@ test("laws 6 and 7: the gate refuses what reaches other people, and unknown requ
   const left = "https://api.github.com/gists/0123456789abcdef0123456789abcdef";
   assert.equal(classify("GET", left, model, left), "read", "what the reader on the Mac left");
   for (const [m, u, set] of [["PATCH", left, left], ["POST", left, left], ["GET", left, ""], ["GET", left.slice(0, -1) + "0", left], ["GET", left + "/comments", left], ["GET", "https://api.github.com/user", left]]) assert.equal(classify(m, u, model, set), "reach", m + " " + u);
-  const reply = "https://gist.githubusercontent.com/raw/0123456789abcdef0123456789abcdef/answer-abc123xyz.txt";
-  assert.equal(classify("GET", reply + "?t=3", model, left), "read", "the moreganize bot's reply, in the gist the code names");
-  for (const [m, u, set] of [["POST", reply, left], ["GET", reply, ""], ["GET", reply.replace("0123", "9999"), left], ["GET", reply.replace("answer-", "other-"), left], ["GET", reply + "?t=3&x=1", left],
-    ["GET", reply.replace("/raw/", "/someone/"), left], ["GET", "https://gist.githubusercontent.com.evil.example/raw/0123456789abcdef0123456789abcdef/answer-abc123xyz.txt", left]]) assert.equal(classify(m, u, model, set), "reach", m + " " + u);
-  assert.equal(classify("POST", "https://hooks.example.bot/r/1", "hooks.example.bot"), "model", "the bot's webhook is the model the user chose");
   const mine = "https://script.google.com/macros/s/AKfycb_abc-123/exec";
   assert.equal(classify("GET", mine + "?key=k&have=a,b", model, mine), "read");
   for (const [m, u, set] of [["POST", mine, mine], ["GET", "https://script.google.com/macros/s/SOMEONE_ELSES/exec", mine], ["GET", mine, ""], ["GET", mine + "/../../other", mine], ["GET", "https://script.google.com.evil.example/macros/s/AKfycb_abc-123/exec", mine]]) {

@@ -2,9 +2,8 @@
 // The moreganize bot's tool. The bot (a Bot named "moreganize" in Grok Bot) runs this on its own computer.
 // It turns what the bot read into the shapes the moreganize app files, seals it (AES-256-GCM) and leaves it in a
 // secret gist; only the app, holding the code, can open it. Node 20 or newer, nothing to install.
-//   node grokbot.mjs leave check.json        leave today's Classroom and inbox for the app; prints the app's code
-//   node grokbot.mjs answer <id> reply.json  leave the reply to one question the app asked
-//   node grokbot.mjs code                    print the app's code again
+//   node grokbot.mjs leave check.json   leave today's Classroom and inbox for the app; prints the app's code
+//   node grokbot.mjs code               print the app's code again
 // The GitHub token (Gists: read and write, nothing else) is read from MOREGANIZE_GITHUB_TOKEN, or the file `token`
 // beside the settings in ~/moreganize.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -66,16 +65,6 @@ export function toRead(check, now) {
   return r;
 }
 
-/** The bot's reply to the app, kept to what the app can use: words, and calls to the tools the app named. */
-export function toAnswer(id, reply) {
-  const r = typeof reply === "string" ? { text: reply } : reply && typeof reply === "object" ? reply : {};
-  const calls = (Array.isArray(r.calls) ? r.calls : []).filter((c) => c && typeof c.name === "string" && c.name).slice(0, 12)
-    .map((c, i) => ({ id: `${id}-${i + 1}`, name: c.name, args: c.args && typeof c.args === "object" && !Array.isArray(c.args) ? c.args : {} }));
-  return { id, text: clip(r.text, 8000), calls };
-}
-export const okId = (id) => /^[A-Za-z0-9_-]{6,40}$/.test(id ?? "");
-export const answerFile = (id) => `answer-${id}.txt`;
-
 // ---- the seal: the same one the app opens (src/sources/reader.ts) ----
 const toB64 = (u) => Buffer.from(u).toString("base64");
 const fromB64 = (s) => new Uint8Array(Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64"));
@@ -103,13 +92,12 @@ async function github(method, path, body) {
   if (!r.ok) throw new Error(`GitHub answered ${r.status} to ${method} ${path}: ${(await r.text()).slice(0, 200)}${r.status === 401 || r.status === 403 ? " (the token is wrong, expired, or lacks Gists: read and write)" : ""}`);
   return r.status === 204 ? {} : r.json();
 }
-/** Puts sealed files in the gist (making it, and the key, the first time). `drop` names files to remove. */
-async function put(files, drop = []) {
+/** Puts sealed files in the gist (making it, and the key, the first time). */
+async function put(files) {
   const c = load();
   c.key ??= newKey();
   const sealed = {};
   for (const [name, what] of Object.entries(files)) sealed[name] = { content: await seal(c.key, what) };
-  for (const name of drop) sealed[name] = null;
   if (!c.gist) c.gist = (await github("POST", "/gists", { description: "moreganize: sealed, opens only with the code in the app", public: false, files: sealed })).id;
   else await github("PATCH", "/gists/" + c.gist, { files: sealed });
   save(c);
@@ -117,7 +105,7 @@ async function put(files, drop = []) {
 }
 const codeOf = (c) => `mg1.${c.gist}.${c.key}`;
 
-async function main([what, a, b]) {
+async function main([what, a]) {
   if (what === "leave") {
     if (!a) throw new Error("Say which file: node grokbot.mjs leave check.json");
     let check; try { check = JSON.parse(readFileSync(a, "utf8")); } catch (e) { throw new Error(`${a} is not readable JSON: ${e.message}`); }
@@ -125,17 +113,9 @@ async function main([what, a, b]) {
     const n = Object.values(r.work ?? {}).reduce((s, w) => s + w.length, 0);
     console.log(r.error ? `Left for the app, saying: ${r.error}` : `Left for the app: ${n} assignments in ${r.courses?.length ?? 0} classes, ${r.mail?.length ?? 0} mails.` + Object.entries(r.errors).map(([k, v]) => ` Not ${k}: ${v}`).join(""));
     console.log(`The app's code (the user pastes it in moreganize, Settings → Google → Grok Bot): ${codeOf(c)}`);
-  } else if (what === "answer") {
-    if (!okId(a) || !b) throw new Error("Say which question and which file: node grokbot.mjs answer <id> reply.json (the id is the one in the app's request)");
-    const text = readFileSync(b, "utf8");
-    let reply; try { reply = JSON.parse(text); } catch { reply = text; } // words alone are an answer too
-    const c0 = load();
-    const old = c0.gist ? Object.keys((await github("GET", "/gists/" + c0.gist)).files ?? {}).filter((f) => /^answer-.*\.txt$/.test(f) && f !== answerFile(a)) : [];
-    await put({ [answerFile(a)]: toAnswer(a, reply) }, old);
-    console.log("Answered " + a + ".");
   } else if (what === "code") {
     const c = load();
     console.log(c.gist && c.key ? codeOf(c) : "No code yet: it is made the first time something is left (node grokbot.mjs leave check.json).");
-  } else console.log("leave check.json | answer <id> reply.json | code");
+  } else console.log("leave check.json | code");
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });

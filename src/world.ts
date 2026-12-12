@@ -3,7 +3,7 @@ import { contentId, type Node, type Op } from "../kernel/log.ts";
 import { find } from "../kernel/find.ts";
 import { take, rethink, HOME, posField, CARD, type World } from "./agent.ts";
 import { stampOps } from "./cards.ts";
-import { complete, quick } from "./providers.ts";
+import { complete } from "./providers.ts";
 import { commit, now, settings, request, field, putBlob, tried } from "./store.ts";
 import { readPictureSure, readPdf } from "./text.ts";
 import { sortNode } from "../kernel/sort.ts";
@@ -34,7 +34,7 @@ export const setUi = (f: NonNullable<World["ui"]>) => { uiHandler = f; };
 export async function readPage(picture: Blob): Promise<{ text: string; by: "device" | "ai" }> {
   const device = await readPictureSure(picture);
   const realWords = (device.text.match(/[A-Za-z]{3,}/g) ?? []).length;
-  if (!quick(settings()) || (device.sure >= 85 && realWords >= 6)) return { text: device.text, by: "device" };
+  if (!settings().key || (device.sure >= 85 && realWords >= 6)) return { text: device.text, by: "device" };
   try {
     const bmp = await createImageBitmap(picture);
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
@@ -137,7 +137,7 @@ let dropped = 0;
 export async function bring(node: Node, blob?: Blob): Promise<string> {
   const known = now().state.nodes.has(node.id);
   if (blob) await putBlob(node.id, blob);
-  if (!known) await take(world, node, quick(settings()) || !settings().key); // the bot is not asked to sort each thing: its answers take minutes
+  if (!known) await take(world, node);
   const s = now().state;
   if (!field(s, node.id, posField(currentBoard()))) {
     const a = anchor();

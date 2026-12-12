@@ -92,13 +92,12 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
 
       {byBot && (
         <>
-          <div className="hint">A Bot named <b>moreganize</b> in Grok Bot. It has a computer of its own in the cloud: you sign it in to the school account once, and every day it reads Classroom (assignments, due dates) and your inbox list (sender, subject, first lines), and leaves that, sealed, for this app. It needs no Mac left on. You can talk to it in Grok Bot, and here too (step 5). It reads; it is told never to send, turn in or open a mail.</div>
+          <div className="hint">A Bot named <b>moreganize</b> in Grok Bot. It has a computer of its own in the cloud: you sign it in to the school account once, and every day it reads Classroom (assignments, due dates) and your inbox list (sender, subject, first lines), and leaves that, sealed, for this app. It needs no Mac left on. It only brings things in: what you ask in this app is still answered by your AI key. You can talk to the Bot itself in Grok Bot. It reads; it is told never to send, turn in or open a mail.</div>
           <ol>
             <li>In Grok Bot, choose <b>New Bot</b> and name it <b>moreganize</b>.</li>
             <li><button className="btn" disabled={local} onClick={() => copy("bot", firstMessage(tool, Intl.DateTimeFormat().resolvedOptions().timeZone))}>{copied === "bot" ? "Copied" : "Copy its first message"}</button> and send it to the Bot. {local && <span className="problem">Open the app from its web address to copy this: the Bot fetches its tool from there, and cannot reach this Mac.</span>}</li>
             <li>Do what it asks: a GitHub token that can only use Gists (it leaves the sealed text in a secret gist), and signing in to your <b>school</b> account on its computer.</li>
             <li>It reads once and tells you a <b>code</b>. Paste it below, here and on every device.</li>
-            <li>To ask it from this app: open its <b>moreganize app</b> routine in Grok Bot, and above, under <b>AI provider</b>, choose <i>The moreganize bot in Grok Bot</i>; paste the routine's webhook URL into <b>Address</b> and its key into <b>API key</b>.</li>
           </ol>
           <input className="field" value={s.googleReader ?? ""} onChange={(e) => up({ googleReader: e.target.value.trim() })} placeholder="mg1.…" autoCapitalize="none" autoCorrect="off" aria-label="bot code" />
           {!!s.googleReader && !parseCode(s.googleReader) && <div className="hint problem">That is not a whole code: it starts with mg1. and has two more parts.</div>}

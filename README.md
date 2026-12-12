@@ -40,10 +40,9 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
     own in the cloud, so no Mac has to stay on. In Grok Bot make a new Bot called moreganize, then in the app's
     Settings → Google → Grok Bot copy its first message and send it to the Bot. It asks you for a GitHub token that
     can only use Gists and for a sign-in to the school account on its computer, reads Classroom and the inbox list
-    once a day (4:30 PM), and tells you a code to paste into the app. You can talk to it in Grok Bot; to make it what
-    answers inside the app as well, choose *The moreganize bot in Grok Bot* as the AI provider and paste the webhook
-    URL and key of its "moreganize app" routine. Answers that way take a minute or more, and it cannot read
-    handwriting. Checked against a stand-in Grok Bot and the real GitHub; not yet run with a real Bot.
+    once a day (4:30 PM), and tells you a code to paste into the app. It only brings mail and Classroom in: what
+    you ask in the app is still answered by your AI key, and you can talk to the Bot itself in Grok Bot. Checked
+    against a stand-in and the real GitHub; not yet run with a real Bot.
   - Or not connected: add things with Scan and + Add.
 - **Where keys live.** In this browser on this device only. They are never synced, and never in this repository.
 
