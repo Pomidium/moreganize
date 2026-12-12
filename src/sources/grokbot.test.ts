@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error the bot's tool is plain JavaScript, served as it is
@@ -107,6 +107,9 @@ test("the bot's tool, run as the bot runs it, leaves the day sealed and gives th
     assert.equal(left.courses?.length, 2);
     assert.ok(!JSON.stringify([...gists.values()]).includes("Cell diagram"), "nothing readable lies in the gist");
     await assert.rejects(tool("leave", join(home, "none.json")), /not readable JSON/);
+    // reached through a link, as a home folder on another computer may be: it still runs
+    symlinkSync(join(process.cwd(), "public"), join(home, "linked"));
+    assert.equal(await new Promise<string>((ok, no) => execFile(process.execPath, [join(home, "linked", "grokbot.mjs"), "code"], { env, encoding: "utf8" }, (e, out) => (e ? no(e) : ok(out.trim())))), code);
     assert.match(await tool("answer", "abc123", join(home, "check.json")), /^leave check\.json \| code/, "there is no answering");
     writeFileSync(join(home, "check.json"), JSON.stringify({ ...CHECK, mail: [] }));
     assert.match(await tool("leave", join(home, "check.json")), new RegExp(code.replace(/\./g, "\\.")), "the next day: the same gist, the same code");

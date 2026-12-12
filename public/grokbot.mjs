@@ -6,10 +6,10 @@
 //   node grokbot.mjs code               print the app's code again
 // The GitHub token (Gists: read and write, nothing else) is read from MOREGANIZE_GITHUB_TOKEN, or the file `token`
 // beside the settings in ~/moreganize.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 export const FILE = "moreganize.txt";
 const clip = (v, n) => (typeof v === "string" ? v : v == null ? "" : String(v)).replace(/\r/g, "").trim().slice(0, n);
@@ -118,4 +118,6 @@ async function main([what, a]) {
     console.log(c.gist && c.key ? codeOf(c) : "No code yet: it is made the first time something is left (node grokbot.mjs leave check.json).");
   } else console.log("leave check.json | code");
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });
+// run as a program (and not when a test takes its parts): the same file, by whatever path it was reached
+const same = (a, b) => { try { return realpathSync(a) === realpathSync(b); } catch { return false; } };
+if (process.argv[1] && same(process.argv[1], fileURLToPath(import.meta.url))) main(process.argv.slice(2)).catch((e) => { console.error(e.message); process.exit(1); });
