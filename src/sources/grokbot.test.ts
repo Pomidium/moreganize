@@ -123,7 +123,8 @@ test("asked from the app, the bot's tool leaves a sealed reply and the app opens
       if (url === hook) {
         assert.equal((init!.headers as Record<string, string>).authorization, "Bearer whk");
         const ask = JSON.parse(String(init!.body)).moreganize;
-        assert.deepEqual(Object.keys(ask), ["id", "system", "tools", "messages"]);
+        assert.deepEqual(Object.keys(ask), ["do", "id", "system", "tools", "messages"], "what to do comes first");
+        assert.ok(ask.do.includes(`grokbot.mjs answer ${ask.id} `), "with the command written out for this very question");
         writeFileSync(join(home, "reply.json"), JSON.stringify(ask.messages.length === 1 ? { text: "", calls: [{ name: ask.tools[0].name, args: { words: "due" } }] } : { text: "Cell diagram is due Tuesday.", calls: [] }));
         setTimeout(() => void tool("answer", ask.id, join(home, "reply.json")), 30);
         return new Response("{}", { status: 200 });

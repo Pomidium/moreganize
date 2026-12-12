@@ -147,6 +147,8 @@ async function anthropic(ask: Ask, s: Settings, base: string, request: Request):
 // The webhook only says the bot has started. The reply comes the way the bot's daily reading does: sealed with the
 // key in the code the user pasted under Google, in a file named for this one question.
 export const BOT_WAIT = 240_000;
+/** The first thing the Bot reads in a request: what to do and the very command to run, so a run spends nothing on recalling how. */
+export const botDo = (id: string) => `Answer now, from this request and what you remember; do not browse, look nothing up, and say nothing in chat. Follow "system", read "messages", then write {"text": "…", "calls": [{"name": "a name from tools", "args": {…}}]} ("calls" is [] when you only answer) to ~/moreganize/reply.json and run: node ~/moreganize/grokbot.mjs answer ${id} ~/moreganize/reply.json  Your limits hold: read only, no schoolwork.`;
 async function grokbot(ask: Ask, s: Settings, request: Request, pace: number): Promise<Reply> {
   const code = s.googleReader ?? "", c = parseCode(code);
   if (!c || !s.googleBot || s.googleWay !== "reader") throw new Error("The moreganize bot leaves its replies where it leaves your Classroom and mail: connect it first, under Google → Grok Bot.");
@@ -154,7 +156,7 @@ async function grokbot(ask: Ask, s: Settings, request: Request, pace: number): P
   if (ask.messages.some((m) => m.role === "user" && m.image)) throw new Error("The moreganize bot cannot be sent pictures from the app, so it cannot read handwriting.");
   const id = newId();
   const r = await request(s.baseUrl, { method: "POST", headers: { authorization: "Bearer " + s.key, "content-type": "application/json" },
-    body: JSON.stringify({ moreganize: { id, system: ask.system, tools: ask.tools, messages: ask.messages.map((m) => (m.role === "assistant" ? { role: m.role, text: m.text, calls: m.calls } : m)) } }) });
+    body: JSON.stringify({ moreganize: { do: botDo(id), id, system: ask.system, tools: ask.tools, messages: ask.messages.map((m) => (m.role === "assistant" ? { role: m.role, text: m.text, calls: m.calls } : m)) } }) });
   if (!r.ok) await fail(r);
   for (let n = 1, waited = 0; waited < BOT_WAIT; n++) {
     await new Promise((done) => setTimeout(done, pace)); waited += pace;

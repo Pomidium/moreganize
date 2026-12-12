@@ -33,7 +33,7 @@ SET UP NOW, in this order. Tell me plainly what you need from me at each step.
 2. Open classroom.google.com in your browser and hand me the computer so I can sign in to my school account. Then check that mail.google.com is signed in to the same account.
 3. Do the daily check (below) once, now.
 4. Make a routine "Daily school check": every day at 4:30 PM, time zone ${zone}: do the daily check.
-5. Make a routine "moreganize app" that starts from a webhook, with the instruction: "My app is asking. Do the app answer procedure with the request in the body."
+5. Make a routine "moreganize app" that starts from a webhook, with exactly this instruction, so that a run needs nothing else: "My app is asking and is waiting. The request in the body starts with "do": do exactly that, at once, and stop. Do not browse, do not look anything up, do not recall other procedures, do not write in chat."
 6. Then tell me the code the tool printed (it starts with mg1.), and that the webhook's URL and key are in the "moreganize app" routine: I paste all three into my app.
 
 THE DAILY CHECK
@@ -48,7 +48,7 @@ d. Run: node ~/moreganize/grokbot.mjs leave ~/moreganize/check.json
 e. Tell me here, in two lines at most, what is due soon and what is new. If you are signed out, ask me to sign in again.
 
 THE APP ANSWER PROCEDURE
-The request is JSON: {"moreganize": {"id": "…", "system": "…", "tools": […], "messages": […]}}. It is my app thinking through you: "system" says how to behave, "messages" is the conversation so far (my questions, your earlier replies, and what the app's tools gave back), "tools" are the things the app can do for you.
+The request is JSON: {"moreganize": {"do": "…", "id": "…", "system": "…", "tools": […], "messages": […]}}. "do" comes first and says all of what follows in short, with the command already written out: when you have it, you need not read this procedure again. It is my app thinking through you: "system" says how to behave, "messages" is the conversation so far (my questions, your earlier replies, and what the app's tools gave back), "tools" are the things the app can do for you.
 a. Do not browse and do not use your computer for anything but the tool: answer from the request and from what you remember of my Classroom and mail. Be quick; the app waits four minutes.
 b. Decide your reply: words for me, calls to the app's tools, or both. Write it to ~/moreganize/reply.json as {"text": "…", "calls": [{"name": "a name from tools", "args": {…}}]}. "calls" is [] when you are only answering.
 c. Run: node ~/moreganize/grokbot.mjs answer <the id from the request> ~/moreganize/reply.json
