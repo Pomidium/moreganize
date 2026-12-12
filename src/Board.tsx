@@ -7,7 +7,7 @@ import "@excalidraw/excalidraw/index.css";
 import type { State } from "../kernel/log.ts";
 import { posField } from "./agent.ts";
 import { wanted, graph, build } from "./cards.ts";
-import { commit, getBlob, putBlob, dropBlob } from "./store.ts";
+import { now, commit, getBlob, putBlob, dropBlob } from "./store.ts";
 import { setAnchor } from "./world.ts";
 
 type El = { id: string; type: string; x: number; y: number; isDeleted?: boolean; containerId?: string | null; customData?: Record<string, string>; version?: number; versionNonce?: number; index?: string; fileId?: string };
@@ -265,7 +265,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 
 /** The graph of tags: read-only, drawn fresh from the state each time it is opened. */
 export function Graph(props: { state: State; onPick(node: string): void; top: ReactElement | null }) {
-  const [elements] = useState(() => build(graph(props.state)));
+  const [elements] = useState(() => build(graph(props.state,now().associations?.matches)));
   const wrap = useRef<HTMLDivElement>(null);
   return (
     <div ref={wrap} className="dots" style={{ height: "100%" }}>

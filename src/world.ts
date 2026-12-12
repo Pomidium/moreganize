@@ -6,7 +6,7 @@ import { stampOps } from "./cards.ts";
 import { complete } from "./providers.ts";
 import { commit, now, settings, request, field, putBlob, tried } from "./store.ts";
 import { readPictureSure, readPdf } from "./text.ts";
-import { sortNode } from "../kernel/sort.ts";
+import { correction, fileOne } from "../kernel/learn.ts";
 
 let anchor = () => ({ x: 0, y: 0 });
 export const setAnchor = (f: () => { x: number; y: number }) => { anchor = f; };
@@ -52,14 +52,11 @@ export async function readPage(picture: Blob): Promise<{ text: string; by: "devi
 
 /** The user says what a thing is (typed, or written with the Pencil into the field): it is renamed, findable by those words, and filed again by them. */
 export function describe(id: string, about: string): void {
-  const text = about.replace(/\s+/g, " ").trim().slice(0, 500);
-  const n = now().state.nodes.get(id);
-  if (!n) return;
-  const ops: Op[] = [{ op: "set", node: id, field: "about", value: text }];
-  if (text && ["file", "scan"].includes(n.kind)) ops.push({ op: "set", node: id, field: "title", value: text.length > 60 ? text.slice(0, 59) + "…" : text });
+  const ops = correction(now().state, id, about);
+  if (!ops.length) return;
   commit("user", ops);
-  const add = sortNode(now().state, n).apply;
-  if (add.length) commit("agent", add.map((p): Op => ({ op: "tag", node: id, tag: p.tag })), "sort:" + id);
+  const add = fileOne(now().state, id);
+  if (add.length) commit("agent", add, "sort:" + crypto.randomUUID());
 }
 
 let reorgs = 0;

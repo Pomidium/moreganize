@@ -64,7 +64,7 @@ export function wanted(s: State, board: string): Want[] {
 }
 
 /** The graph: every tag is a hub, every node sits in a column beside its first tag and is tied to all of its tags. */
-export function graph(s: State): Skeleton[] {
+export function graph(s: State, matches?: import("../kernel/learn.ts").Associations["matches"]): Skeleton[] {
   const tags = [...s.byTag.keys()].filter((t) => !t.startsWith("kind/")).sort();
   const nodes = [...s.nodes.values()].filter((n) => n.kind !== "board" && n.kind !== "extension");
   const W = 210, H = 40, ROW = 52, PER = 8;
@@ -105,6 +105,18 @@ export function graph(s: State): Skeleton[] {
   for (const e of s.edges) {
     const a = place.get(e.from), b = place.get(e.to);
     if (a && b) lines.push(tie(a.x, a.y, b.x, b.y, INK, true));
+  }
+  // One strong tentative connection per item. Explicit links remain distinct.
+  const drawn = new Set<string>();
+  for (const [id, candidates] of matches ?? []) {
+    const match = candidates[0];
+    if (!match || match.score < 75) continue;
+    const a = place.get(id), b = place.get(match.id);
+    const key = [id,match.id].sort().join("\0");
+    if (a && b && !drawn.has(key)) {
+      lines.push(tie(a.x,a.y,b.x,b.y,MARK,true));
+      drawn.add(key);
+    }
   }
   return [...lines, ...shapes];
 }

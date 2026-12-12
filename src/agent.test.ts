@@ -42,7 +42,7 @@ test("the app's only door to the network is the gate", () => {
 
 test("no action the agent has can send, share, post or submit", () => {
   const names = TOOLS.map((t) => t.name).sort();
-  assert.deepEqual(names, ["clear", "done", "find", "link", "make", "make_tool", "note", "open", "read", "remind", "run_tool", "show", "tag", "theme"]);
+  assert.deepEqual(names, ["clear", "describe", "done", "find", "link", "make", "make_tool", "note", "open", "read", "remind", "run_tool", "show", "tag", "theme"]);
   for (const t of TOOLS) assert.ok(!/send|email|share|post|submit|reply|comment|write_doc|essay|answer/i.test(t.name));
 });
 

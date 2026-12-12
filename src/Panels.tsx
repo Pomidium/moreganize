@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { untagOp, type State } from "../kernel/log.ts";
+import { pair, untagOp, type Op, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
 import { readSuggestion, acceptOps, type Suggestion } from "./agent.ts";
 import { slug } from "../kernel/sort.ts";
 import { titleOf, aboutOf } from "../kernel/find.ts";
 import { describe, userFiled } from "./world.ts";
-import { commit, getBlob, exportDatabase, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
+import { semanticEnabled, enableSemantic, commit, getBlob, exportDatabase, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
 import { complete, PRESETS, type Settings } from "./providers.ts";
 import { when } from "./cards.ts";
 import { ConnectGoogle, HandIn } from "./Google.tsx";
@@ -21,7 +21,7 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
   const [url, setUrl] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [what, setWhat] = useState("");
-  useEffect(() => { const node = state.nodes.get(id); setWhat(node ? aboutOf(state, node) : ""); }, [id]);
+  useEffect(() => { const node = state.nodes.get(id); setWhat(node ? aboutOf(state, node) : ""); }, [id, state.fields.get(id)?.get("about")]);
   useEffect(() => {
     let made: string | null = null;
     setUrl(null);
@@ -31,15 +31,22 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
   if (!n) return null;
   const f = state.fields.get(id);
   const tags = [...(state.tags.get(id) ?? [])].sort();
-  const asks = (f?.get("ask") ?? "").split(" ").filter(Boolean);
+  const learned = now().associations;
+  const groups = learned?.questions.get(id) ?? [];
+  const asks = learned ? groups.map(g => g.tag) : (f?.get("ask") ?? "").split(" ").filter(t => t && !aboutOf(state,n) && !tags.includes(t) && !state.userUntagged.has(pair(id,t)));
+  const matches = (learned?.matches.get(id) ?? []).filter(m => f?.get("dismiss:"+m.id) !== "1" && state.fields.get(m.id)?.get("dismiss:"+id) !== "1");
   const due = Number(f?.get("due") ?? n.meta.due);
   const links = state.edges.filter((e) => e.from === id || e.to === id);
   // filing something yourself may show that things like it were guessed wrongly: they follow, and it can be undone
   const filed = () => { const r = userFiled(id); if (r.moved) props.onMoved?.(r.moved, r.batch); };
   const add = (t: string) => { const tag = tagName(t); if (tag) { commit("user", [{ op: "tag", node: id, tag }]); filed(); } };
+  const feedback = (node:string, t:string, yes:boolean): Op[] => [
+    yes ? {op:"tag",node,tag:t} : untagOp(now().log,node,t),
+    {op:"set",node,field:"review:"+t,value:yes ? "kept" : "rejected"},
+  ];
   const settle = (t: string, yes: boolean) => {
     const rest = asks.filter((x) => x !== t).join(" ");
-    commit("user", [...(yes ? [{ op: "tag" as const, node: id, tag: t }] : [untagOp(now().log, id, t)]), { op: "set", node: id, field: "ask", value: rest }]);
+    commit("user", [...feedback(id,t,yes), { op: "set", node: id, field: "ask", value: rest }]);
     if (yes) filed();
   };
   return (
@@ -51,6 +58,7 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
       {!["notebook", "board", "extension", "reminder", "template", "sticker", "widget"].includes(n.kind) && (
         <form onSubmit={(e) => { e.preventDefault(); describe(id, what); (document.activeElement as HTMLElement | null)?.blur(); }}>
           <input className="field" value={what} onChange={(e) => setWhat(e.target.value)} onBlur={() => { if (what.trim() !== aboutOf(state, n)) describe(id, what); }} placeholder="what is it? type or write" autoComplete="off" aria-label="what it is" />
+          <div className="sub">{aboutOf(state,n) ? "Your description takes priority. Tags you added stay until you remove them." : "Describe this item to correct automatic filing."}</div>
         </form>
       )}
       {Number.isFinite(due) && (
@@ -59,13 +67,35 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
       <section>
         <div className="label">Tags</div>
         <div className="chips">
-          {tags.map((t) => <span className="chip" key={t}>#{t}<button aria-label={"remove " + t} onClick={() => commit("user", [untagOp(now().log, id, t)])}>×</button></span>)}
+          {tags.map(t => {
+            const automatic = state.automatic.has(pair(id,t)) && !state.userTagged.has(pair(id,t));
+            return <span className="chip" key={t}>#{t}
+              {automatic && <button aria-label={"confirm " + t} onClick={() => settle(t,true)}>✓</button>}
+              <button aria-label={"remove " + t} onClick={() => automatic ? settle(t,false) : commit("user", [untagOp(now().log,id,t)])}>×</button>
+            </span>;
+          })}
           {asks.map((t) => <span className="chip ask" key={t} title="Suggested: keep or drop">#{t}?<button onClick={() => settle(t, true)}>✓</button><button onClick={() => settle(t, false)}>×</button></span>)}
         </div>
+        {[...tags,...asks].map(t => {
+          const p = learned?.reasons.get(pair(id,t));
+          return p && !t.startsWith("kind/") && <div className="sub" key={t}>#{t} · {p.why}{p.sure ? ` · match ${p.sure}/100` : ""}</div>;
+        })}
+        {groups.filter(g => g.ids.length > 1).map(g => <button className="btn" key={g.tag} onClick={() => {
+          commit("user",g.ids.flatMap(node=>feedback(node,g.tag,true)));
+        }}>Apply #{g.tag} to all {g.ids.length} suggestions from {n.meta.sender}</button>)}
         <form onSubmit={(e) => { e.preventDefault(); add(draft); setDraft(""); }} style={{ marginTop: 8 }}>
           <input className="field" placeholder="add a tag" value={draft} onChange={(e) => setDraft(e.target.value)} autoCapitalize="none" autoCorrect="off" />
         </form>
       </section>
+      {matches.length > 0 && <section>
+        <div className="label">Possibly related</div>
+        {matches.map(m => <div key={m.id} className="row spread">
+          <button className="btn plain" style={{textAlign:"left",whiteSpace:"normal"}} onClick={() => props.onShow(m.id)}>
+            {titleOf(state,state.nodes.get(m.id)!)}<div className="sub">{m.why} · match {m.score}/100</div>
+          </button>
+          <button className="btn plain" aria-label="Not related" onClick={() => commit("user",[{op:"set",node:id,field:"dismiss:"+m.id,value:"1"}])}>×</button>
+        </div>)}
+      </section>}
       {links.length > 0 && (
         <section>
           <div className="label">Linked</div>
@@ -167,6 +197,10 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
   const g = useGoogle();
   const box = useRef<HTMLDivElement>(null);
   const lines = setupNow(s, g);
+  let accepted = 0, rejected = 0;
+  for (const f of now().state.fields.values()) for (const [key,value] of f) {
+    if (key.startsWith("review:")) { if (value === "kept") accepted++; else rejected++; }
+  }
   const todo = left(lines);
   const go = (l: Line) => {
     if (l.to === "add") return (props.onAdd ?? props.onClose)();
@@ -219,6 +253,9 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
         <div className="row" style={{ marginTop: 14 }}><button className="btn" onClick={test} disabled={!s.key}>Test</button><span className="hint" style={{ margin: 0 }}>{note}</span></div>
         <div data-part="google"><ConnectGoogle s={s} up={up} /></div>
+        <label className="row"><input type="checkbox" checked={semanticEnabled()} onChange={e=>enableSemantic(e.target.checked)} /> Find related items by meaning</label>
+        <div className="hint">MiniLM runs on this device. It suggests links, not tags. Turning it off clears its local index. {({pending:"Indexing…",ready:"Ready.",idle:"",off:"Off.",unavailable:"Model unavailable. Word matching is still on."})[now().neural]}</div>
+        {accepted + rejected > 0 && <div className="hint">Filing feedback · {accepted} kept, {rejected} rejected ({Math.round(100*accepted/(accepted+rejected))}% kept among reviewed tags only).</div>}
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>
         <div className="row" style={{ marginTop: 6 }}>
           <button className="btn" onClick={() => void save()}>Save a copy</button>

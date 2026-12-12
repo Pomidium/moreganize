@@ -116,12 +116,28 @@ like everything else.
   reach into the app) in its own panel; what it saves is a field `state` on its node. The agent has 14 actions.
 - Everything the agent itself stores in a request (notes, labels, widget text, tag names, reminder titles) is read
   once more with its reply (GUARD); if it carries schoolwork the whole batch is reverted and the reply replaced.
-- Reorganising (kernel/sort.ts `reorganise`): tags are weighed within their family (the part before the first "/"),
-  so a thing filed several ways votes in each. When a thing is filed with certainty (the user tags it, or a rule
-  does), things like it that were only GUESSED into a rival tag of the same family are judged again, counting only
-  certain evidence; where the guess no longer stands they move. User-put tags are never moved (law 4), removed tags
-  are not put back (law 5), other tags stay, and it is one batch (one Undo). A user's tag counts in full as evidence,
-  a guess half.
+- Filing: `kernel/meaning.ts` extracts named subjects, teacher identities and school concepts offline. `kernel/sort.ts`
+  compares sparse vectors of those concepts and informative words with smoothed IDF. Sender history, teacher facts,
+  exact source metadata, user tags and text are evidence; a guess alone cannot confirm another. Scores are ranking
+  heuristics (70 to apply, 40 to ask), not calibrated probabilities. No neural model is trained on the library.
+- `kernel/semantic.ts`, `src/minilm.ts`, `src/semantic.worker.ts`: optional second pass on device. Only
+  mutual nearest neighbours above 0.55 cosine can add a suggestion; near-duplicate templates, dismissed pairs and
+  conflicting known courses are excluded. Above 1,000 eligible items the shortlist is approximate. No tags or
+  persistent edges are written. The model sees the title and opening text (up to 126 WordPiece tokens) OR the
+  positive part of the user's description instead, not both. Normalized 384-float vectors are cached per item in
+  disposable local IndexedDB, not added to the synced event log. Settings can disable this and drop the index.
+  The quantized English MiniLM model is bundled with its vocabulary and WASM runtime. See public/minilm/NOTICE.txt.
+  Compare the same fixtures with and without this pass: `node checks/semantic.mjs`. Built app, including offline
+  correction and dismissal: `node checks/shot.mjs checks/semantic-steps.mjs`.
+- After intake, edits, sync or reload, `src/learn.worker.ts` reviews the collection together (`kernel/learn.ts`).
+  It skips ink/layout changes and discards stale results. Only changes in filing or questions write events. Suggested
+  relationships are derived, not permanent edges. Dismissing a pair excludes it as evidence in both directions.
+  The strongest suggestions can appear as dashed accent lines on the graph. Grouped sender questions appear in the
+  menu and on one representative item; only the explicit group button confirms more than one item.
+- The detail field or a verbatim `describe` correction supersedes agent guesses. Each automatic tag carries the
+  context used to infer it; replay ignores stale context. Original source text stays searchable. Explicit manual
+  tags and original attachments stay intact. Settings reports the latest explicit keep/drop votes per tag and item,
+  not accuracy on unseen data. Check: `node checks/shot.mjs checks/learning-steps.mjs` after building.
 - Chronology: every thing has a date (`dateOf`: its own date, due date, scan day, else the day it was added).
   `find` returns it, `show` can sort by it, and `tag` with `by` makes when/2026-12-07, when/2026-w50, when/2026-12,
   or numbers things oldest first (<under>/01 …). The agent is told to read such requests plainly and act.

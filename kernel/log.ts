@@ -14,7 +14,7 @@ export type Node = {
 
 export type Op =
   | { op: "add"; node: Node }
-  | { op: "tag"; node: string; tag: string }
+  | { op: "tag"; node: string; tag: string; context?: string; inferred?: boolean; model?: boolean }
   | { op: "untag"; node: string; tag: string; removes: string[] } // ids of the tag events it saw
   | { op: "link"; from: string; label: string; to: string }
   | { op: "unlink"; removes: string[] }
@@ -31,6 +31,8 @@ export type State = {
   byTag: Map<string, Set<string>>; // tag -> nodes
   edges: Edge[];
   fields: Map<string, Map<string, string>>; // node -> field -> value
+  modelTags: Set<string>;
+  automatic: Map<string, string[]>; // active filing event ids by node+tag, never handwritten tags
   userTagged: Set<string>; // "node\0tag" the user put
   userUntagged: Set<string>; // "node\0tag" the user took off: never proposed again
 };
@@ -60,7 +62,7 @@ export function materialize(log: Log): State {
 
   const s: State = {
     nodes: new Map(), tags: new Map(), byTag: new Map(), edges: [],
-    fields: new Map(), userTagged: new Set(), userUntagged: new Set(),
+    fields: new Map(), modelTags: new Set(), automatic: new Map(), userTagged: new Set(), userUntagged: new Set(),
   };
   // The same id added more than once (a mail or an assignment that changed at its source): the newest stamp is the node.
   const added = new Map<string, Stamp>();
@@ -72,19 +74,10 @@ export function materialize(log: Log): State {
 
   const edgeKeys = new Set<string>();
   const stamps = new Map<string, Stamp>();
+  // Resolve descriptions and rejections before tags, even for out-of-order sync.
   for (const e of live) {
-    if (e.op === "tag" && !removed.has(e.id) && s.nodes.has(e.node)) {
-      if (!s.tags.has(e.node)) s.tags.set(e.node, new Set());
-      s.tags.get(e.node)!.add(e.tag);
-      if (!s.byTag.has(e.tag)) s.byTag.set(e.tag, new Set());
-      s.byTag.get(e.tag)!.add(e.node);
-      if (e.actor === "user") s.userTagged.add(pair(e.node, e.tag));
-    } else if (e.op === "untag" && e.actor === "user") {
-      s.userUntagged.add(pair(e.node, e.tag));
-    } else if (e.op === "link" && !removed.has(e.id)) {
-      const k = e.from + "\0" + e.label + "\0" + e.to;
-      if (!edgeKeys.has(k)) { edgeKeys.add(k); s.edges.push({ from: e.from, label: e.label, to: e.to }); }
-    } else if (e.op === "set") {
+    if (e.op === "untag" && e.actor === "user") s.userUntagged.add(pair(e.node, e.tag));
+    if (e.op === "set") {
       const k = pair(e.node, e.field);
       const seen = stamps.get(k);
       if (!seen || newer(e.stamp, seen)) {
@@ -92,6 +85,29 @@ export function materialize(log: Log): State {
         if (!s.fields.has(e.node)) s.fields.set(e.node, new Map());
         s.fields.get(e.node)!.set(e.field, e.value);
       }
+    }
+  }
+  for (const e of live) {
+    if (e.op === "tag" && !removed.has(e.id) && s.nodes.has(e.node)) {
+      if (e.actor === "agent" && !/^(kind|when)\//.test(e.tag)) {
+        const key = pair(e.node, e.tag);
+        const about = s.fields.get(e.node)?.get("about") ?? s.nodes.get(e.node)?.meta.about ?? "";
+        if (s.userUntagged.has(key) || (e.context ?? "") !== about) continue;
+        if (e.model) s.modelTags.add(key);
+        if (e.model || (e.inferred || /^(sort|learn|reorg):/.test(e.batch ?? ""))) {
+          const ids = s.automatic.get(key) ?? [];
+          ids.push(e.id);
+          s.automatic.set(key, ids);
+        }
+      }
+      if (!s.tags.has(e.node)) s.tags.set(e.node, new Set());
+      s.tags.get(e.node)!.add(e.tag);
+      if (!s.byTag.has(e.tag)) s.byTag.set(e.tag, new Set());
+      s.byTag.get(e.tag)!.add(e.node);
+      if (e.actor === "user") s.userTagged.add(pair(e.node, e.tag));
+    } else if (e.op === "link" && !removed.has(e.id)) {
+      const k = e.from + "\0" + e.label + "\0" + e.to;
+      if (!edgeKeys.has(k)) { edgeKeys.add(k); s.edges.push({ from: e.from, label: e.label, to: e.to }); }
     }
   }
   s.edges.sort((a, b) => (a.from + a.label + a.to < b.from + b.label + b.to ? -1 : 1));

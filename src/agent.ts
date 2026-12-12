@@ -1,7 +1,8 @@
 // The agent: a request comes in, the model picks actions, the actions are events.
 // It has no action that reaches another person; the gate would refuse one anyway.
 import { untagOp, type Log, type Node, type Op, type State } from "../kernel/log.ts";
-import { find, catalog, card, titleOf, dateOf, whenTag, type Index, type Query } from "../kernel/find.ts";
+import { correction, fileOne, filing } from "../kernel/learn.ts";
+import { find, aboutOf, catalog, card, titleOf, dateOf, whenTag, type Index, type Query } from "../kernel/find.ts";
 import { sortNode, reorganise, slug } from "../kernel/sort.ts";
 import type { Ask, Msg, Reply, Tool, Call } from "./providers.ts";
 
@@ -45,6 +46,7 @@ export const TOOLS: Tool[] = [
   { name: "read", description: "The details of one thing: tags, links, dates and the start of its text.", parameters: obj({ id: S }, ["id"]) },
   { name: "show", description: "Put things on the board in front of the user, arranged as a row, column or grid, optionally under a heading. `sort`: date (oldest first) or title; otherwise the order of ids.",
     parameters: obj({ ids: A, shape: { type: "string", enum: ["row", "column", "grid"] }, heading: S, sort: { type: "string", enum: ["date", "title"] } }, ["ids"]) },
+  { name: "describe", description: "When the student explicitly corrects an existing item's context, use its id and the exact quoted description from their current request. Never infer or paraphrase it. If the item is ambiguous ask first.", parameters: obj({ id: S, description: S }, ["id", "description"]) },
   { name: "tag", description: "Add and/or remove tags on things. Tags are lowercase, may nest with /; a thing can carry many. `by` tags each thing from its own date instead: day, week or month give when/…; order numbers them oldest first as <under>/01, <under>/02 …",
     parameters: obj({ ids: A, add: A, remove: A, by: { type: "string", enum: ["day", "week", "month", "order"] }, under: S }, ["ids"]) },
   { name: "link", description: "Connect two things with a labelled link (for example: attached-to, about, due-for).", parameters: obj({ from: S, label: S, to: S }, ["from", "label", "to"]) },
@@ -66,9 +68,9 @@ export const TOOLS: Tool[] = [
 ];
 
 function systemPrompt(state: State, clock: number, boardName: string, extensions: string[]): string {
-  const prefs = [...state.nodes.values()].filter((n) => n.kind === "preference" && state.fields.get(n.id)?.get("done") !== "1").slice(-12).map((n) => `- ${titleOf(state, n)}${n.text ? ": " + n.text.slice(0, 200) : ""}`);
+  const prefs = [...state.nodes.values()].filter((n) => n.kind === "preference" && state.fields.get(n.id)?.get("done") !== "1").slice(-12).map((n) => aboutOf(state,n) || `- ${titleOf(state, n)}${n.text ? ": " + n.text.slice(0, 200) : ""}`);
   return `You are the organiser inside moreganize, a student's whiteboard of their scans, files, mail, assignments, notebooks, and anything else they keep: notes, facts, preferences.
-Everything is a tagged, linked item. You find, sort, arrange, connect, remind, and open things. You act through the tools.
+User context overrides original content, metadata, and previous guesses. Use describe, not tag, when corrected. Everything is a tagged, linked item. You find, sort, arrange, connect, remind, and open things. You act through the tools.
 
 Notice what a request implies and do it in one or two actions, without deliberating: "in chronological order" means show with sort: date (and tag by date if they want it kept); "by subject" means by tag.
 If they ask for something the app does not have (a planner page, a sticker, a timer, a checklist), make it, then open it.
@@ -116,7 +118,7 @@ export async function ask(world: World, text: string, image?: { data: string; mi
     for (const c of reply.calls) {
       let out: string;
       called++;
-      try { out = await runTool(world, batch, c, shown, written); } catch (e) { out = "error: " + (e instanceof Error ? e.message : String(e)); }
+      try { out = await runTool(world, batch, c, shown, written, text); } catch (e) { out = "error: " + (e instanceof Error ? e.message : String(e)); }
       if (out === "opened calculator") calculator = true;
       messages.push({ role: "tool", id: c.id, name: c.name, text: out });
     }
@@ -156,7 +158,7 @@ export function pagesOf(state: State, nb: string): string[] {
 }
 export const paperOf = (state: State, nb: string) => state.fields.get(nb)?.get("paper") || state.nodes.get(nb)?.meta.paper || "plain";
 
-export async function runTool(world: World, batch: string, c: Call, shown: string[], written: string[] = []): Promise<string> {
+export async function runTool(world: World, batch: string, c: Call, shown: string[], written: string[] = [], request = ""): Promise<string> {
   const { log, state, index } = world.snap();
   const a = c.args;
   const real = (ids: string[]) => ids.filter((id) => state.nodes.has(id)); // law 9: only what exists
@@ -168,12 +170,23 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const cards = find(state, index, q);
       return cards.length ? JSON.stringify(cards) : "nothing matches";
     }
+    case "describe": {
+      const id = str(a.id), description = str(a.description).trim();
+      if (!description || !request.includes(description) || !state.nodes.has(id)) return "need the student's exact description and a known item";
+      const ops = correction(state,id,description);
+      if (ops.length) {
+        written.push(description);
+        put(ops);
+        put(fileOne(world.snap().state,id));
+      }
+      return "context set";
+    }
     case "read": {
       const n = state.nodes.get(str(a.id));
       if (!n) return "no such id";
       const f = state.fields.get(n.id);
       const links = state.edges.filter((e) => e.from === n.id || e.to === n.id).slice(0, 12);
-      return JSON.stringify({ ...card(state, n), meta: n.meta, done: f?.get("done") === "1", links, text: n.text.slice(0, 1200) });
+      return JSON.stringify({ ...card(state, n), userContext: aboutOf(state,n), meta: n.meta, done: f?.get("done") === "1", links, text: n.text.slice(0, 1200) });
     }
     case "show": {
       const ids = real(list(a.ids));
@@ -294,8 +307,9 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       written.push(`${kind}: ${title}. ${str(a.text).slice(0, 600)}`);
       const id = `n:${batch}:${Math.random().toString(36).slice(2, 7)}`;
       const ops: Op[] = [{ op: "add", node: { id, kind, title, text: str(a.text).slice(0, 600), meta: {} } }, { op: "tag", node: id, tag: "kind/" + kind }];
-      for (const t of list(a.tags).map(tagName).filter(Boolean).slice(0, 6)) ops.push({ op: "tag", node: id, tag: t });
+      for (const t of list(a.tags).map(tagName).filter(Boolean).slice(0, 6)) ops.push({ op: "tag", node: id, tag: t, model:true });
       put(ops);
+      put(fileOne(world.snap().state,id));
       return "kept as " + id;
     }
     case "clear": {
@@ -363,19 +377,25 @@ export type Taken = { id: string; tags: string[]; asked: string[] };
 export async function take(world: World, node: Node, useModel = true): Promise<Taken> {
   const batch = "sort:" + node.id;
   world.commit("source", [{ op: "add", node }]);
-  let s = world.snap().state;
+  const s = world.snap().state;
   const sorted = sortNode(s, node);
   const tags = sorted.apply.map((p) => p.tag);
   let asked = sorted.ask.map((p) => p.tag);
   const topical = tags.some((t) => !t.startsWith("kind/"));
-  if (!topical && useModel && s.byTag.size > 0 && (node.title + node.text).trim().length > 12) {
+  if (!aboutOf(s,node) && !topical && useModel && s.byTag.size > 0 && (node.title + node.text).trim().length > 12) {
     try {
       const choice = await choose(world, s, node);
       for (const t of choice.sure) if (!tags.includes(t)) tags.push(t);
       asked = [...new Set([...asked, ...choice.maybe])].filter((t) => !tags.includes(t));
     } catch { /* no key, no network: the device's own guess stands and the rest waits as a question */ }
   }
-  const ops: Op[] = tags.map((t) => ({ op: "tag", node: node.id, tag: t }));
+  const current = world.snap().state;
+  if (aboutOf(current,node) !== aboutOf(s,node) || current.nodes.get(node.id) !== node) return {id:node.id,tags:[],asked:[]};
+  const allowed = (t:string) => !current.userUntagged.has(node.id + "\0" + t) && !current.tags.get(node.id)?.has(t);
+  asked = asked.filter(allowed);
+  const ops: Op[] = tags.filter(allowed).map(t => sorted.apply.some(p=>p.tag===t) ? filing(s,node,t) : {op:"tag",node:node.id,tag:t,model:true});
+  const modelAsk = asked.filter(t => !sorted.ask.some(p=>p.tag===t));
+  if (modelAsk.length) ops.push({op:"set",node:node.id,field:"modelAsk",value:modelAsk.join(" ")});
   if (asked.length) ops.push({ op: "set", node: node.id, field: "ask", value: asked.slice(0, 2).join(" ") });
   ops.push({ op: "set", node: node.id, field: "added", value: String(world.clock()) });
   world.commit("agent", ops, batch);
@@ -447,6 +467,6 @@ async function choose(world: World, s: State, node: Node): Promise<{ sure: strin
 export function rethink(world: World, around: string, batch: string): number {
   const { log, state } = world.snap();
   const moves = reorganise(state, around);
-  if (moves.length) world.commit("agent", moves.flatMap((m): Op[] => [untagOp(log, m.node, m.drop), { op: "tag", node: m.node, tag: m.add }]), batch);
+  if (moves.length) world.commit("agent", moves.flatMap((m): Op[] => [untagOp(log, m.node, m.drop), filing(state,state.nodes.get(m.node)!,m.add)]), batch);
   return moves.length;
 }

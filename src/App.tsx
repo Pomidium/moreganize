@@ -15,7 +15,8 @@ import { world, bringFile, currentBoard, setUi } from "./world.ts";
 type Status = { text: string; batch?: string; error?: boolean };
 
 export function App() {
-  const { state, index } = useStore();
+  const { state, index, associations, neural } = useStore();
+  const nextGroup = associations && [...associations.questions.values()].flat().filter(g=>g.ids.length>1).sort((a,b)=>b.ids.length-a.ids.length)[0];
   const board = field(state, "app", "board") || HOME;
   const [mode, setMode] = useState<"board" | "graph">("board");
   const [picked, setPicked] = useState<Picked>({ ink: [] });
@@ -155,6 +156,7 @@ export function App() {
   );
   const menu = (
     <>
+      {nextGroup && <MainMenu.Item onSelect={()=>setOpen(nextGroup.ids[0])}>Review #{nextGroup.tag} · {nextGroup.ids.length} items</MainMenu.Item>}
       <MainMenu.Item onSelect={() => commit("user", [{ op: "set", node: "app", field: "board", value: HOME }])}>Board: home</MainMenu.Item>
       {boards.map((b) => <MainMenu.Item key={b.id} onSelect={() => commit("user", [{ op: "set", node: "app", field: "board", value: b.id }])}>Board: {b.title}</MainMenu.Item>)}
       {notebooks.map((n) => <MainMenu.Item key={n.id} onSelect={() => openNotebook(n.id)}>Notebook: {titleOf(state, n)}</MainMenu.Item>)}
@@ -170,7 +172,7 @@ export function App() {
       <div className="stage">
         {mode === "board"
           ? <Board board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} top={ownRow ? null : top} menu={menu} grid={!!nb && paperOf(state, nb) === "grid"} />
-          : <Graph state={state} onPick={setOpen} top={ownRow ? null : top} />}
+          : <Graph key={neural === "ready" ? "semantic" : associations ? "reviewed" : "pending"} state={state} onPick={setOpen} top={ownRow ? null : top} />}
       </div>
       {ownRow && top}
       {due && <Due state={state} onClose={() => setDue(false)} onShow={showOnBoard} />}

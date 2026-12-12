@@ -1,3 +1,5 @@
+import type { Sample } from "../kernel/semantic.ts";
+import type { Associations, Review } from "../kernel/learn.ts";
 // The one place the event set lives while the app runs, and where it is kept on the device.
 import { appendEvents, recover } from "./alabaster.ts";
 export { putBlob, getBlob, blobKeys, dropBlob, exportDatabase } from "./alabaster.ts";
@@ -18,14 +20,103 @@ export const device: string = (() => {
 
 let log: Log = new Map();
 let counter = 0;
-let snapshot: { log: Log; state: State; index: Index; version: number } = fresh(0);
+let associations: Associations | undefined;
+let neural: 'pending' | 'ready' | 'off' | 'unavailable' | 'idle' = 'idle';
+let snapshot = fresh(0);
 const listeners = new Set<() => void>();
 
 function fresh(version: number) {
   const state = materialize(log);
-  return { log, state, index: buildIndex(state), version };
+  return { log, state, index: buildIndex(state), version, associations, neural };
 }
-function changed() {
+// Debounce bursts of mail, do not rescan the library for ink or board moves.
+let timer = 0, generation = 0, running = false;
+let worker: Worker | undefined;
+let semantic: Worker | undefined;
+export const semanticEnabled = () => localStorage.getItem('mg.semantic') !== 'off';
+export function enableSemantic(on:boolean) {
+  localStorage.setItem('mg.semantic',on?'on':'off');
+  if (!on) {
+    semantic?.terminate();
+    semantic=undefined;
+    indexedDB.deleteDatabase('moreganize-minilm-v1');
+  }
+  schedule();
+  snapshot={...snapshot,associations,neural};
+  for (const l of listeners) l();
+}
+// A separate, optional pass: never delay saving, syncing or the normal sorter.
+function suggestByMeaning(start:number,items:Sample[]) {
+  if (!semanticEnabled() || generation!==start || !associations) return;
+  if (items.length<2 && !semantic) return;
+  const publish = (status:typeof neural,matches?:Associations['matches']) => {
+    if (generation!==start || !associations) return;
+    neural=status;
+    if (matches) associations={...associations,matches};
+    snapshot={...snapshot,associations,neural};
+    for (const l of listeners) l();
+  };
+  try {
+    semantic ??= new Worker(new URL('./semantic.worker.ts',import.meta.url),{type:'module'});
+    semantic.onerror = () => { semantic?.terminate(); semantic=undefined; publish('unavailable'); };
+    semantic.onmessage = ({data}) => {
+      if (data.generation===start) publish(data.failed?'unavailable':'ready',data.matches);
+    };
+    semantic.postMessage({generation:start,items,matches:associations.matches});
+    publish('pending');
+  } catch { publish('unavailable'); }
+}
+function schedule() {
+  neural=semanticEnabled()?'idle':'off';
+  associations = undefined;
+  generation++;
+  clearTimeout(timer);
+  timer = window.setTimeout(() => {
+    if (running || !snapshot.state.nodes.size) return;
+    const start = generation;
+    running = true;
+    worker ??= new Worker(new URL('./learn.worker.ts', import.meta.url), {type:'module'});
+    worker.onerror = () => { running = false; worker?.terminate(); worker = undefined; };
+    worker.onmessage = ({data}: MessageEvent<Review & {items:Sample[]}>) => {
+      running = false;
+      if (generation !== start) { schedule(); return; }
+      const {ops,items,...result} = data;
+      associations = result;
+      if (ops.length) commit('agent',ops,'learn:'+crypto.randomUUID());
+      else {
+        snapshot = {...snapshot,associations};
+        for (const l of listeners) l();
+      }
+      suggestByMeaning(start,items);
+    };
+    const s = snapshot.state;
+    const fields = new Map([...s.fields].map(([id,f]) => [id,new Map([...f].filter(([k]) => k.startsWith('dismiss:') || ['about','aboutOverride','title','modelAsk','ask'].includes(k)))]));
+    worker.postMessage({state:{...s,fields,edges:[]},semantic:semanticEnabled()});
+  }, 350);
+}
+// Do not announce sync completion or mirror the log halfway through a filing pass.
+export function whenFiled(): Promise<void> {
+  if (associations || !snapshot.state.nodes.size) return Promise.resolve();
+  return new Promise((resolve,reject) => {
+    const done = () => {
+      if (!associations && snapshot.state.nodes.size) return;
+      clearTimeout(timeout);
+      listeners.delete(done);
+      resolve();
+    };
+    const timeout = window.setTimeout(() => {
+      listeners.delete(done);
+      reject(new Error("Items saved; filing has not finished yet."));
+    }, 15000);
+    listeners.add(done);
+  });
+}
+function changed(events?: Event[]) {
+  if (!events || events.some(e => {
+    if (e.batch?.startsWith('learn:')) return false;
+    if (e.op === 'set') return e.field.startsWith('dismiss:') || ['title','about','modelAsk'].includes(e.field);
+    return ['add','tag','untag','revert'].includes(e.op);
+  })) schedule();
   snapshot = fresh(snapshot.version + 1);
   for (const l of listeners) l();
 }
@@ -69,7 +160,7 @@ export function commit(actor: Actor, ops: Op[], batch?: string): Event[] {
   log = new Map(log);
   for (const e of events) log.set(e.id, e);
   keep(events);
-  changed();
+  changed(events);
   return events;
 }
 

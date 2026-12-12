@@ -8,7 +8,7 @@
     "dev": "node scripts/assets.mjs && vite",
     "build": "node scripts/assets.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test kernel/test.ts src/*.test.ts src/scanner/*.test.ts src/sources/*.test.ts reader/*.test.ts",
+    "test": "node --test kernel/test.ts kernel/*.test.ts src/*.test.ts src/scanner/*.test.ts src/sources/*.test.ts reader/*.test.ts && node checks/semantic.mjs",
     "assets": "node scripts/assets.mjs"
   },
   "dependencies": {
@@ -19,6 +19,7 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "fflate": "^0.8.4",
     "idb-keyval": "^6.3.0",
+    "onnxruntime-web": "1.22.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

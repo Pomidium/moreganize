@@ -25,3 +25,16 @@ export function handoff(tapped: boolean, link: string): boolean {
   window.open(link, "_blank", "noopener");
   return true;
 }
+
+// The embedding worker may read just this bundled asset, never a URL supplied
+// by a document or provider. Do not follow redirects or send credentials.
+export async function localWeights(): Promise<Uint8Array> {
+  const url = new URL('../assets/minilm/model.onnx', import.meta.url);
+  if (url.origin !== self.location.origin) throw Error('Local model only');
+  const response = await fetch(url, { mode:'same-origin', redirect:'error', credentials:'omit' });
+  if (!response.ok) throw Error('Local model unavailable');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+  if (Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('') !== 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1') throw Error('Unexpected model data');
+  return bytes;
+}

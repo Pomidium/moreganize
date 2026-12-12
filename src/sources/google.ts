@@ -1,8 +1,9 @@
 // The app's side of Google: signing in (in the browser, no server), and syncing on open and every few minutes.
 import { useSyncExternalStore } from "react";
+import type { Node } from "../../kernel/log.ts";
 import { take } from "../agent.ts";
 import { world } from "../world.ts";
-import { settings, request, now, mergeIn, blobKeys, getBlob, putBlob } from "../store.ts";
+import { settings, request, now, whenFiled, mergeIn, blobKeys, getBlob, putBlob } from "../store.ts";
 import { SCOPES } from "./parse.ts";
 import { syncSources, syncDrive, saveForHandIn, type Api, type Local } from "./sync.ts";
 import { bundleApi, isScriptUrl, type Bundle } from "./appsScript.ts";
@@ -96,6 +97,12 @@ const local: Local = {
 };
 
 let running = false;
+// The background review sees the whole import. Avoid a full local pass per item.
+async function intake(n: Node, useAI: boolean) {
+  if (useAI) return take(world,n,true);
+  world.commit("source", [{op:"add",node:n}, {op:"tag",node:n.id,tag:"kind/"+n.kind},
+    {op:"set",node:n.id,field:"added",value:String(world.clock())}]);
+}
 /** Through the user's own Apps Script: one question, one answer with everything, then the same sync as the other way. */
 async function syncByScript(): Promise<void> {
   const s = settings(), url = (s.googleScript ?? "").split("?")[0];
@@ -112,8 +119,9 @@ async function syncByScript(): Promise<void> {
     if (b.error) throw new Error(b.error === "wrong key" ? "The script has a different key. Copy the script from here again, paste it over the old one, and deploy a new version." : b.error);
     for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${/not enabled|disabled|permission|denied|403/i.test(why) ? "Google refused. On a school account this usually means the school's admin has not allowed it. " : ""}${why.slice(0, 200)}`);
     let budget = 12;
-    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => intake(n, !!settings().key && budget-- > 0) });
     problems.push(...got.errors);
+    await whenFiled();
   } catch (e) { problems.push(e instanceof Error ? (/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? "The script could not be reached. Check the address, and that access is set to Anyone (some schools do not allow that)." : e.message) : String(e)); }
   running = false;
   const at = new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -139,8 +147,9 @@ async function syncByReader(): Promise<void> {
     for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${why.slice(0, 200)}`);
     if (read && Date.now() - read > STALE) problems.push(bot() ? `The moreganize bot last read ${ago(Date.now() - read)}. Open its chat in Grok Bot: its "Daily school check" may be paused, it may be signed out of the school account, or its GitHub token may have run out. It says which, and what to do.` : `The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
     let budget = 12;
-    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => intake(n, !!settings().key && budget-- > 0) });
     problems.push(...got.errors);
+    await whenFiled();
   } catch (e) { problems.push(e instanceof Error ? (/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? "The reader: what it left could not be fetched. Check the network." : e.message) : String(e)); }
   running = false;
   set({ state: problems.length ? "trouble" : "ok", text: read ? "Read " + ago(Date.now() - read) : "Synced", problems });
@@ -160,8 +169,9 @@ export async function syncNow(): Promise<void> {
   if (missing.length) problems.push("Not allowed at sign-in: " + missing.join(", ") + ". Connect again and tick every box.");
   try {
     let budget = 12; // at most this many new things per sync are shown to the AI for filing; the rest are filed on the device
-    const got = await syncSources(api, world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    const got = await syncSources(api, world, { now: Date.now(), take: (n) => intake(n, !!settings().key && budget-- > 0) });
     problems.push(...got.errors);
+    await whenFiled();
   } catch (e) { problems.push(e instanceof Error ? e.message : String(e)); }
   try { await syncDrive(api, local); } catch (e) { problems.push(e instanceof Error ? e.message : String(e)); }
   running = false;

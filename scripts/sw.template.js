@@ -7,13 +7,17 @@ const CACHE = "moreganize-" + VERSION;
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    for (let i = 0; i < FILES.length; i += 8) {
-      await Promise.all(FILES.slice(i, i + 8).map(async (f) => {
+    // A missing optional model or a nearly full device must not prevent the base app installing.
+    const optional = f => /\/(model-|ort-wasm-|semantic\.worker-)/.test(f);
+    const files = FILES.filter(f => !optional(f));
+    for (let i = 0; i < files.length; i += 8) {
+      await Promise.all(files.slice(i, i + 8).map(async (f) => {
         const r = await fetch(f, { cache: "reload" });
         if (!r.ok) throw new Error("could not keep " + f);
         await cache.put(new URL(f, self.registration.scope).href, r);
       }));
     }
+    await Promise.allSettled(FILES.filter(optional).map(f => cache.add(new Request(f, { credentials:'omit', mode:'same-origin', redirect:'error' }))));
     await self.skipWaiting();
   })());
 });
