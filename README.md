@@ -67,6 +67,19 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
   says so without being asked. Things can be marked done, put off or dismissed.
 - A tag you remove from a card is never suggested for it again; dashed orange tags are questions, one tap to keep or drop.
 
+## Local storage and copies
+
+Open the updated app in **the same browser, profile and site** as before (on iPad, use the same Home Screen app).
+It imports existing events, pending changes and files automatically into a local Alabaster SQLite database. The old
+IndexedDB stores remain as a backup, not a destination for new writes. Close old tabs before updating; reload to
+see changes from another tab. If storage is full, free space elsewhere and retry. Don't clear this site's data:
+that removes both copies. The local database needs room for the old data plus the new file and working memory.
+
+In **Settings → Your data**, **Save Alabaster (.db)** downloads the database, including scans and uploaded files.
+Keep it private. For example, run `python3 alabaster.py --db moreganize-YYYY-MM-DD.db search biology` with the
+actual downloaded filename. The app doesn't open `.db` files: **Save a copy** and **Merge a copy** still use
+JSON events only. Neither download includes local settings or sign-in credentials.
+
 ## How it is built
 
 One set of events is stored; everything shown is computed from it. `DESIGN.md` has the objects, the ten laws, which

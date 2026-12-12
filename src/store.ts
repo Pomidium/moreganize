@@ -1,5 +1,6 @@
 // The one place the event set lives while the app runs, and where it is kept on the device.
-import { createStore, get, set, setMany, values, del, keys } from "idb-keyval";
+import { appendEvents, recover } from "./alabaster.ts";
+export { putBlob, getBlob, blobKeys, dropBlob, exportDatabase } from "./alabaster.ts";
 import { useSyncExternalStore } from "react";
 import { materialize, type Actor, type Event, type Log, type Op, type State } from "../kernel/log.ts";
 import { buildIndex, type Index } from "../kernel/find.ts";
@@ -8,13 +9,11 @@ import { request as gated } from "./gate.ts";
 import { address } from "./sources/reader.ts";
 import { keySig, type KeyCheck } from "./setup.ts";
 
-const eventsDb = createStore("moreganize-events", "events");
-const blobsDb = createStore("moreganize-blobs", "blobs");
-
 export const device: string = (() => {
   let d = localStorage.getItem("mg.device");
   if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem("mg.device", d); }
-  return d;
+  // Two tabs can see the same counter. Give each pen its own identity.
+  return d + "-" + crypto.randomUUID();
 })();
 
 let log: Log = new Map();
@@ -31,30 +30,33 @@ function changed() {
   for (const l of listeners) l();
 }
 
-// A change is first written, at once, to a small list that survives a sudden close (localStorage is immediate),
-// then to the device's database (which is not). The list is emptied as the database confirms.
+// One immutable recovery entry per write. A second tab may replay it safely;
+// neither tab can accidentally clear another batch when its own write finishes.
 const WAL = "mg.wal";
-let unconfirmed: Event[] = [];
 function keep(events: Event[]) {
-  unconfirmed = unconfirmed.concat(events);
-  try { localStorage.setItem(WAL, JSON.stringify(unconfirmed)); } catch { /* too big for the list: the database write below still happens */ }
-  void setMany(events.map((e) => [e.id, e] as [string, Event]), eventsDb).then(() => {
-    const done = new Set(events.map((e) => e.id));
-    unconfirmed = unconfirmed.filter((e) => !done.has(e.id));
-    try { if (unconfirmed.length) localStorage.setItem(WAL, JSON.stringify(unconfirmed)); else localStorage.removeItem(WAL); } catch { /* as above */ }
+  if (!events.length) return;
+  const key = WAL + "." + crypto.randomUUID();
+  try { localStorage.setItem(key, JSON.stringify(events)); } catch { /* large batch: still attempt the database write */ }
+  void appendEvents(events).then(() => localStorage.removeItem(key)).catch((error) => {
+    console.error(error);
+    window.alert("Could not save your changes. Keep this tab open and save a JSON copy in Settings before reloading.");
   });
 }
 
 export async function load(): Promise<void> {
-  const all = await values<Event>(eventsDb);
+  const pending: Event[] = [], journal = new Map<string, string>();
+  for (const key of Object.keys(localStorage)) if (key === WAL || key.startsWith(WAL + ".")) {
+    const text = localStorage.getItem(key);
+    if (text === null) continue;
+    const entries = JSON.parse(text);
+    if (!Array.isArray(entries) || entries.some((e) => !e?.id || !Array.isArray(e.stamp))) throw Error("Unreadable change list");
+    for (const e of entries) pending.push(e);
+    journal.set(key, text);
+  }
+  const all = await recover(pending);
+  for (const [key, text] of journal) if (localStorage.getItem(key) === text) localStorage.removeItem(key);
   log = new Map(all.map((e) => [e.id, e]));
-  let saved: Event[] = [];
-  try { saved = JSON.parse(localStorage.getItem(WAL) ?? "[]"); } catch { /* an unreadable list is dropped */ }
-  const lost = saved.filter((e) => e && e.id && !log.has(e.id)); // written to the list but not yet to the database when the app closed
-  for (const e of lost) log.set(e.id, e);
-  for (const e of log.values()) if (e.stamp[1] === device && e.stamp[0] > counter) counter = e.stamp[0];
   for (const e of log.values()) if (e.stamp[0] > counter) counter = e.stamp[0];
-  if (lost.length) keep(lost); else localStorage.removeItem(WAL);
   changed();
 }
 
@@ -77,7 +79,7 @@ export function mergeIn(events: Event[]): number {
   if (!add.length) return 0;
   log = new Map(log);
   for (const e of add) { log.set(e.id, e); if (e.stamp[0] > counter) counter = e.stamp[0]; }
-  void setMany(add.map((e) => [e.id, e] as [string, Event]), eventsDb);
+  keep(add);
   changed();
   return add.length;
 }
@@ -86,12 +88,6 @@ export const now = () => snapshot;
 export function useStore() {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => snapshot);
 }
-
-// Files (scans, uploads, board ink) are kept beside the events, by id.
-export const putBlob = (id: string, data: Blob | string) => set(id, data, blobsDb);
-export const getBlob = (id: string) => get<Blob | string>(id, blobsDb);
-export const blobKeys = () => keys<string>(blobsDb);
-export const dropBlob = (id: string) => del(id, blobsDb);
 
 // Settings stay on this device and are never synced: they hold the key.
 const DEFAULTS: Settings = { provider: "radius", baseUrl: "https://radius.pi.dev/v1", key: "", model: "claude-haiku-5-5", googleClientId: "" };

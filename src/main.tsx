@@ -12,7 +12,13 @@ window.EXCALIDRAW_ASSET_PATH = new URL("./", location.href).href; // the whitebo
 // An open handle on the running system, for tinkering from the console.
 window.moreganize = { ...store, ...w, google, readPictureSure, ask: (q: string) => ask(w.world, q), take: (n: Parameters<typeof take>[1]) => take(w.world, n) };
 
-void store.load().then(() => createRoot(document.getElementById("root")!).render(<App />)).then(() => google.start());
+void store.load().then(() => {
+  createRoot(document.getElementById("root")!).render(<App />);
+  google.start();
+}, (error) => {
+  console.error(error);
+  document.getElementById("root")!.textContent = "Could not open Moreganize. Keep your browser data, check free space and reload. " + String(error);
+});
 
 // Kept on the device so it opens with no network (only in the built app).
 if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("./sw.js").catch(() => {});

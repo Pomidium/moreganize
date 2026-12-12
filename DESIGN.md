@@ -57,7 +57,7 @@ Every file kept by hand is named here once. Folders: `kernel/` the core (no scre
 | src/agent.test.ts | the agent, the gate being the only door, suggested reminders | yes |
 | src/providers.ts | Radius, OpenAI-compatible, Anthropic | yes |
 | src/gate.ts | the only `fetch(` in the app (a test fails otherwise) | yes |
-| src/store.ts, world.ts | the device's copy of the events and files; the sealed frame for self-made tools | no |
+| src/store.ts, alabaster.ts/sql, world.ts | the device's copy of the events and files; the sealed frame for self-made tools | no |
 | src/Board.tsx, cards.ts | the whiteboard: ink is the user's, cards are drawn from the state and their moves are events | no |
 | src/scanner/scan.cpp, build.sh, BUILD.md | three C functions over OSS-DocumentScanner's core; builds core.js + core.wasm beside them (built, not edited; core.d.ts says what they hold) | - |
 | src/scanner/scan.ts, scan.test.ts | detect corners, flatten, clean (WebAssembly) | yes |
@@ -143,8 +143,26 @@ like everything else.
   model is asked only when the text has date words, may propose one, and it is kept only if its quote is the thing's
   own words, the quote holds the date, and the date is in the coming year. The user's tap on Add makes the reminder.
 
+## Device storage
+- `moreganize-alabaster` → `files` → `moreganize.db` in IndexedDB is one Alabaster v1 SQLite image.
+  `src/alabaster.sql` matches alabaster.py's SCHEMA. sql.js lacks FTS5; the CLI supports this schema by scanning.
+  Each `event` item's body is the event JSON. Each `blob` item's body records its id, form and applicable MIME type,
+  filename and modification time. Its `blobs.data` is the original bytes (UTF-8 for strings), zlib-compressed.
+  `size` and SHA-256 refer to uncompressed content. Paths use `moreganize:event/` or `moreganize:blob/` plus the
+  URL-encoded id. These items, not an auxiliary table, supply the log and files on every open.
+- Each open imports missing keys from `moreganize-events` and `moreganize-blobs` without modifying either store.
+  The Alabaster log records removals so consumed ink and deleted blobs stay gone. It replays `mg.wal` and individual
+  `mg.wal.*` change lists, clearing them only after success. Large batches can exceed localStorage and then rely
+  on the database write alone. A failed migration stops startup rather than presenting an empty board.
+- Per-tab pen ids prevent event collisions. Within a tab operations queue; across tabs the read, SQLite edit and
+  replacement are one IndexedDB transaction. Reload for another tab's edits. Full-file snapshots trade simplicity
+  and offline compatibility for memory and write cost proportional to database size. Large collections and real
+  iPad storage limits have not been tested. Settings and Google state stay separate.
+- `npm run build && node checks/alabaster.mjs` tests a fresh Chrome profile, including failure/retry, concurrent
+  writes, offline reload and CLI checks. Override `CHROME` and `ALABASTER` for the Chrome and alabaster.py paths.
+
 ## Offline and iPad
-- vite.config.ts writes dist/sw.js listing every file of the app (186 files, 27 MB: the whiteboard, fonts, scanner,
+- vite.config.ts writes dist/sw.js listing every file of the app (188 files, 27.8 MB: SQLite WASM, the whiteboard, fonts, scanner,
   recogniser and its English data). The worker answers only for the app's own address. Its `fetch` is the one outside
   src/gate.ts; requests to Google or the AI provider do not pass through it.
 - Pencil: Excalidraw turns on pen mode at the first pen stroke, after which fingers do not draw. Board.tsx adds

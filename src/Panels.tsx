@@ -5,7 +5,7 @@ import { readSuggestion, acceptOps, type Suggestion } from "./agent.ts";
 import { slug } from "../kernel/sort.ts";
 import { titleOf, aboutOf } from "../kernel/find.ts";
 import { describe, userFiled } from "./world.ts";
-import { commit, getBlob, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
+import { commit, getBlob, exportDatabase, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
 import { complete, PRESETS, type Settings } from "./providers.ts";
 import { when } from "./cards.ts";
 import { ConnectGoogle, HandIn } from "./Google.tsx";
@@ -180,9 +180,10 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
     try { const r = await tried(s, complete({ system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request)); setNote("It answered: " + (r.text || "(nothing)").slice(0, 60)); }
     catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
   };
-  const save = () => {
-    const blob = new Blob([JSON.stringify([...now().log.values()])], { type: "application/json" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "moreganize-" + new Date().toISOString().slice(0, 10) + ".json"; a.click();
+  const save = async (database = false) => {
+    const blob = database ? await exportDatabase() : new Blob([JSON.stringify([...now().log.values()])], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "moreganize-" + new Date().toISOString().slice(0, 10) + (database ? ".db" : ".json"); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   };
   const open = async (file?: File) => {
     if (!file) return;
@@ -220,7 +221,8 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
         <div data-part="google"><ConnectGoogle s={s} up={up} /></div>
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>
         <div className="row" style={{ marginTop: 6 }}>
-          <button className="btn" onClick={save}>Save a copy</button>
+          <button className="btn" onClick={() => void save()}>Save a copy</button>
+          <button className="btn" onClick={() => void save(true).catch(() => setNote("Could not save the database."))}>Save Alabaster (.db)</button>
           <label className="btn" style={{ margin: 0 }}>Merge a copy<input type="file" accept="application/json" hidden onChange={(e) => void open(e.target.files?.[0])} /></label>
         </div>
       </div>
