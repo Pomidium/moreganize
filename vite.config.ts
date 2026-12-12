@@ -3,6 +3,15 @@ import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+
+/** Where this copy of the app is published (GitHub Pages of its own repository), or "" when it has no such place. */
+function published(): string {
+  try {
+    const m = /github\.com[:/]([^/]+)\/([^/\s]+?)(?:\.git)?\s*$/.exec(execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    return m ? `https://${m[1].toLowerCase()}.github.io/${m[2]}/` : "";
+  } catch { return ""; }
+}
 
 /** After the build: write dist/sw.js with the list of every file the app needs, so it opens with no network. */
 function offline(): Plugin {
@@ -24,4 +33,4 @@ function offline(): Plugin {
   };
 }
 
-export default defineConfig({ base: "./", plugins: [react(), offline()], build: { target: "es2022", chunkSizeWarningLimit: 4000 } });
+export default defineConfig({ base: "./", define: { __PUBLISHED__: JSON.stringify(published()) }, plugins: [react(), offline()], build: { target: "es2022", chunkSizeWarningLimit: 4000 } });

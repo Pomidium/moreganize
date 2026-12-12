@@ -137,7 +137,7 @@ async function syncByReader(): Promise<void> {
     read = b.read ?? 0;
     if (b.error) throw new Error("The reader: " + b.error);
     for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${why.slice(0, 200)}`);
-    if (read && Date.now() - read > STALE) problems.push(bot() ? `The moreganize bot last read ${ago(Date.now() - read)}. Its "Daily school check" routine in Grok Bot may be paused, or waiting for you.` : `The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
+    if (read && Date.now() - read > STALE) problems.push(bot() ? `The moreganize bot last read ${ago(Date.now() - read)}. Open its chat in Grok Bot: its "Daily school check" may be paused, it may be signed out of the school account, or its GitHub token may have run out. It says which, and what to do.` : `The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
     let budget = 12;
     const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
     problems.push(...got.errors);

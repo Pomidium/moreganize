@@ -21,10 +21,16 @@ export default async function (page, shot) {
   await page.click(".main-menu-trigger"); await wait(300);
   await page.evaluate(() => [...document.querySelectorAll(".dropdown-menu-item")].find((b) => b.textContent.includes("Settings"))?.click()); await wait(400);
   await page.evaluate(() => [...document.querySelectorAll(".connect .ways button")].find((b) => b.textContent === "Grok Bot").click()); await wait(400);
-  const steps = await page.evaluate(() => ({ n: document.querySelectorAll(".connect ol li").length, on: [...document.querySelectorAll(".connect .ways .on")].map((b) => b.textContent).join(), local: document.querySelector(".connect ol .problem")?.textContent ?? "" }));
-  check("Grok Bot is a way of its own, with its four steps; opened from this Mac, it says the Bot cannot fetch its tool from here", steps.n === 4 && steps.on === "Grok Bot" && /web address/.test(steps.local), JSON.stringify(steps));
-  await page.type('.connect input[aria-label="bot code"]', code); await wait(200);
-  await page.evaluate(() => [...document.querySelectorAll(".connect button")].find((b) => b.textContent === "Check and sync").click()); await wait(1500);
+  await page.evaluate(() => { window.__copied = ""; navigator.clipboard.writeText = async (t) => { window.__copied = t; }; });
+  await page.evaluate(() => [...document.querySelectorAll(".connect ol button")].find((b) => /first message/.test(b.textContent)).click()); await wait(300);
+  const steps = await page.evaluate(() => ({ n: document.querySelectorAll(".connect ol li").length, on: [...document.querySelectorAll(".connect .ways .on")].map((b) => b.textContent).join(), stuck: document.querySelector(".connect ol .problem")?.textContent ?? "",
+    next: document.querySelector(".connect ol li:nth-child(2)")?.textContent ?? "", tool: /Download (\S+) to/.exec(window.__copied)?.[1] ?? "", links: [...document.querySelectorAll(".connect ol a")].map((a) => new URL(a.href).host).join() }));
+  check("Grok Bot is a way of its own, with four steps and no dead end: opened on this Mac, the first message still copies, naming the tool where the app is published, and says what to do next", steps.n === 4 && steps.on === "Grok Bot" && !steps.stuck && /^https:\/\/[\w-]+\.github\.io\/moreganize\/grokbot\.mjs$/.test(steps.tool) && /Copied.*Now paste it into the Bot's chat/.test(steps.next) && steps.links === "grok.com,github.com", JSON.stringify(steps));
+  // pasted the way the Bot says it, inside a sentence: kept clean, and synced with nothing else pressed
+  await page.evaluate((text) => { const i = document.querySelector('.connect input[aria-label="bot code"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, text); i.dispatchEvent(new Event("input", { bubbles: true })); }, `Paste this into moreganize: \`${code}\`.`);
+  await wait(1700);
+  const kept = await page.evaluate(() => document.querySelector('.connect input[aria-label="bot code"]').value);
+  check("the code pasted inside the Bot's sentence is kept clean, and syncs by itself", kept === code, kept.slice(0, 12) + "…");
   const a = await page.evaluate(() => { const s = window.moreganize.now().state; return { said: document.querySelector(".connect .row .hint")?.textContent, kinds: [...s.nodes.values()].map((n) => n.kind + ":" + n.title).filter((k) => /^(assignment|email):/.test(k)).sort(), line: document.querySelector('[data-line="google"] .say')?.textContent }; });
   await shot("g0-grokbot");
   check("the code pasted: what the Bot left is fetched, opened and filed, and its age said", a.kinds.join() === "assignment:Cell diagram,email:Lab moved" && /Read 2 hours ago/.test(a.said ?? "") && /your moreganize Bot in Grok Bot/.test(a.line ?? ""), JSON.stringify(a));

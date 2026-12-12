@@ -190,7 +190,7 @@ There are four ways in, chosen in Settings; all stay built and one is in use (`g
   The Bot only brings things in. The app does not ask it: asking stays with the AI provider, and the gate knows no
   address of the Bot's. (Asking through its webhook was built and taken out: each step of an answer was a whole run.)
   Checked: grokbot.test.ts (the tool run as the Bot runs it against a stand-in GitHub, through sync and through
-  the same code the next day); checks/grokbot-steps.mjs (the app in a browser: 5 of 5); the tool against the real GitHub
+  the same code the next day); checks/grokbot-steps.mjs (the app in a browser: 6 of 6); the tool against the real GitHub
   (gist made, day opened by the app's code, gist deleted). Not checked: Grok Bot itself (whether the Bot follows the message, what its computer has,
   whether a token given by a secret card reaches the tool).
 Checked only against stand-ins: the real script text is run in Node and in the browser check with Google's script

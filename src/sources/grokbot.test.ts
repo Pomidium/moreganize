@@ -13,7 +13,7 @@ import { toRead } from "../../public/grokbot.mjs";
 import { syncSources } from "./sync.ts";
 import { bundleApi } from "./appsScript.ts";
 import { parseCode, unseal, sealedIn } from "./reader.ts";
-import { firstMessage } from "./grokbot.ts";
+import { firstMessage, codeIn, TOKEN } from "./grokbot.ts";
 import { PRESETS } from "../providers.ts";
 import { reminders } from "../../kernel/rules.ts";
 import { take } from "../agent.ts";
@@ -69,6 +69,10 @@ test("a part the bot did not read is said, never taken as nothing there", () => 
 test("the first message names the tool, the limits and the daily routine, and nothing about being asked by the app", () => {
   const m = firstMessage("https://example.org/app/grokbot.mjs", "America/New_York");
   for (const part of ["https://example.org/app/grokbot.mjs", "America/New_York", "Never open a mail", "Never do my schoolwork", "Daily school check", "Gists: read and write", "grokbot.mjs leave"]) assert.ok(m.includes(part), part);
+  assert.ok(m.includes(TOKEN) && new URL(TOKEN).searchParams.get("gists") === "write" && [...new URL(TOKEN).searchParams.keys()].join() === "name,description,expires_in,gists", "the token's form comes filled in: Gists, and no other permission");
+  const code = "mg1.0123456789abcdef0123456789abcdef." + "k".repeat(43);
+  for (const pasted of [code, `  ${code}\n`, `Paste this into moreganize: \`${code}\`.`, `"${code}"`]) assert.equal(codeIn(pasted), code, pasted);
+  assert.equal(codeIn(" mg1.half "), "mg1.half", "half a code stays as typed, to be said to be half");
   for (const gone of ["webhook", "grokbot.mjs answer", "APP ANSWER"]) assert.ok(!m.includes(gone), gone);
   assert.deepEqual(Object.keys(PRESETS), ["radius", "openai", "anthropic"], "the bot is not something the app asks");
 });

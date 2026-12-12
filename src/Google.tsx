@@ -4,8 +4,9 @@ import { handoff } from "./gate.ts";
 import { prepare, connect, disconnect, syncNow, handIn, signedIn, useGoogle, way } from "./sources/google.ts";
 import { scriptFor, MANIFEST, isScriptUrl } from "./sources/appsScript.ts";
 import { parseCode } from "./sources/reader.ts";
-import { firstMessage } from "./sources/grokbot.ts";
+import { firstMessage, codeIn, TOKEN, GET } from "./sources/grokbot.ts";
 import type { Settings } from "./providers.ts";
+declare const __PUBLISHED__: string; // where this copy of the app is on the web (vite.config.ts)
 
 /** The small status in the top bar. */
 export function GoogleStatus() {
@@ -29,8 +30,11 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
   const copy = (what: string, text: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(what), () => setCopied("")); };
   const pick = (w: "script" | "cloud" | "reader" | "off", googleBot = false) => { up({ googleWay: w, googleBot }); window.setTimeout(() => void syncNow(), 50); };
   const byBot = chosen === "reader" && !!s.googleBot;
-  const tool = new URL("grokbot.mjs", location.href.split(/[?#]/)[0]).href; // served with the app, wherever the app is
+  // The Bot fetches its tool from where the app is on the web. Opened on this Mac, that is where the app is published.
   const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const tool = local ? (__PUBLISHED__ ? __PUBLISHED__ + "grokbot.mjs" : "") : new URL("grokbot.mjs", location.href.split(/[?#]/)[0]).href;
+  // a whole code, however it was pasted, is kept clean and tried at once
+  const code = (pasted: string) => { const c = codeIn(pasted); up({ googleReader: c }); if (parseCode(c) && c !== s.googleReader) window.setTimeout(() => void syncNow(), 50); };
   return (
     <section className="connect">
       <label><span className="label">Google: mail, Classroom, calendar</span></label>
@@ -94,12 +98,12 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
         <>
           <div className="hint">A Bot named <b>moreganize</b> in Grok Bot. It has a computer of its own in the cloud: you sign it in to the school account once, and every day it reads Classroom (assignments, due dates) and your inbox list (sender, subject, first lines), and leaves that, sealed, for this app. It needs no Mac left on. It only brings things in: what you ask in this app is still answered by your AI key. You can talk to the Bot itself in Grok Bot. It reads; it is told never to send, turn in or open a mail.</div>
           <ol>
-            <li>In Grok Bot, choose <b>New Bot</b> and name it <b>moreganize</b>.</li>
-            <li><button className="btn" disabled={local} onClick={() => copy("bot", firstMessage(tool, Intl.DateTimeFormat().resolvedOptions().timeZone))}>{copied === "bot" ? "Copied" : "Copy its first message"}</button> and send it to the Bot. {local && <span className="problem">Open the app from its web address to copy this: the Bot fetches its tool from there, and cannot reach this Mac.</span>}</li>
-            <li>Do what it asks: a GitHub token that can only use Gists (it leaves the sealed text in a secret gist), and signing in to your <b>school</b> account on its computer.</li>
-            <li>It reads once and tells you a <b>code</b>. Paste it below, here and on every device.</li>
+            <li>Open Grok Bot (<a href={GET} target="_blank" rel="noreferrer">get it here</a> if you do not have it), choose <b>New Bot</b>, and name it <b>moreganize</b>.</li>
+            <li><button className="btn" disabled={!tool} onClick={() => copy("bot", firstMessage(tool, Intl.DateTimeFormat().resolvedOptions().timeZone))}>{copied === "bot" ? "Copied ✓" : "Copy its first message"}</button> {copied === "bot" ? <b>Now paste it into the Bot's chat and send it.</b> : "then paste it into the Bot's chat and send it."} {!tool && <span className="problem">This copy of the app has never been put online, and the Bot fetches its tool from there: double-click Publish moreganize first.</span>}</li>
+            <li>The Bot asks you for two things, one at a time. A <b>GitHub token</b>: it gives you a link (<a href={TOKEN} target="_blank" rel="noreferrer">this one</a>) to a form already filled in; press <b>Generate token</b> at the bottom and give the Bot what it shows. Then <b>signing in</b> to your <b>school</b> account on the Bot's computer, when it hands it to you.</li>
+            <li>It reads once (a few minutes) and gives you a <b>code</b>. Paste it below, here and on every device: it syncs as soon as it is whole.</li>
           </ol>
-          <input className="field" value={s.googleReader ?? ""} onChange={(e) => up({ googleReader: e.target.value.trim() })} placeholder="mg1.…" autoCapitalize="none" autoCorrect="off" aria-label="bot code" />
+          <input className="field" value={s.googleReader ?? ""} onChange={(e) => code(e.target.value)} placeholder="mg1.…" autoCapitalize="none" autoCorrect="off" aria-label="bot code" />
           {!!s.googleReader && !parseCode(s.googleReader) && <div className="hint problem">That is not a whole code: it starts with mg1. and has two more parts.</div>}
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn" disabled={!parseCode(s.googleReader ?? "")} onClick={() => void syncNow()}>Check and sync</button>
