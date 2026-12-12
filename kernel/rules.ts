@@ -64,6 +64,11 @@ export function classify(method: string, url: string, modelHost: string, script 
   if (script && m === "GET" && u.host === "script.google.com" && /^\/macros\/s\/[\w-]+\/exec$/.test(u.pathname) && u.origin + u.pathname === script.split("?")[0]) return "read";
   // what the reader on the user's own Mac left for the app (sealed; one address, only asked): a read
   if (script && m === "GET" && u.host === "api.github.com" && /^\/gists\/[0-9a-f]{20,40}$/.test(u.pathname) && !u.search && u.href === script) return "read";
+  // the moreganize bot's reply to one question, left sealed in that same gist (one file, only asked): a read
+  if (script && m === "GET" && u.host === "gist.githubusercontent.com" && /^\?t=\d+$/.test(u.search || "?t=0")) {
+    const at = /^https:\/\/api\.github\.com\/gists\/([0-9a-f]{20,40})$/.exec(script), f = /^\/raw\/([0-9a-f]{20,40})\/answer-[A-Za-z0-9_-]{6,40}\.txt$/.exec(u.pathname);
+    if (at && f && at[1] === f[1]) return "read";
+  }
   const google = u.host === "www.googleapis.com" || u.host.endsWith(".googleapis.com");
   if (!google) return "reach";
   const p = u.pathname;

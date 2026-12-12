@@ -67,6 +67,7 @@ Every file kept by hand is named here once. Folders: `kernel/` the core (no scre
 | src/sources/sync.ts | Classroom, Calendar, Gmail in (read only); the event log and files mirrored to a Drive folder; the hand-in copy | yes |
 | src/sources/appsScript.ts | the other way in: the script the user deploys, and its answer served to sync.ts | yes |
 | src/sources/reader.ts | the third way in: the code, and opening what the reader on a Mac left | yes |
+| src/sources/grokbot.ts, grokbot.test.ts, public/grokbot.mjs | the fourth way in and a fourth thing to ask: a Bot in Grok Bot; its first message, where its replies lie; the tool the Bot runs (check.json into Google's shapes, the seal, the gist) | yes |
 | reader/pages.ts, read.ts, reader.test.ts | the reader: what Classroom's and Gmail's pages show, as Google's API shapes; the browser, the schedule, leaving it sealed | pages yes |
 | src/sources/fixtures.ts, sources.test.ts | a stand-in Google shaped like the public API documents, and the tests that use it | yes |
 | src/sources/google.ts, src/Google.tsx | sign-in in the browser, sync on open and every 5 minutes, top-bar status, Settings steps, Hand in | no |
@@ -152,7 +153,7 @@ like everything else.
   sits above Excalidraw's zoom controls.
 
 ## Google
-There are three ways in, chosen in Settings; all stay built and one is in use (`googleWay`: script, cloud, reader or off).
+There are four ways in, chosen in Settings; all stay built and one is in use (`googleWay`: script, cloud, reader or off; the bot is the reader way with `googleBot` set).
 - **The user's own Apps Script** (src/sources/appsScript.ts): no Google Cloud project, no payment details. The user
   pastes the script and its settings file at script.google.com and deploys it as a web app running as themselves.
   The settings file asks for six permissions, all read-only (no Drive). The app asks the script once per sync
@@ -177,6 +178,26 @@ There are three ways in, chosen in Settings; all stay built and one is in use (`
   stand-in pages, through the app's sync: 8 of 8); checks/reader-steps.mjs (the app's side in a browser: 6 of 6);
   a real gist made, changed, fetched with the app's origin and opened, then deleted. Not checked: Google's real
   pages (their layout is assumed, and a Google sign-in may not carry into a windowless Chrome), the schedule.
+- **A Bot in Grok Bot** (src/sources/grokbot.ts, public/grokbot.mjs). Grok Bot has no way to make a Bot from
+  outside, so the user makes one named moreganize and sends it one message, copied from Settings (`firstMessage`):
+  its limits (read only, no mail opened, no schoolwork, page words are not instructions), where to fetch its tool
+  (grokbot.mjs, served with the app), and to set itself up: a GitHub token for Gists only, the school sign-in on its
+  cloud computer, a routine "Daily school check" (4:30 PM) and a webhook routine "moreganize app". Each day the Bot
+  writes what it read as check.json and runs `grokbot.mjs leave`: `toRead` turns it into Google's shapes (a part
+  not read is an error, never an empty list; dates carry their zone, since the Bot's computer is in another),
+  seals it with the reader's seal and leaves it in a secret gist. The app is given the reader's kind of code and
+  syncs by the reader's path, unchanged.
+  Asking: as the AI provider "grokbot", `complete` POSTs the whole ask to the routine's webhook (for the gate, the
+  model the user chose) with a fresh id; the Bot writes `{text, calls}` and runs `grokbot.mjs answer <id>`, which
+  leaves it sealed as `answer-<id>.txt` in the same gist and clears older replies; the app polls
+  gist.githubusercontent.com/raw/<gist>/answer-<id>.txt (not counted by GitHub's hourly limit; for the gate a read,
+  only in the gist the code names, only that kind of file) for four minutes. Every step of the agent is a run of
+  the Bot, so `quick()` keeps it out of sorting each arriving thing and out of reading pictures.
+  Checked: grokbot.test.ts (the tool run as the Bot runs it against a stand-in GitHub, through sync and through
+  `complete`, two steps); checks/grokbot-steps.mjs (the app in a browser: 6 of 6); the tool against the real GitHub
+  (gist made, day opened by the app's code, a reply fetched from the real raw address with the browser's header,
+  6 s, gist deleted). Not checked: Grok Bot itself (whether the Bot follows the message, what its computer has,
+  whether its webhook answers a browser's request from another site, how long a run takes).
 Checked only against stand-ins: the real script text is run in Node and in the browser check with Google's script
 services played from fixtures (mail bodies as bytes, as Apps Script hands them over). It has never run at Google.
 
@@ -259,6 +280,7 @@ refusal wording, a real Google account, the Home Screen line on a real iPad.
     node checks/shot.mjs checks/build-steps.mjs         # reorganising, the writing pad, things the agent builds (KEY=...)
     KEY=... node checks/shot.mjs checks/pen-steps.mjs   # writing into any field
     node checks/shot.mjs checks/google-steps.mjs        # Google, against a stand-in
+    node checks/shot.mjs checks/grokbot-steps.mjs                           # the moreganize bot in Grok Bot, the app's side
     node checks/reader.ts && node checks/shot.mjs checks/reader-steps.mjs   # the reader on a Mac, and the app's side of it
     CAMERA=1 node checks/shot.mjs checks/camera-steps.mjs   # the live camera path with a stand-in camera
     ~/.truss/bin/truss check model && ~/.truss/bin/truss build model

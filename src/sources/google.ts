@@ -6,6 +6,7 @@ import { settings, request, now, mergeIn, blobKeys, getBlob, putBlob } from "../
 import { SCOPES } from "./parse.ts";
 import { syncSources, syncDrive, saveForHandIn, type Api, type Local } from "./sync.ts";
 import { bundleApi, isScriptUrl, type Bundle } from "./appsScript.ts";
+import { quick } from "../providers.ts";
 import { parseCode, address, unseal, sealedIn, ago, STALE } from "./reader.ts";
 
 /** Which way Google is reached. Both stay built; one is in use. */
@@ -112,7 +113,7 @@ async function syncByScript(): Promise<void> {
     if (b.error) throw new Error(b.error === "wrong key" ? "The script has a different key. Copy the script from here again, paste it over the old one, and deploy a new version." : b.error);
     for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${/not enabled|disabled|permission|denied|403/i.test(why) ? "Google refused. On a school account this usually means the school's admin has not allowed it. " : ""}${why.slice(0, 200)}`);
     let budget = 12;
-    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, quick(settings()) && budget-- > 0) });
     problems.push(...got.errors);
   } catch (e) { problems.push(e instanceof Error ? (/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? "The script could not be reached. Check the address, and that access is set to Anyone (some schools do not allow that)." : e.message) : String(e)); }
   running = false;
@@ -121,6 +122,7 @@ async function syncByScript(): Promise<void> {
 }
 
 /** Through the reader on the user's Mac: fetch what it last left, open it with the key in the code, then the same sync. */
+const bot = () => !!settings().googleBot;
 async function syncByReader(): Promise<void> {
   const code = parseCode(settings().googleReader ?? "");
   if (!code) return set({ state: "off", text: "", problems: [] });
@@ -130,15 +132,15 @@ async function syncByReader(): Promise<void> {
   let read = 0;
   try {
     const r = await request(address(settings().googleReader ?? ""));
-    if (!r.ok) throw new Error(r.status === 404 ? "The reader: nothing is at that code's address. Run Connect school account on the Mac again and paste the new code." : `The reader: its address answered ${r.status}.`);
+    if (!r.ok) throw new Error(r.status === 404 ? (bot() ? "The moreganize bot: nothing is at that code's address. Ask the bot for its code again and paste it." : "The reader: nothing is at that code's address. Run Connect school account on the Mac again and paste the new code.") : `The reader: its address answered ${r.status}.`);
     let b;
     try { b = await unseal(code.key, sealedIn(await r.json())); } catch (e) { throw new Error("The reader: " + (e instanceof Error && /reader/.test(e.message) ? e.message : "what it left does not open with this code. Paste the code again, whole.")); }
     read = b.read ?? 0;
     if (b.error) throw new Error("The reader: " + b.error);
     for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${why.slice(0, 200)}`);
-    if (read && Date.now() - read > STALE) problems.push(`The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
+    if (read && Date.now() - read > STALE) problems.push(bot() ? `The moreganize bot last read ${ago(Date.now() - read)}. Its "Daily school check" routine in Grok Bot may be paused, or waiting for you.` : `The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
     let budget = 12;
-    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => take(world, n, quick(settings()) && budget-- > 0) });
     problems.push(...got.errors);
   } catch (e) { problems.push(e instanceof Error ? (/Failed to fetch|NetworkError|Load failed/i.test(e.message) ? "The reader: what it left could not be fetched. Check the network." : e.message) : String(e)); }
   running = false;
@@ -159,7 +161,7 @@ export async function syncNow(): Promise<void> {
   if (missing.length) problems.push("Not allowed at sign-in: " + missing.join(", ") + ". Connect again and tick every box.");
   try {
     let budget = 12; // at most this many new things per sync are shown to the AI for filing; the rest are filed on the device
-    const got = await syncSources(api, world, { now: Date.now(), take: (n) => take(world, n, !!settings().key && budget-- > 0) });
+    const got = await syncSources(api, world, { now: Date.now(), take: (n) => take(world, n, quick(settings()) && budget-- > 0) });
     problems.push(...got.errors);
   } catch (e) { problems.push(e instanceof Error ? e.message : String(e)); }
   try { await syncDrive(api, local); } catch (e) { problems.push(e instanceof Error ? e.message : String(e)); }

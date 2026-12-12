@@ -4,6 +4,7 @@ import { handoff } from "./gate.ts";
 import { prepare, connect, disconnect, syncNow, handIn, signedIn, useGoogle, way } from "./sources/google.ts";
 import { scriptFor, MANIFEST, isScriptUrl } from "./sources/appsScript.ts";
 import { parseCode } from "./sources/reader.ts";
+import { firstMessage } from "./sources/grokbot.ts";
 import type { Settings } from "./providers.ts";
 
 /** The small status in the top bar. */
@@ -26,7 +27,10 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
   // the script's key is made up here, once, and written into the script that is copied
   useEffect(() => { if (chosen === "script" && !s.googleSecret) up({ googleSecret: Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => "abcdefghijklmnopqrstuvwxyz0123456789"[n % 36]).join("") }); }, [chosen, s.googleSecret]);
   const copy = (what: string, text: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(what), () => setCopied("")); };
-  const pick = (w: "script" | "cloud" | "reader" | "off") => { up({ googleWay: w }); window.setTimeout(() => void syncNow(), 50); };
+  const pick = (w: "script" | "cloud" | "reader" | "off", googleBot = false) => { up({ googleWay: w, googleBot }); window.setTimeout(() => void syncNow(), 50); };
+  const byBot = chosen === "reader" && !!s.googleBot;
+  const tool = new URL("grokbot.mjs", location.href.split(/[?#]/)[0]).href; // served with the app, wherever the app is
+  const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   return (
     <section className="connect">
       <label><span className="label">Google: mail, Classroom, calendar</span></label>
@@ -34,7 +38,8 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
       <div className="ways">
         <button className={"btn" + (chosen === "script" ? " on" : "")} onClick={() => pick("script")}>Your own script</button>
         <button className={"btn" + (chosen === "cloud" ? " on" : "")} onClick={() => pick("cloud")}>Google Cloud ID</button>
-        <button className={"btn" + (chosen === "reader" ? " on" : "")} onClick={() => pick("reader")}>Reader on a Mac</button>
+        <button className={"btn" + (chosen === "reader" && !byBot ? " on" : "")} onClick={() => pick("reader")}>Reader on a Mac</button>
+        <button className={"btn" + (byBot ? " on" : "")} onClick={() => pick("reader", true)}>Grok Bot</button>
         <button className={"btn" + (chosen === "off" ? " on" : "")} onClick={() => pick("off")}>Not connected</button>
       </div>
 
@@ -85,7 +90,27 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
         </>
       )}
 
-      {chosen === "reader" && (
+      {byBot && (
+        <>
+          <div className="hint">A Bot named <b>moreganize</b> in Grok Bot. It has a computer of its own in the cloud: you sign it in to the school account once, and every day it reads Classroom (assignments, due dates) and your inbox list (sender, subject, first lines), and leaves that, sealed, for this app. It needs no Mac left on. You can talk to it in Grok Bot, and here too (step 5). It reads; it is told never to send, turn in or open a mail.</div>
+          <ol>
+            <li>In Grok Bot, choose <b>New Bot</b> and name it <b>moreganize</b>.</li>
+            <li><button className="btn" disabled={local} onClick={() => copy("bot", firstMessage(tool, Intl.DateTimeFormat().resolvedOptions().timeZone))}>{copied === "bot" ? "Copied" : "Copy its first message"}</button> and send it to the Bot. {local && <span className="problem">Open the app from its web address to copy this: the Bot fetches its tool from there, and cannot reach this Mac.</span>}</li>
+            <li>Do what it asks: a GitHub token that can only use Gists (it leaves the sealed text in a secret gist), and signing in to your <b>school</b> account on its computer.</li>
+            <li>It reads once and tells you a <b>code</b>. Paste it below, here and on every device.</li>
+            <li>To ask it from this app: open its <b>moreganize app</b> routine in Grok Bot, and above, under <b>AI provider</b>, choose <i>The moreganize bot in Grok Bot</i>; paste the routine's webhook URL into <b>Address</b> and its key into <b>API key</b>.</li>
+          </ol>
+          <input className="field" value={s.googleReader ?? ""} onChange={(e) => up({ googleReader: e.target.value.trim() })} placeholder="mg1.…" autoCapitalize="none" autoCorrect="off" aria-label="bot code" />
+          {!!s.googleReader && !parseCode(s.googleReader) && <div className="hint problem">That is not a whole code: it starts with mg1. and has two more parts.</div>}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="btn" disabled={!parseCode(s.googleReader ?? "")} onClick={() => void syncNow()}>Check and sync</button>
+            <span className="hint" style={{ margin: 0 }}>{g.state === "ok" || g.state === "trouble" || g.state === "syncing" ? g.text : ""}</span>
+          </div>
+          <div className="hint">The code opens what the Bot left: keep it to yourself. This device gets what the Bot last read, once a day; ask the Bot in Grok Bot to check now when you want it sooner.</div>
+        </>
+      )}
+
+      {chosen === "reader" && !byBot && (
         <>
           <div className="hint">For a school that allows neither of the other ways. A small reader on your own Mac looks at Classroom and your inbox in a browser signed in to the school account, every half hour while the Mac is awake, and leaves what it read, sealed, for this app. Your login stays on the Mac. It reads assignments and their due dates, and each mail's sender, subject and first lines; not the calendar.</div>
           <ol>

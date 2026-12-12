@@ -26,7 +26,7 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
 
 - **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. A small, fast model is enough. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.
-- **Google** (mail, Classroom, calendar), three ways, all read-only; Settings walks through each:
+- **Google** (mail, Classroom, calendar), four ways, all read-only; Settings walks through each:
   - *Your own script*: paste a small script into script.google.com and deploy it. No Google Cloud, no payment details.
   - *Google Cloud client ID*: also backs your data up to a `moreganize` folder in your Drive. Some accounts are asked
     for payment details; someone else can make the ID for you.
@@ -36,6 +36,14 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
     lines) with no window, and leaves it sealed for the app; other devices get what the Mac last read.
     `Disconnect school account.command` undoes all of it. It needs the GitHub CLI signed in (that is where the sealed
     text is left) and has not yet been run against a real school account.
+  - *Grok Bot*: a Bot named **moreganize** in [Grok Bot](https://grok.com/product/bot), which has a computer of its
+    own in the cloud, so no Mac has to stay on. In Grok Bot make a new Bot called moreganize, then in the app's
+    Settings → Google → Grok Bot copy its first message and send it to the Bot. It asks you for a GitHub token that
+    can only use Gists and for a sign-in to the school account on its computer, reads Classroom and the inbox list
+    once a day (4:30 PM), and tells you a code to paste into the app. You can talk to it in Grok Bot; to make it what
+    answers inside the app as well, choose *The moreganize bot in Grok Bot* as the AI provider and paste the webhook
+    URL and key of its "moreganize app" routine. Answers that way take a minute or more, and it cannot read
+    handwriting. Checked against a stand-in Grok Bot and the real GitHub; not yet run with a real Bot.
   - Or not connected: add things with Scan and + Add.
 - **Where keys live.** In this browser on this device only. They are never synced, and never in this repository.
 

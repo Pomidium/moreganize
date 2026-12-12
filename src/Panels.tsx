@@ -216,6 +216,7 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
         <label><span className="label">API key</span><input className="field" type="password" value={s.key} onChange={(e) => up({ key: e.target.value.trim() })} placeholder="paste your key" autoComplete="off" /></label>
         <label><span className="label">Model</span><input className="field" value={s.model} onChange={(e) => up({ model: e.target.value.trim() })} placeholder="a small, fast model is enough" autoCapitalize="none" /></label>
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
+        {s.provider === "grokbot" && <div className="hint">Asking goes to your moreganize Bot. <b>Address</b> is the webhook URL of its “moreganize app” routine and <b>API key</b> is that webhook's key; set the Bot up first, under Google → Grok Bot. Each step of an answer is a run of the Bot, so answers take a minute or more, and it cannot read handwriting.</div>}
         <div className="row" style={{ marginTop: 14 }}><button className="btn" onClick={test} disabled={!s.key}>Test</button><span className="hint" style={{ margin: 0 }}>{note}</span></div>
         <div data-part="google"><ConnectGoogle s={s} up={up} /></div>
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>

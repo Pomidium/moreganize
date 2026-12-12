@@ -1,6 +1,9 @@
 // Talking to the user's AI provider. One neutral shape in, one out; an adapter per wire format.
-export type Settings = { provider: "radius" | "openai" | "anthropic"; baseUrl: string; key: string; model: string; googleClientId: string;
-  googleWay?: "script" | "cloud" | "reader" | "off"; googleScript?: string; googleSecret?: string; googleReader?: string }; // how Google is reached: the user's own Apps Script, a Google Cloud client ID, or not at all
+import { parseCode, unseal } from "./sources/reader.ts";
+import { answerAddress, newId } from "./sources/grokbot.ts";
+
+export type Settings = { provider: "radius" | "openai" | "anthropic" | "grokbot"; baseUrl: string; key: string; model: string; googleClientId: string;
+  googleWay?: "script" | "cloud" | "reader" | "off"; googleScript?: string; googleSecret?: string; googleReader?: string; googleBot?: boolean }; // googleBot: the reader's code came from the moreganize bot in Grok Bot, not the reader on a Mac; how Google is reached: the user's own Apps Script, a Google Cloud client ID, or not at all
 export type Request = (url: string, init?: RequestInit) => Promise<Response>;
 
 export type Tool = { name: string; description: string; parameters: object };
@@ -16,10 +19,15 @@ export const PRESETS: Record<Settings["provider"], { baseUrl: string; model: str
   radius: { baseUrl: "https://radius.pi.dev/v1", model: "claude-haiku-5-5", label: "Radius" },
   openai: { baseUrl: "https://api.openai.com/v1", model: "", label: "OpenAI-compatible (OpenAI, Gemini, OpenRouter, local)" },
   anthropic: { baseUrl: "https://api.anthropic.com/v1", model: "", label: "Anthropic" },
+  grokbot: { baseUrl: "", model: "moreganize", label: "The moreganize bot in Grok Bot" }, // the address and key are its webhook's
 };
 
-export async function complete(ask: Ask, s: Settings, request: Request): Promise<Reply> {
+/** An AI that answers at once and can be shown pictures: any provider with a key, but not the bot (each of its answers is a run of minutes, and it gets words only). */
+export const quick = (s: Settings) => !!s.key && s.provider !== "grokbot";
+
+export async function complete(ask: Ask, s: Settings, request: Request, pace = 4000): Promise<Reply> {
   if (!s.key) throw new Error("No API key yet: add one in Settings.");
+  if (s.provider === "grokbot") return grokbot(ask, s, request, pace);
   const base = s.baseUrl.replace(/\/+$/, "");
   if (s.provider === "radius") return radius(ask, s, base, request);
   if (s.provider === "anthropic") return anthropic(ask, s, base, request);
@@ -133,4 +141,29 @@ async function anthropic(ask: Ask, s: Settings, base: string, request: Request):
     text: blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim(),
     calls: blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: b.id!, name: b.name!, args: b.input ?? {} })),
   };
+}
+
+// ---- The moreganize bot in Grok Bot: asked through its webhook; its reply is left sealed beside what it reads ----
+// The webhook only says the bot has started. The reply comes the way the bot's daily reading does: sealed with the
+// key in the code the user pasted under Google, in a file named for this one question.
+export const BOT_WAIT = 240_000;
+async function grokbot(ask: Ask, s: Settings, request: Request, pace: number): Promise<Reply> {
+  const code = s.googleReader ?? "", c = parseCode(code);
+  if (!c || !s.googleBot || s.googleWay !== "reader") throw new Error("The moreganize bot leaves its replies where it leaves your Classroom and mail: connect it first, under Google → Grok Bot.");
+  if (!/^https:\/\//.test(s.baseUrl)) throw new Error("The moreganize bot's webhook address is missing: paste it in Settings, under Address.");
+  if (ask.messages.some((m) => m.role === "user" && m.image)) throw new Error("The moreganize bot cannot be sent pictures from the app, so it cannot read handwriting.");
+  const id = newId();
+  const r = await request(s.baseUrl, { method: "POST", headers: { authorization: "Bearer " + s.key, "content-type": "application/json" },
+    body: JSON.stringify({ moreganize: { id, system: ask.system, tools: ask.tools, messages: ask.messages.map((m) => (m.role === "assistant" ? { role: m.role, text: m.text, calls: m.calls } : m)) } }) });
+  if (!r.ok) await fail(r);
+  for (let n = 1, waited = 0; waited < BOT_WAIT; n++) {
+    await new Promise((done) => setTimeout(done, pace)); waited += pace;
+    const a = await request(answerAddress(code, id, n));
+    if (a.status === 404) continue; // not left yet
+    if (!a.ok) throw new Error(`The moreganize bot's reply could not be fetched (${a.status}).`);
+    const got = await unseal(c.key, await a.text()) as unknown as { id?: string; text?: string; calls?: Call[] };
+    if (got.id !== id) throw new Error("The moreganize bot left a reply to another question.");
+    return { text: String(got.text ?? ""), calls: Array.isArray(got.calls) ? got.calls : [] };
+  }
+  throw new Error("The moreganize bot did not reply in four minutes. Its chat in Grok Bot shows what it is doing; a run may be waiting for your approval there.");
 }

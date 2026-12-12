@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { readWriting } from "./world.ts";
 import { settings } from "./store.ts";
+import { quick } from "./providers.ts";
 
 type Pt = [number, number];
 export function HandPad(props: { label?: string; onText(text: string): void; onClose(): void; onEnter?(): void }) {
@@ -12,7 +13,7 @@ export function HandPad(props: { label?: string; onText(text: string): void; onC
   const surface = useRef<HTMLDivElement>(null); // what the pen touches: not the canvas itself, because the whiteboard ends its text editing when any canvas is pressed
   const strokes = useRef<Pt[][]>([]);
   const timer = useRef(0);
-  const [note, setNote] = useState(settings().key ? "Write here" : "Reading handwriting needs an AI key (Settings).");
+  const [note, setNote] = useState(quick(settings()) ? "Write here" : "Reading handwriting needs an AI key (Settings).");
 
   const paint = (c: HTMLCanvasElement, ink: string, paper: string | null, k: number) => {
     const g = c.getContext("2d")!;
@@ -32,7 +33,7 @@ export function HandPad(props: { label?: string; onText(text: string): void; onC
     const up = () => { if (!drawing) return; drawing = false; timer.current = window.setTimeout(read, 1300); }; // a pause means the line is finished
     const read = async () => {
       if (!strokes.current.length) return;
-      if (!settings().key) { setNote("Reading handwriting needs an AI key (Settings)."); return; }
+      if (!quick(settings())) { setNote("Reading handwriting needs an AI key (Settings)."); return; }
       setNote("Reading…");
       const out = document.createElement("canvas"); out.width = c.clientWidth * 2; out.height = c.clientHeight * 2;
       paint(out, "#111111", "#ffffff", 2); // dark ink on white paper reads best
