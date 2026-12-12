@@ -66,7 +66,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .empty { color: var(--muted-foreground); font-size: var(--text-sm); }
 
 /* the ask bar: where the user talks to the agent */
-.ask { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); width: min(680px, calc(100vw - 32px)); }
+.app { --ask-base: 18px; --ask-bottom: calc(var(--ask-base) + env(safe-area-inset-bottom, 0px) + var(--pencil-lift, 0px)); }
+.app.narrow { --ask-base: 76px; }
+.app.pencil-request { --pencil-lift: 24px; }
+.ask { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); bottom: var(--ask-bottom); width: min(680px, calc(100vw - 32px)); }
 .ask .status { font-size: var(--text-base); color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .ask .status.err { border-color: var(--error); }
 .ask .status .who { font-family: var(--font-ui); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); margin-right: 8px; }
@@ -161,7 +164,6 @@ label.row { min-height: 36px; }
 .top.own { position: absolute; z-index: 4; top: 68px; right: 16px; left: 16px; justify-content: flex-end; flex-wrap: wrap; pointer-events: none; }
 .top.own > * { pointer-events: auto; }
 .app.tworow .panel { top: 118px; max-height: calc(100% - 240px); }
-.app.narrow .ask { bottom: calc(76px + env(safe-area-inset-bottom)); }
 
 /* calculator */
 .panel.calc { top: auto; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 300px; max-height: none; z-index: 7; }
@@ -204,6 +206,9 @@ label.row { min-height: 36px; }
 
 /* the writing pad, wherever text can be typed */
 .handpad-float { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); width: min(680px, calc(100vw - 32px)); }
+.handpad-float.request-pad { bottom: calc(var(--ask-bottom) + 66px); }
+.pencil-request .request-pad { width: min(940px, calc(100vw - 48px)); }
+.pencil-request .request-pad .handpad { height: clamp(132px, 32dvh, 320px); }
 .handpad-float .handpad { margin: 0; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
 .handpad .note i { font-style: normal; opacity: 0.8; }
 .connect .ways { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }

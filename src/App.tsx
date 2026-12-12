@@ -35,11 +35,20 @@ export function App() {
   // Anywhere text can be typed, it can be written: tapping a field with the Pencil opens the writing pad for it.
   const [penField, setPenField] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const askBox = useRef<HTMLInputElement>(null);
+  const lastPen = useRef(false);
+  const [pencilRequest, setPencilRequest] = useState(false);
+  const writingRequest = !!penField && penField === askBox.current;
   useEffect(() => {
-    let pen = false;
-    const down = (e: PointerEvent) => { pen = e.pointerType === "pen"; };
+    const down = (e: PointerEvent) => {
+      lastPen.current = e.pointerType === "pen";
+      if (lastPen.current && e.target === askBox.current) {
+        e.preventDefault(); // don't summon the software keyboard over the pad
+        setPencilRequest(true);
+        setPenField(askBox.current);
+      }
+    };
     const up = (e: PointerEvent) => { if (e.pointerType === "pen" && isTextField(e.target)) setPenField(e.target); };
-    const focus = (e: FocusEvent) => { if (pen && isTextField(e.target)) setPenField(e.target); }; // e.g. the whiteboard's text tool, which makes its own field
+    const focus = (e: FocusEvent) => { if (lastPen.current && isTextField(e.target)) setPenField(e.target); }; // e.g. the whiteboard's text tool, which makes its own field
     document.addEventListener("pointerdown", down, true); document.addEventListener("pointerup", up, true); document.addEventListener("focusin", focus);
     return () => { document.removeEventListener("pointerdown", down, true); document.removeEventListener("pointerup", up, true); document.removeEventListener("focusin", focus); };
   }, []);
@@ -168,7 +177,7 @@ export function App() {
   );
 
   return (
-    <div className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + (ownRow ? " tworow" : "")} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
+    <div className={"app" + (writingRequest && pencilRequest ? " pencil-request" : "") + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + (ownRow ? " tworow" : "")} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
       <div className="stage">
         {mode === "board"
           ? <Board board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} top={ownRow ? null : top} menu={menu} grid={!!nb && paperOf(state, nb) === "grid"} />
@@ -198,7 +207,7 @@ export function App() {
         )}
 
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
-          <button type="button" className={"btn plain" + (penField && penField === askBox.current ? " on" : "")} aria-label="write by hand" title="Write your request by hand" onClick={() => setPenField(penField ? null : askBox.current)}>✎</button>
+          <button type="button" className={"btn plain" + (penField && penField === askBox.current ? " on" : "")} aria-label="write by hand" title="Write your request by hand" onClick={(e) => { setPencilRequest(e.detail > 0 && lastPen.current); setPenField(penField ? null : askBox.current); }}>✎</button>
           <input ref={askBox} type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for anything you have, or say what to do with it" aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
           {picked.ink.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void submit(true)}>Ask what I wrote</button>}
           <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : "Ask"}</button>
@@ -217,7 +226,10 @@ export function App() {
         </div>
       )}
       {penField && (
-        <div className="handpad-float">
+        <div className={"handpad-float" + (writingRequest ? " request-pad" : "")} onPointerUp={(e) => {
+          // If opened by finger, expand on the first Pencil lift, not underneath a moving tip.
+          if (writingRequest && e.pointerType === "pen" && (e.target as Element).matches(".surface")) setPencilRequest(true);
+        }}>
           <HandPad label={nameOf(penField)} onClose={() => setPenField(null)}
             onText={(t) => { if (!typeInto(penField, t) || penField === askBox.current) setPenField(null); }}
             onEnter={() => { const f = penField; if (f.form) f.form.requestSubmit(); else f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); setPenField(null); }} />

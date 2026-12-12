@@ -23,13 +23,27 @@ export function HandPad(props: { label?: string; onText(text: string): void; onC
   useEffect(() => {
     const c = canvas.current!, t = surface.current!;
     const k = window.devicePixelRatio || 1;
-    const size = () => { c.width = c.clientWidth * k; c.height = c.clientHeight * k; paint(c, "#e6e6e6", null, k); };
+    let width = c.clientWidth, height = c.clientHeight;
+    const size = () => {
+      const w = c.clientWidth, h = c.clientHeight;
+      if (!w || !h) return;
+      // Keep existing ink centered on expansion and in bounds on rotation.
+      const scale = Math.min(1, w / width, h / height);
+      for (const stroke of strokes.current) for (const p of stroke) {
+        p[0] = (p[0] - width / 2) * scale + w / 2;
+        p[1] = (p[1] - height / 2) * scale + h / 2;
+      }
+      width = w; height = h;
+      c.width = w * k; c.height = h * k; paint(c, "#e6e6e6", null, k);
+    };
     size();
-    let drawing = false;
+    const observer = new ResizeObserver(size);
+    observer.observe(c);
+    let drawing: number | null = null;
     const at = (e: PointerEvent): Pt => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    const down = (e: PointerEvent) => { e.preventDefault(); t.setPointerCapture(e.pointerId); drawing = true; window.clearTimeout(timer.current); strokes.current.push([at(e)]); setNote(""); paint(c, "#e6e6e6", null, k); };
-    const move = (e: PointerEvent) => { if (!drawing) return; strokes.current[strokes.current.length - 1].push(at(e)); paint(c, "#e6e6e6", null, k); };
-    const up = () => { if (!drawing) return; drawing = false; timer.current = window.setTimeout(read, 1300); }; // a pause means the line is finished
+    const down = (e: PointerEvent) => { e.preventDefault(); if (drawing !== null && e.pointerType !== "pen") return; t.setPointerCapture(e.pointerId); drawing = e.pointerId; window.clearTimeout(timer.current); strokes.current.push([at(e)]); setNote(""); paint(c, "#e6e6e6", null, k); };
+    const move = (e: PointerEvent) => { if (drawing !== e.pointerId) return; strokes.current[strokes.current.length - 1].push(at(e)); paint(c, "#e6e6e6", null, k); };
+    const up = (e: PointerEvent) => { if (drawing !== e.pointerId) return; drawing = null; timer.current = window.setTimeout(read, 1300); }; // a pause means the line is finished
     const read = async () => {
       if (!strokes.current.length) return;
       if (!settings().key) { setNote("Reading handwriting needs an AI key (Settings)."); return; }
@@ -41,8 +55,8 @@ export function HandPad(props: { label?: string; onText(text: string): void; onC
         if (text) { strokes.current = []; paint(c, "#e6e6e6", null, k); setNote("Write here"); latest.current.onText(text); } else setNote("Could not read that. Write it again, or type.");
       } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
     };
-    t.addEventListener("pointerdown", down); t.addEventListener("pointermove", move); t.addEventListener("pointerup", up); t.addEventListener("pointercancel", up); window.addEventListener("resize", size);
-    return () => { window.clearTimeout(timer.current); t.removeEventListener("pointerdown", down); t.removeEventListener("pointermove", move); t.removeEventListener("pointerup", up); t.removeEventListener("pointercancel", up); window.removeEventListener("resize", size); };
+    t.addEventListener("pointerdown", down); t.addEventListener("pointermove", move); t.addEventListener("pointerup", up); t.addEventListener("pointercancel", up);
+    return () => { window.clearTimeout(timer.current); t.removeEventListener("pointerdown", down); t.removeEventListener("pointermove", move); t.removeEventListener("pointerup", up); t.removeEventListener("pointercancel", up); observer.disconnect(); };
   }, []);
   const clear = () => { strokes.current = []; window.clearTimeout(timer.current); const c = canvas.current!; c.getContext("2d")!.clearRect(0, 0, c.width, c.height); setNote("Write here"); };
   return (
