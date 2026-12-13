@@ -50,3 +50,9 @@ test('Classroom links identify the exact assignment across account prefixes but 
   const s=materialize(append(new Map(),...add(t,make('mail','email','Updated','See https://classroom.google.com/u/1/c/xyz/a/work12?authuser=1'),make('other','email','Updated','https://classroom.google.com/c/xyz/a/work123/details'))));
   assert.deepEqual(assignmentSets(s).get('task')?.map(m=>m.id),['mail']);
 });
+import {tomorrowAssignments} from './assignments.ts';
+test('tomorrow starts at local midnight, without late, closed, snoozed or following-day work',()=>{
+  const tasks=['evening','midnight','today','later','done','dismissed','snoozed'].map((id,i)=>({...task,id,meta:{due:String(new Date(2026,2,i===2?7:i===3?9:8,i===0?22:0).getTime())}}));
+  const s=materialize(append(new Map(),...add(...tasks),...['done','dismissed','snoozed'].map(node=>p('user',{op:'set',node,field:node==='snoozed'?'due':node,value:'1'}))));
+  assert.deepEqual(tomorrowAssignments(s,new Date(2026,2,7,18).getTime()),['midnight','evening']);
+});

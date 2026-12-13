@@ -1,5 +1,7 @@
+import {visualQuery} from '../kernel/visual.ts';
+import {searchVisual} from './visualSearch.ts';
 import {IndexInk,type InkClip} from "./IndexInk.tsx";
-import {deadlineChanges,pendingHints} from "../kernel/assignments.ts";
+import {deadlineChanges,pendingHints,tomorrowAssignments} from "../kernel/assignments.ts";
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find, titleOf, words } from "../kernel/find.ts";
@@ -66,6 +68,7 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [tier,setTier] = useState<Tier>("strong");
   const [text, setText] = useState("");
+  const visual=useRef<AbortController|null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [hushed, setHushed] = useState("");
@@ -171,6 +174,21 @@ export function App() {
     let hits: Hit[] = [];
     try {
       const tag = !useInk && /^#[\w/-]+$/.test(q) ? q.slice(1).toLowerCase() : "";
+      const clues=!tag&&!useInk&&visualQuery(q);
+      if(clues){
+        askBox.current?.blur();
+        const controller=new AbortController();visual.current=controller;
+        const progress=(n:number,hits:Hit[])=>setStatus({text:`Checking pages on this device · ${n} checked`,hits});
+        progress(0,[]);
+        const results=await searchVisual(state,clues,controller.signal,progress);
+        visual.current=null;
+        const {checked,unavailable}=results;
+        hits=results.hits;
+        const note=controller.signal.aborted?'Stopped':hits.length?'Possible visual matches':'No visual matches';
+        setStatus({hits,text:`${note} · ${checked} pages checked${unavailable?` · ${unavailable} unavailable`:''}.`});
+        if(hits.length&&!controller.signal.aborted)setText(value=>value.trim()===q?'':value);
+        return;
+      }
       const pages = !useInk && q && !tag ? await searchBooks(state,q) : {hits:[],unavailable:0,pending:0,count:0};
       hits = pages.hits;
       const missing = pages.unavailable ? ` ${pages.unavailable} PDF(s) unavailable.` : "";
@@ -209,7 +227,7 @@ export function App() {
         setText(value => value.trim() === q ? "" : value);
       }
     } catch (e) { setStatus({ hits, text: e instanceof Error ? e.message : String(e), error: true }); }
-    finally { setBusy(false); }
+    finally { visual.current=null;setBusy(false); }
   };
 
   const addFiles = async (list: File[] | FileList | null, what = "") => {
@@ -292,11 +310,12 @@ export function App() {
   const r = dueNow(state);
   const changes=deadlineChanges(state);
   const hints=pendingHints(state,associations?.hints);
-  const dueCount = new Set([...r.overdue,...r.today,...changes.map(c=>c.id),...hints.map(h=>h.task)]).size;
+  const nextDay=tomorrowAssignments(state);
+  const dueCount = new Set([...nextDay,...r.overdue,...r.today,...changes.map(c=>c.id),...hints.map(h=>h.task)]).size;
   const nSugg = suggestions(state).length;
-  const parts = [hints.length&&`${hints.length} to verify`, changes.length && `${changes.length} deadline update${changes.length===1?"":"s"}`, r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
+  const parts = [hints.length&&`${hints.length} to verify`, changes.length && `${changes.length} deadline update${changes.length===1?"":"s"}`, r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nextDay.length&&`${nextDay.length} due tomorrow`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
   const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
-  const nudgeKey=nudge+JSON.stringify([changes,hints]);
+  const nudgeKey=nudge+JSON.stringify([changes,hints,nextDay,r.overdue,r.today]);
   const toSetUp = useSetupLeft();
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
   const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
@@ -372,7 +391,7 @@ export function App() {
       </div>
       {top}
       {drawing && <button className="btn show-controls" aria-label="Show controls" onClick={() => setDrawing(false)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /></svg></button>}
-      {due && <Due state={state} hints={hints} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
+      {due && <Due state={state} hints={hints} materials={associations?.materials} nextDay={nextDay} read={(id,title)=>setBook({id,title})} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
       {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onWriting={()=>jumpWriting(open)} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
         onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
@@ -417,7 +436,7 @@ export function App() {
             <span>{status.text}</span>
             <span className="row">
               {status.batch && <button className="btn plain" onClick={() => { commit("user", [{ op: "revert", batch: status.batch! }]); setStatus({ text: "Undone." }); }}>Undo</button>}
-              <button className="btn plain" aria-label="dismiss" onClick={() => setStatus(null)}>×</button>
+              {visual.current?<button className="btn plain" onClick={()=>visual.current?.abort()}>Stop</button>:<button className="btn plain" aria-label="dismiss" onClick={() => setStatus(null)}>×</button>}
             </span>
           </div>
         )}

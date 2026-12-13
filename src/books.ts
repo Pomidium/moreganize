@@ -6,6 +6,7 @@ import { isBook, pageNumber, searchPages, type Book, type Hit } from './pages.ts
 import { readPdf } from './text.ts';
 
 const key = (id:string) => 'mg.pdf.pages.1:' + id;
+export const cachedBook=(id:string)=>get<Book>(key(id)).catch(()=>undefined);
 export const saveBook = (id:string, book:Book) => set(key(id),book);
 export async function pdfBytes(id:string) {
   const blob = await getBlob(id);
@@ -13,7 +14,7 @@ export async function pdfBytes(id:string) {
   return blob.arrayBuffer();
 }
 export async function indexBook(id:string, bytes?:ArrayBuffer, progress?:(done:number,total:number)=>void) {
-  const cached = await get<Book>(key(id)).catch(() => undefined);
+  const cached = await cachedBook(id);
   if (cached) return cached;
   const book = await readPdf(bytes ?? await pdfBytes(id),progress);
   await saveBook(id,book).catch(() => {});

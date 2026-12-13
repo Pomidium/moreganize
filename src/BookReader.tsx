@@ -12,7 +12,8 @@ import { isBook, isTextBook, isImageFile, textPages, searchPages, type Book, typ
 export type Location = {id:string; title:string; page?:number; query?:string};
 export function PageHits({hits,open,text}:{hits:Hit[];text?:boolean;open:(h:Hit)=>void}) {
   return <div className="page-hits">{hits.map(h => <button type="button" key={h.id+':'+h.page} onClick={()=>open(h)}>
-    <strong>{h.title} · {text?'':'PDF '}p. {h.page}</strong><span>{h.snippet}</span>
+    {h.preview&&<img className="visual-thumb" src={h.preview} alt=""/>}
+    <strong>{h.title} · {h.image?'Image':`${text?'':'PDF '}p. ${h.page}`}</strong><span>{h.snippet}</span>
   </button>)}</div>;
 }
 

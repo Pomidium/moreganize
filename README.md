@@ -12,9 +12,11 @@ reminds you. It reads and organises; it never sends anything for you and never d
 
 The local sorter can recognize distinctive combinations of study terms on scans and files without prior examples. It is a vocabulary-based fallback, not a guarantee. Check **Needs a subject**, or use **Change subject** to replace a filing. Undo is available in the Library. Suggested relationships are distinct from actual links. These views don't copy files or move cards.
 
+**Search by appearance** in the board’s Ask field: try “find the worksheet with a blue graph on page two”, “the sheet with a table I scanned two weeks ago” or “red landscape image”. Physical page numbers, color, orientation, ruled lines, axes and grids work locally on original PDFs, scans and images. Subject words and approximate dates improve ranking. These are visual guesses, not recognition of what a diagram means. Tap a preview to open the page. The first pass renders pages on demand and caches small previews on this device; Stop keeps partial results.
+
 **Library → Assignments** groups attachments and confirmed links with possible matches from mail, announcements, files, scans and notes. Suggestions use matching Classroom links or distinctive shared terms, not just a shared course. Use Link, Unlink or × to correct them. Ask can inspect related materials by reading an assignment.
 
-**Due** shows deadline revisions when an existing Classroom assignment changes on import. A personal snooze remains separate. A matching message that mentions an extension can prompt a check; it never changes the deadline automatically. These are in-app alerts, not push notifications.
+**Due** flags open assignments due tomorrow, offers related materials inline, and distinguishes a personal snooze from the school deadline. It shows deadline revisions when an existing Classroom assignment changes on import. A personal snooze remains separate. A matching message that mentions an extension can prompt a check; it never changes the deadline automatically. These are in-app alerts, not push notifications.
 
 **Tools → Index handwriting** previews selected freehand strokes, or all freehand strokes on the current board/page if nothing is selected. Type a local description or explicitly transcribe the preview with your configured AI provider. Review before saving. Search the saved words in Library and use Go to handwriting to return. This is a snapshot: repeat indexing on the same strokes to update the text.
 

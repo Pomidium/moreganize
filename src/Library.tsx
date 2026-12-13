@@ -36,7 +36,7 @@ export function Library({close,detail,read,notebook,add}:{close:()=>void;detail:
   const entries=useMemo(()=>library(state,associations,clock),[state,associations,clock]);
   const {view,subject,kind,query,grain,byAdded,oldest}=lens;
   const assignments=view==='Assignments';
-  const sets=useMemo(()=>assignments?assignmentSets(state):null,[state,assignments]);
+  const sets=useMemo(()=>assignments?associations?.materials??assignmentSets(state):null,[state,assignments,associations]);
   const subjects=view==='Subjects', timeline=view==='Timeline', due=view==='Deadlines', links=view==='Relationships';
   const index=useMemo(()=>grouped(entries,subjects?{...lens,subject:''}:lens),[entries,lens]);
   const group=subjects?subject:selected;

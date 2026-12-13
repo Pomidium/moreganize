@@ -124,3 +124,19 @@ export function pendingHints(s:State,hints:DeadlineHint[]=[],now=Date.now()){
     return true;
   });
 }
+
+// Local calendar days, not 24-hour windows. A snoozed reminder isn't a new
+// school deadline, and a closed assignment should never prompt another check.
+export function tomorrowAssignments(s:State,clock=Date.now()):string[]{
+  const now=new Date(clock);
+  const start=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime();
+  const end=new Date(now.getFullYear(),now.getMonth(),now.getDate()+2).getTime();
+  const ids:string[]=[];
+  for(const [id,node] of s.nodes){
+    if(node.kind!=='assignment')continue;
+    const f=s.fields.get(id),due=Number(node.meta.due);
+    if(f?.get('done')==='1'||f?.get('dismissed')==='1'||(f?.has('due')&&f.get('due')!==node.meta.due))continue;
+    if(due>=start&&due<end)ids.push(id);
+  }
+  return ids.sort((a,b)=>Number(s.nodes.get(a)!.meta.due)-Number(s.nodes.get(b)!.meta.due));
+}

@@ -1,4 +1,4 @@
-import {deadlineChanges,type DeadlineHint} from "../kernel/assignments.ts";
+import {deadlineChanges,type DeadlineHint,type Material} from "../kernel/assignments.ts";
 import { useEffect, useRef, useState } from "react";
 import { pair, untagOp, type Op, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
@@ -151,10 +151,13 @@ export function suggestions(state: State): { id: string; sg: Suggestion }[] {
 }
 
 /** React: what the user has to get done, worked out from what is stored, each time it is looked at. */
-export function Due(props: { state: State; hints:DeadlineHint[]; onChange(text: string, batch: string): void; onClose(): void; onShow(id: string): void }) {
+export function Due(props: { state: State; hints:DeadlineHint[]; materials?:Map<string,Material[]>; nextDay:string[]; read(id:string,title:string):void; onChange(text: string, batch: string): void; onClose(): void; onShow(id: string): void }) {
   const r = dueNow(props.state);
   const sugg = suggestions(props.state);
   const changes=deadlineChanges(props.state);
+  const tomorrowIds=new Set(props.nextDay);
+  const sections=NAMES.flatMap(([b,name]):[string,string[],string][]=>b==='week'?
+    [['tomorrow',props.nextDay,'Tomorrow'],[b,r[b].filter(id=>!tomorrowIds.has(id)),name]]:[[b,r[b],name]]);
   const total = NAMES.reduce((n, [b]) => n + r[b].length, 0);
   const dueOf = (id: string) => Number(props.state.fields.get(id)?.get("due") ?? props.state.nodes.get(id)!.meta.due);
   const [adding, setAdding] = useState(false);
@@ -219,25 +222,40 @@ export function Due(props: { state: State; hints:DeadlineHint[]; onChange(text: 
           ))}
         </section>
       )}
-      {NAMES.map(([b, name]) => r[b].length > 0 && (
+      {sections.map(([b, ids, name]) => ids.length > 0 && (
         <section key={b}>
-          <div className="label" style={b === "overdue" ? { color: "var(--error)" } : undefined}>{name} · {r[b].length}</div>
-          {r[b].sort((x, y) => dueOf(x) - dueOf(y)).map((id) => (
+          <div className="label" style={b === "overdue" ? { color: "var(--error)" } : undefined}>{name} · {ids.length}</div>
+          {[...ids].sort((x, y) => dueOf(x) - dueOf(y)).map((id) => {
+            const task=props.state.nodes.get(id)!;
+            const materials=props.materials?.get(id)??[];
+            const personal=task.kind==='assignment'&&props.state.fields.get(id)?.has('due')&&String(dueOf(id))!==task.meta.due;
+            return (
             <div className="item col" key={id}>
               <div className="row top">
                 <label className="tick"><input type="checkbox" aria-label="done" onChange={() => set(id, "done", "1")} /></label>
                 <div onClick={() => props.onShow(id)} style={{ flex: 1 }} title="Put it on the board">
-                  <div>{props.state.nodes.get(id)!.title}</div>
-                  <div className="sub">{when(dueOf(id))}</div>
+                  <div>{titleOf(props.state,task)}</div>
+                  <div className="sub">{personal?'Your reminder · ':''}{when(dueOf(id))}</div>
+                  {personal&&<div className="source-date">{task.meta.due?'School deadline · '+when(Number(task.meta.due)):'No school deadline'}</div>}
                 </div>
               </div>
+              {materials.length>0&&<details className="due-materials">
+                <summary>Materials · {materials.length}</summary>
+                {materials.map(m=>{
+                  const n=props.state.nodes.get(m.id);if(!n)return null;
+                  const title=titleOf(props.state,n);
+                  return <button key={m.id} onClick={()=>isBook(n)||isImageFile(n)||isTextBook(n)?props.read(n.id,title):props.onShow(n.id)}>
+                    <small>{m.suggested?'Possible match':m.why} · {n.kind}</small>{title} ↗
+                  </button>;
+                })}
+              </details>}
               <div className="acts">
                 <button className="btn plain" onClick={() => set(id, "due", String(snooze(dueOf(id), Date.now(), 1)))}>Tomorrow</button>
                 <button className="btn plain" onClick={() => set(id, "due", String(snooze(dueOf(id), Date.now(), 7)))}>Next week</button>
                 <button className="btn plain" onClick={() => set(id, "dismissed", "1")}>Dismiss</button>
               </div>
             </div>
-          ))}
+          );})}
         </section>
       ))}
     </aside>

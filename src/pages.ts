@@ -4,7 +4,7 @@ import type { Node } from '../kernel/log.ts';
 
 export const isBook = (n: Node) => (n.kind === 'file' || n.kind === 'scan') && (n.meta.type === 'application/pdf' || /\.pdf$/i.test(n.meta.name));
 export type Book = { pages: string[]; pending: number[]; labels: string[] | null };
-export type Hit = { id: string; title: string; page: number; snippet: string; score: number };
+export type Hit = { id: string; title: string; page: number; snippet: string; score: number; image?:boolean; preview?:string };
 const filler = new Set('a an and are at can could cover discuss mention contain talk about section chapter book do doe does find for from get give go how i in is it look me my of on open page pdf please show take tell textbook that the this to up what where which with you'.split(' '));
 export const pageNumber = (q: string) => /\b(?:page|pg|p)\.?\s*#?\s*(\d+)\b/i.exec(q)?.[1];
 
