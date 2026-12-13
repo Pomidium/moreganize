@@ -5,7 +5,7 @@ import { useRef, type Touch, type TouchEvent } from 'react';
 export function useFlip(turn: (direction: -1 | 1) => void) {
   const start = useRef<Touch | null>(null);
   return {
-    onTouchStart(e: TouchEvent) { start.current = e.touches.length === 1 ? e.touches[0] : null; },
+    onTouchStart(e: TouchEvent) { start.current = e.touches.length === 1 && !(e.target instanceof Element && e.target.closest('.file-ink')) ? e.touches[0] : null; },
     onTouchCancel() { start.current = null; },
     onTouchEnd(e: TouchEvent) {
       const a = start.current, b = e.changedTouches[0];

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { pair, untagOp, type Op, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
 import { readSuggestion, acceptOps, reminderOps, type Suggestion } from "./agent.ts";
-import { isBook, isTextBook } from "./pages.ts";
+import { isBook, isTextBook, isImageFile } from "./pages.ts";
 import { slug } from "../kernel/sort.ts";
 import { day, titleOf, aboutOf } from "../kernel/find.ts";
 import { describe, userFiled } from "./world.ts";
@@ -70,6 +70,7 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
     <aside className="panel right">
       <div className="row spread"><span className="label">{n.kind}{Number.isFinite(due) ? " · " + when(due) : ""}</span><button className="btn plain" onClick={props.onClose}>Close</button></div>
       <h2>{titleOf(state, n) || "(untitled)"}</h2>
+      {isImageFile(n) && <button className="btn go" onClick={props.onBook}>Mark up image</button>}
       {isTextBook(n) && <button className="btn go" onClick={props.onBook}>Read as book</button>}
       {isBook(n) && <button className="btn go" onClick={props.onBook}>Open PDF{n.meta.pages ? ` · ${n.meta.pages} pages` : ""}</button>}
       {n.kind === "notebook" && <button className="btn go" onClick={() => props.onOpenNotebook?.(id)}>Open the notebook</button>}

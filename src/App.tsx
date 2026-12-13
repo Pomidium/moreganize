@@ -10,7 +10,7 @@ import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
 import { Detail, Due, SettingsSheet, useSetupLeft, dueNow, suggestions } from "./Panels.tsx";
 import { BookReader, PageHits, type Location } from "./BookReader.tsx";
 import { searchBooks } from "./books.ts";
-import { isTextBook, pageNumber, type Hit } from "./pages.ts";
+import { pageNumber, type Hit } from "./pages.ts";
 import { Scanner } from "./Scanner.tsx";
 import type { Tier } from "./providers.ts";
 import { useFlip } from "./useFlip.ts";
@@ -333,7 +333,7 @@ export function App() {
       {top}
       {drawing && <button className="btn show-controls" aria-label="Show controls" onClick={() => setDrawing(false)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /></svg></button>}
       {due && <Due state={state} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
-      {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onBook={()=>setBook({id:open,text:isTextBook(state.nodes.get(open)!),title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
+      {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
         onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
       {tools && <Tools account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={id => {
@@ -399,7 +399,7 @@ export function App() {
           </form>
         </div>
       )}
-      {book && <BookReader key={"reader:" + book.id} at={book} close={()=>setBook(null)}/>}
+      {book && <BookReader at={book} switchFile={next=>{setBook(next);setOpen(next.id);}} close={()=>setBook(null)}/>}
       {penField && (
         <div className="handpad-float">
           <HandPad field={penField} label={nameOf(penField)} onClose={() => setPenField(null)}

@@ -435,8 +435,8 @@ label.row { min-height: 36px; }
 .book-paper .pair::after { content: ''; position: absolute; inset: 0 auto 0 var(--fold,50%); width: 36px; transform: translateX(-50%); background: linear-gradient(90deg,transparent,#0003 46%,#0005 50%,#0002 55%,transparent); pointer-events: none; }
 .folio { font: 12px var(--font-ui); color: var(--muted-foreground); text-align: center; }
 @media (prefers-reduced-motion:no-preference) {
-  .flip-next canvas:last-child, .flip-back canvas:first-child { animation: turn-leaf .24s ease-out; transform-origin: left center; }
-  .flip-back canvas:first-child { transform-origin: right center; }
+  .flip-next .file-leaf:last-child, .flip-back .file-leaf:first-child { animation: turn-leaf .24s ease-out; transform-origin: left center; }
+  .flip-back .file-leaf:first-child { transform-origin: right center; }
   @keyframes turn-leaf { from { transform: perspective(1100px) rotateY(-26deg); filter: brightness(.76); } }
 }
 
@@ -489,3 +489,39 @@ label.row { min-height: 36px; }
 }
 .book-paper .leaves:has(article) { align-items: stretch; }
 .book-paper article { padding: clamp(20px,3vw,44px); font: 18px/1.55 var(--font-title); color: #28231d; background: #fcf8ed; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The document and its transparent writing surface share the same page box. */
+.file-leaf { position: relative; flex: none; align-self: center; }
+.file-leaf img { display: block; }
+.file-ink { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: crosshair; }
+.file-ink.read { pointer-events: none; }
+.file-ink.erase { cursor: cell; }
+.file-ink path { pointer-events: none; }
+.reader-tools,.reader-nav,.ink-tools { display: flex; gap: 8px; align-items: center; }
+.reader-tools { flex-wrap: wrap; }
+.book-reader .file-switch { display: contents; }
+.file-switch select { flex: 1; min-width: 140px; width: auto; font-weight: 600; text-overflow: ellipsis; }
+.file-switch button { order: 2; }
+.file-switch .previous-file { order: 0; font-size: 17px; }
+.previous-file span { max-width: 100px; overflow: hidden; text-overflow: ellipsis; font: 600 13px var(--font-prose); letter-spacing: 0; text-transform: none; }
+.file-leaf:has(.file-ink:active) { animation: none; }
+@media (max-width: 1130px) { .previous-file span { display: none; } }
+.ink-tools { padding: 2px; gap: 4px; overflow-x: auto; min-width: 0; scrollbar-width: thin; }
+.ink-tools .btn { flex: none; padding-inline: 9px; height: 44px; }
+.ink-tools .swatch { width: 44px; border-color: transparent; background: transparent; }
+.ink-tools .swatch i { display: block; height: 23px; width: 23px; border-radius: 50%; border: 1px solid #fff6; }
+.ink-tools [aria-pressed=true] { background: var(--accent); border-color: var(--foreground); }
+.reader-nav { flex-wrap: wrap; justify-content: center; }
+.reader-nav header { flex: 1; min-width: 180px; }
+.reader-nav form:only-child { margin: auto; }
+@media (max-width: 970px) {
+  .ink-tools { order: 3; width: 100%; }
+  .reader-tools, .reader-nav, .book-reader { gap: 4px; }
+  .reader-nav form { gap: 4px; }
+}
+@media (max-height: 540px) {
+  .reader-tools,.reader-nav { flex-wrap: nowrap; overflow-x: auto; flex-shrink: 0; }
+  .reader-tools .ink-tools { width: auto; }
+  .book-reader .reader-nav form { flex-wrap: nowrap; flex-shrink: 0; }
+  .book-reader .reader-nav label { white-space: nowrap; }
+}

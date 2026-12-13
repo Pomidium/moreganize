@@ -69,3 +69,5 @@ export function textPages(text: string) {
   }
   return pages;
 }
+
+export const isImageFile = (n: Node) => (n.kind==='file'||n.kind==='scan') && /^image\//.test(n.meta.type);
