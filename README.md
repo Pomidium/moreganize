@@ -8,6 +8,10 @@ A whiteboard for school. Your scans, files, mail, Classroom assignments and cale
 cards. You ask for what you need, by typing or by writing with the Pencil, and an agent finds it, arranges it and
 reminds you. It reads and organises; it never sends anything for you and never does the schoolwork.
 
+**Library** on the right shows the same items by subject, timeline, topic, deadline and relationship. Pick a subject and switch views to narrow the list. Unit and chapter filters appear when the heading or tags identify them. Timeline can use the item date (including a clearly labelled printed date) or date added, grouped by day, week or month. On phones tap Filters. Tap a title for details or Open to read.
+
+The local sorter can recognize distinctive combinations of study terms on scans and files without prior examples. It is a vocabulary-based fallback, not a guarantee. Check **Needs a subject**, or use **Change subject** to replace a filing. Undo is available in the Library. Suggested relationships are distinct from actual links. These views don't copy files or move cards.
+
 The whiteboard works locally with optional password-encrypted backups and private encrypted sync. Composio background sync uses a separate private Worker in your Cloudflare account.
 
 ## Open it

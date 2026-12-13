@@ -544,7 +544,7 @@ const CONCEPTS: Record<string, string[]> = {
   "stoichiometry": [
     "mole", "molar", "molarity", "molality", "stoichiometry", "stoichiometric", "avogadro",
     "limiting reactant", "limiting reagent", "percent yield", "empirical formula",
-    "molecular formula", "chemical equation", "reactant", "molar mass", "grams to moles",
+    "molecular formula", "chemical equation", "chemical reaction", "chemical reactions", "reactant", "molar mass", "grams to moles",
   ],
   "acids-bases": [
     "acid", "acidic", "base", "basic", "alkaline", "ph", "poh", "titration", "burette", "buret",
@@ -572,7 +572,7 @@ const CONCEPTS: Record<string, string[]> = {
 
   // Physics
   "kinematics": [
-    "velocity", "acceleration", "displacement", "projectile", "trajectory", "free fall",
+    "velocity", "acceleration", "accelerate", "displacement", "projectile", "trajectory", "free fall",
     "kinematics", "kinematic", "vector", "scalar", "uniform motion", "terminal velocity",
   ],
   "dynamics": [
@@ -608,7 +608,7 @@ const CONCEPTS: Record<string, string[]> = {
     "remainder theorem", "rational root", "end behavior", "leading coefficient",
   ],
   "linear-algebra": [
-    "linear equation", "slope", "y intercept", "system of equations", "matrix", "matrices",
+    "linear equation", "slope", "y intercept", "system of equations", "system by elimination", "matrix", "matrices",
     "determinant", "eigenvalue", "eigenvector", "vector space", "dot product", "cross product",
     "inequality", "linear function", "gaussian elimination",
   ],
@@ -673,7 +673,7 @@ const CONCEPTS: Record<string, string[]> = {
 
   // English & Writing
   "literary-analysis": [
-    "metaphor", "simile", "symbolism", "imagery", "foreshadowing", "irony", "motif",
+    "poem", "poetry", "metaphor", "simile", "symbolism", "imagery", "foreshadowing", "irony", "motif",
     "allegory", "protagonist", "antagonist", "narrator", "characterization", "soliloquy",
     "sonnet", "stanza", "iambic", "alliteration", "personification", "hyperbole",
     "rhetoric", "rhetorical", "ethos", "pathos", "logos", "juxtaposition", "oxymoron",
@@ -746,7 +746,7 @@ for (const [concept, terms] of Object.entries(CONCEPTS)) {
   for (const term of terms) registerConcept(term, key);
 }
 
-function matchConceptsInClause(clauseText: string): string[] {
+function matchConceptsInClause(clauseText: string, record?: (key:string,term:string)=>void): string[] {
   const toks = tokenize(clauseText);
   const found: string[] = [];
   for (let i = 0; i < toks.length; i++) {
@@ -756,19 +756,19 @@ function matchConceptsInClause(clauseText: string): string[] {
       const phrase = toks.slice(i, i + len).join(" ");
       const keys = CONCEPT_PHRASES.get(phrase);
       if (keys) {
-        for (const k of keys) found.push(k);
+        for (const k of keys) { found.push(k); record?.(k,phrase); }
         matchedMulti = true;
       }
     }
     const w = toks[i];
     const direct = CONCEPT_PHRASES.get(w);
     if (direct) {
-      for (const k of direct) found.push(k);
+      for (const k of direct) { found.push(k); record?.(k,w); }
     } else if (!matchedMulti) {
       const st = stemToken(w);
       const stemmed = CONCEPT_PHRASES.get(st);
       if (stemmed) {
-        for (const k of stemmed) found.push(k);
+        for (const k of stemmed) { found.push(k); record?.(k,st); }
       }
     }
   }
@@ -811,4 +811,18 @@ export function features(n: Node, description: string): string[] {
   }
 
   return [...out].sort();
+}
+
+// Keep evidence, not just the similarity key. A repeated word is still one clue.
+export function lessonTerms(text:string) {
+  const terms = new Map<string,Set<string>>();
+  for (const clause of splitClauses(text)) {
+    if (clause.negated) continue;
+    matchConceptsInClause(clause.text,(key,word)=>{
+      const topic=key.slice('concept:'.length);
+      if (!terms.has(topic)) terms.set(topic,new Set());
+      terms.get(topic)!.add(word);
+    });
+  }
+  return terms;
 }

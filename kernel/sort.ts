@@ -3,6 +3,7 @@ import { confidence, proposal, Decision, resolveFamily, combined, voteWeight, hi
 // It only proposes; it never removes. Deterministic and bounded.
 import { pair, type State, type Node } from "./log.ts";
 import { aboutOf, titleOf, words, wordsOf } from "./find.ts";
+import { study } from "./study.ts";
 import { explicitCourses, features, positiveText, teacherKey } from "./meaning.ts";
 
 export type Proposal = { node: string; tag: string; sure: number; why: string }; // sure: 0..100
@@ -301,7 +302,7 @@ function buildSortIndex(s: State): SortIndex {
   return { N, df, nodes, postings, bySender, byTeacher, teacherFactCourses, existingTags };
 }
 
-type Signal = { score: number; why: string; certain: boolean; source: "explicit" | "teacher-fact" | "sender" | "teacher" | "sim" };
+type Signal = { score: number; why: string; certain: boolean; source: "explicit" | "content" | "teacher-fact" | "sender" | "teacher" | "sim" };
 
 function combineSignals(signals: Signal[]): { sure: number; why: string } {
   const explicit = signals.filter((x) => x.source === "explicit");
@@ -609,6 +610,22 @@ function sortWithIndex(
     const simVotes = similarityVotes(s, ix, info, certainOnly);
     for (const [t, v] of simVotes) {
       addSignal(t, { score: v.score, why: v.why, certain: v.certain, source: "sim" });
+    }
+  }
+
+  // On a new board there are no neighbours yet. Use distinctive subject
+  // evidence on documents only, below explicit, teacher and learned filings.
+  if ((n.kind==="scan" || n.kind==="file") && !info.hasDescription && !n.meta.course &&
+      ![...have].some(t=>t.startsWith("course/")) && !s.fields.get(n.id)?.has("aboutOverride")) {
+    const courseSignals=[...signalsByTag].filter(([tag])=>tag.startsWith("course/"));
+    if (!courseSignals.some(([,signals])=>proposal(combineSignals(signals).sure)===Decision.Apply)) {
+      const hint=study(n,"");
+      if (hint.subject) {
+        const tag="course/"+hint.subject;
+        const rivals=courseSignals.some(([other,signals])=>other!==tag && proposal(combineSignals(signals).sure)!==Decision.Ignore);
+        if (!rivals) addSignal(tag,{score:hint.strong ? 82 : 46, certain:hint.strong, source:"content",
+          why:"Document terms: "+hint.evidence.slice(0,3).join(", ")});
+      }
     }
   }
 

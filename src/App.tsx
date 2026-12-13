@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find, titleOf, words } from "../kernel/find.ts";
 import { ask, type Turn, boardTitle, HOME, placeNew, pagesOf, coverOps, nextSheet, notebookParent, boardPaper, stampSaved } from "./agent.ts";
+import { Library } from "./Library.tsx";
 import { Calculator } from "./Calculator.tsx";
 import { Tools, CustomTool } from "./Tools.tsx";
 import { Widget } from "./Widget.tsx";
@@ -30,6 +31,7 @@ const icons = {
   Add: "M12 4v16M4 12h16",
   Graph: "M10 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M3 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16l5-8m2 0 5 8M7 18h10",
   Due: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+  Library: "M3 4h4v16H3zM8 4h4v16H8zM14 5l4-1 4 15-4 1zM3 8h9",
   Tools: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17h6m-3-3v6",
 };
 function Action({ name }: { name: keyof typeof icons }) {
@@ -65,6 +67,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [hushed, setHushed] = useState("");
+  const [libraryOpen,setLibraryOpen] = useState(false);
   const [tools, setTools] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [widget, setWidget] = useState<string | null>(null);
@@ -288,6 +291,7 @@ export function App() {
       )}
       </div>
       <nav className="dock tool-dock" aria-label="Board tools">
+        <button className="btn library-trigger" title="Library" aria-label="Library" onClick={()=>setLibraryOpen(true)}><Action name="Library" /></button>
         <button className="btn tools-trigger" title="Tools" aria-label="Tools" onClick={() => setTools(true)}><Action name="Tools" /></button>
         <hr />
         <button className="btn" title="Scan" aria-label="Scan" onClick={() => setScanning(true)}><Action name="Scan" /></button>
@@ -336,6 +340,11 @@ export function App() {
       {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
         onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
+      {libraryOpen && <Library close={()=>setLibraryOpen(false)}
+        detail={id=>{setLibraryOpen(false);setDue(false);setOpen(id);}}
+        read={({id,title})=>setBook({id,title})}
+        notebook={id=>{setLibraryOpen(false);openNotebook(id);}}
+        add={()=>{setLibraryOpen(false);files.current?.click();}} />}
       {tools && <Tools account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={id => {
         setTools(false); setOpen(null); setMode("board"); setDue(false);
         const node = now().state.nodes.get(id);

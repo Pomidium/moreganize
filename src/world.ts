@@ -181,7 +181,7 @@ export async function bringScan(file: Blob, pages: Awaited<ReturnType<typeof rea
   const day = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const said = about.trim().slice(0,500);
   const title = (said || line || "Scan " + day).slice(0,60);
-  const meta: Record<string,string> = {type:file.type, scanned:new Date().toISOString().slice(0,10)};
+  const meta: Record<string,string> = {type:file.type, scanned:String(Date.now())};
   if (said) meta.about = said;
   if (pages.some(p=>p.by === "ai")) meta.read = "by your AI provider";
   if (file.type === "application/pdf") {

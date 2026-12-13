@@ -83,16 +83,46 @@ export function catalog(s: State): string {
     .join("\n");
 }
 
-/** When a thing is from: the date it carries (a mail's, a due date, the day it was scanned), else the day it was added. */
-export function dateOf(s: State, n: Node): number | null {
-  const f = s.fields.get(n.id);
-  for (const v of [f?.get("date"), n.meta.date, f?.get("due"), n.meta.due, n.meta.scanned, f?.get("added")]) {
-    if (!v) continue;
-    const t = /^\d{9,}$/.test(v) ? Number(v) : Date.parse(v.length === 10 ? v + "T12:00:00" : v);
-    if (Number.isFinite(t)) return t;
+// Only an explicit header counts. Never turn a date in a history lesson, an
+// ambiguous 03/04, or a due date into the date of the document.
+const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+function printedDate(n:Node):number|null {
+  if (n.kind!=='file' && n.kind!=='scan') return null;
+  const dates=new Set<number>();
+  const lines=n.text.slice(0,480).split(/\r?\n/).slice(0,8);
+  for(const line of lines) {
+    const match=line.match(/^\s*(?:date|dated|lesson date|issued|printed)\s*[:\-]?\s*(.+)$/i);
+    if(!match) continue;
+    const text=match[1].trim();
+    const iso=text.match(/^(20\d\d)[-/](\d\d?)[-/](\d\d?)$/);
+    const named=text.match(/^([a-z]+)\.?\s+(\d\d?),?\s+(20\d\d)$/i);
+    const reverse=text.match(/^(\d\d?)\s+([a-z]+)\.?,?\s+(20\d\d)$/i);
+    if(!iso&&!named&&!reverse) continue;
+    const word=(named?.[1]??reverse?.[2]??'').toLowerCase();
+    const y=Number(iso?.[1]??named?.[3]??reverse?.[3]);
+    const m=iso?Number(iso[2])-1:months.indexOf(word.slice(0,3));
+    const d=Number(iso?.[3]??named?.[2]??reverse?.[1]);
+    const at=new Date(y,m,d,12);
+    if (!iso && word!==months[m] && word!==at.toLocaleString('en-US',{month:'long'}).toLowerCase()) continue;
+    if(at.getFullYear()===y && at.getMonth()===m && at.getDate()===d) dates.add(at.getTime());
   }
-  return null;
+  return dates.size===1?[...dates][0]:null;
 }
+export function itemDate(s:State,n:Node) {
+  const f=s.fields.get(n.id);
+  const dates=[['Dated',f?.get('date')],['Dated',n.meta.date],['Printed',undefined],['Due',f?.get('due')??n.meta.due],['Scanned',n.meta.scanned],['Added',f?.get('added')]] as const;
+  for(const [source,v] of dates) {
+    if(source==='Printed') {
+      const date=printedDate(n);
+      if(date!==null)return {date,source};
+    } else if(v) {
+      const date=/^\d{9,}$/.test(v)?Number(v):Date.parse(v.length===10?v+'T12:00:00':v);
+      if(Number.isFinite(new Date(date).getTime()))return {date,source};
+    }
+  }
+  return {date:null,source:'Undated'};
+}
+export function dateOf(s:State,n:Node):number|null { return itemDate(s,n).date; }
 const two = (n: number) => String(n).padStart(2, "0");
 export const day = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 /** The tag a date gives at a grain: when/2026-12-07, when/2026-w50, when/2026-12. */
