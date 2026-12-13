@@ -346,7 +346,12 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
         {props.first && <>
           <p>Keep schoolwork on one board. Add a file, scan a page or track a deadline in Due. No account needed.</p>
           <div className="row"><button className="btn go" onClick={props.onClose}>Open board</button><button className="btn" onClick={props.onAdd}>Add a file</button></div>
-          <p className="hint">AI and school sync are optional. You can set them up later in Menu → Settings.</p>
+          <section className="welcome-school">
+            <strong>Bring in Gmail & Classroom</strong>
+            <p>Set up automatic checks once on a Mac, then pair this device. Have a private code already? Skip the Mac setup.</p>
+            <button className="btn" onClick={()=>go(lines.find(l=>l.id==='google')!)}>Set up school sync</button>
+          </section>
+          <p className="hint">AI and school sync are optional. You can return to Settings at any time.</p>
         </>}
         <button className="btn" onClick={props.onAccount}>Account & backup</button>
         <section className="setup" aria-label="setup checklist">

@@ -50,3 +50,19 @@ export function reconcile(s:State, items:Item[], now:number):Op[] {
   }
   return ops;
 }
+
+// A successful poll can be empty. Keep evidence with this pairing's cursor,
+// not a device-wide flag that survives switching school accounts.
+export type DeliveryReport={collector:'mac'|'cloud'; gmail:{checked:number;received:boolean}; classroom:{checked:number;received:boolean}};
+export function deliveryReport(s:State,d:Delivery,field:string):{report:DeliveryReport;ops:Op[]}{
+  const ops:Op[]=[];
+  function evidence(service:'gmail'|'classroom'){
+    const key=field+':'+service;
+    const last=s.fields.get('app')?.get(key);
+    const sample=d.items.find(({node})=>service==='gmail'?node.kind==='email':node.kind==='assignment'||node.kind==='announcement')?.node.id;
+    const existing=!!last&&s.nodes.has(last);
+    if(sample&&!existing)ops.push({op:'set',node:'app',field:key,value:sample});
+    return {checked:d[service].checked,received:existing||!!sample};
+  }
+  return {report:{collector:d.collector==='mac'?'mac':'cloud',gmail:evidence('gmail'),classroom:evidence('classroom')},ops};
+}

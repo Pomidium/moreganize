@@ -89,3 +89,14 @@ test("the first thing and the Home Screen: shown, never counted", () => {
   assert.equal(line({ ...f, home: true }, "home").mark, "done");
   assert.ok(!checklist(facts()).some((l) => l.id === "home"), "not offered where there is no Home Screen");
 });
+
+test('school onboarding: a code, an empty check, actual imports and a stale collector differ',()=>{
+  const s={composioCode:'cp1.school.example.workers.dev.'+'x'.repeat(43)};
+  const report={collector:'mac' as const,gmail:{checked:123,received:true},classroom:{checked:123,received:false}};
+  const google={state:'ok' as const,problems:[],report};
+  assert.equal(line(facts(s),'google').mark,'todo');
+  assert.equal(line(facts(s,{google}),'google').mark,'todo');
+  report.classroom.received=true;
+  assert.equal(line(facts(s,{google}),'google').mark,'done');
+  assert.equal(line(facts(s,{google:{...google,state:'trouble',problems:['gmail: Updates are late.']}}),'google').mark,'trouble');
+});

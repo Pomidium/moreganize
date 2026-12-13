@@ -593,3 +593,14 @@ label.row { min-height: 36px; }
 .index-ink img {display:block;width:100%;height:clamp(92px,24dvh,240px);background:white;object-fit:contain;border-radius:8px;margin-block:12px;}
 .index-ink textarea {margin-block:12px;resize:vertical;font-size:16px;}
 .index-ink .btn {min-height:44px;}
+.welcome-school,.school-guide,.school-status {padding:14px;margin:14px 0;border:1px solid var(--border);border-radius:12px;}
+.welcome-school strong,.school-status>b,.school-guide>b,.school-guide summary {font-weight:600;font-size:16px;}
+.welcome-school p,.school-guide p {margin:5px 0 10px;}
+.school-guide summary {cursor:pointer;min-height:44px;display:list-item;}
+.school-guide details[open] {padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--border);}
+.school-status>div {padding-block:5px;}
+.school-guide .btn {text-decoration:none;min-height:44px;}
+
+.auto-writing {margin:8px 0 14px;}
+.auto-writing label.row {display:flex;min-height:44px;margin:0;cursor:pointer;}
+.auto-writing [role=status] {margin-top:6px;}

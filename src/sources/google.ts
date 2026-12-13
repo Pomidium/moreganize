@@ -7,12 +7,12 @@ import { commit, settings, request, now, whenFiled } from "../store.ts";
 import { SCOPES } from "./parse.ts";
 import { syncSources, saveForHandIn, type Api } from "./sync.ts";
 import { bundleApi, isScriptUrl, type Bundle } from "./appsScript.ts";
-import { selectedWay, pairing, reconcile, validate, type Delivery } from "./composio.ts";
+import { selectedWay, pairing, reconcile, validate, deliveryReport, type DeliveryReport, type Delivery } from "./composio.ts";
 import { parseCode, address, unseal, sealedIn, ago, STALE } from "./reader.ts";
 
 export const way = () => selectedWay(settings());
 
-export type Status = { state: "off" | "out" | "syncing" | "ok" | "trouble"; text: string; problems: string[]; schedule?: string };
+export type Status = { state: "off" | "out" | "syncing" | "ok" | "trouble"; text: string; problems: string[]; schedule?: string; report?: DeliveryReport };
 let status: Status = { state: "off", text: "", problems: [] };
 const listeners = new Set<() => void>();
 const set = (s: Status) => { status = s; for (const l of listeners) l(); };
@@ -168,12 +168,13 @@ async function syncComposio() {
     if(!current()) return;
     const problems=validate(d,after);
     const ops=reconcile(now().state,d.items,Date.now());
-    if(d.next!==after) commit("source",[...ops,{op:"set",node:"app",field,value:String(d.next)}]);
+    const delivery=deliveryReport(now().state,d,field);
+    if(d.next!==after) commit("source",[...ops,...delivery.ops,{op:"set",node:"app",field,value:String(d.next)}]);
     const pending=d.classroom.pending || d.gmail.pending;
     const schedule=`Classroom every ${d.classroom.minutes} min · Gmail every ${d.gmail.minutes} min${d.collector==="mac"?" · while your Mac is awake":""}`;
     const checked=Math.min(d.classroom.checked,d.gmail.checked);
     const text=problems.length?"Check Composio":d.more?"Importing older items…":pending?"More history pending":"Checked "+ago(Date.now()-checked);
-    set({state:problems.length?"trouble":"ok",text,problems,schedule});
+    set({state:problems.length?"trouble":"ok",text,problems,schedule,report:delivery.report});
     if(d.more) window.setTimeout(()=>{if(current()) void syncNow();},4000);
   } catch(e) {
     if(current()) set({state:"trouble",text:"Check Composio",problems:[e instanceof Error?e.message:"Could not reach the school connector."]});
@@ -210,6 +211,14 @@ export async function handIn(title: string, file: File): Promise<string> { retur
 /** On open and every five minutes while open. Without a valid pass it only shows "Connect Google": signing in needs a tap. */
 export function start(): void {
   document.addEventListener("pointerup", renewOnTap, true);
+  // iPad can suspend background timers. Recheck school status on return,
+  // without making a second request on every quick app switch.
+  let hiddenAt=0;
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){hiddenAt=Date.now();return;}
+    if(hiddenAt&&Date.now()-hiddenAt>=5*60_000&&way()==='composio')void syncNow();
+    hiddenAt=0;
+  });
   window.setInterval(() => { if (way() !== "off") void syncNow(); }, 5 * 60_000);
   if (way() === "composio" || way() === "script" || way() === "reader") { void syncNow(); return; }
   if (way() === "off" || !settings().googleClientId) return;

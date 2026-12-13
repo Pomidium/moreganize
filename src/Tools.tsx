@@ -1,9 +1,10 @@
+import {autoEnabled,enableAuto,useWritingStatus} from "./autoInk.ts";
 import { useState } from "react";
 import type { State } from "../kernel/log.ts";
 import { titleOf } from "../kernel/find.ts";
 import { slug } from "../kernel/sort.ts";
 import { HOME, notebookId, notebookOps, pageNode, boardPaper, papers, type Paper } from "./agent.ts";
-import { commit } from "./store.ts";
+import { commit,settings } from "./store.ts";
 
 const fields = { check: "Checkbox", count: "Counter", text: "Text field" };
 type Part = { kind: keyof typeof fields; label: string };
@@ -22,6 +23,8 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
 }) {
   const nb = state.nodes.get(board)?.meta.notebook;
   const target = nb || board;
+  const status=useWritingStatus(nb||'');
+  const [auto,setAuto]=useState(()=>!!nb&&autoEnabled(nb));
   const current = boardPaper(state,board);
   const [mode, setMode] = useState<"library" | "notebook" | "board" | "widget">("library");
   const [name, setName] = useState("");
@@ -58,6 +61,11 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
           <button className="btn" onClick={() => setMode("widget")}>Create entity</button>
         </div>
         {indexInk&&<button className="btn index-writing" onClick={indexInk}>Index handwriting</button>}
+        {nb&&indexInk&&<section className="auto-writing">
+          <label className="row"><input type="checkbox" checked={auto} disabled={!auto&&(!settings().key||!settings().model)} onChange={e=>{enableAuto(nb,e.target.checked);setAuto(e.target.checked);}}/> Auto-index this notebook</label>
+          <div className="hint">{!settings().key||!settings().model?'Set up an AI provider first. ':''}After 15 seconds without edits, sends all freehand strokes on the edited page to your AI provider. May cost money. Saves searchable text automatically. Only on this device while the app is open.</div>
+          {status&&<div role="status">{status}</div>}
+        </section>}
         <div className="label">Paper · {nb ? "Entire notebook" : "Current board"}</div>
         <PaperPicker value={current} change={value => commit("user", [{ op: "set", node: target, field: "paper", value }])} />
         <div className="row spread"><div className="label">Library</div><button className="btn plain" onClick={account}>Account & backup →</button></div>

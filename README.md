@@ -18,6 +18,10 @@ The local sorter can recognize distinctive combinations of study terms on scans 
 
 **Tools → Index handwriting** previews selected freehand strokes, or all freehand strokes on the current board/page if nothing is selected. Type a local description or explicitly transcribe the preview with your configured AI provider. Review before saving. Search the saved words in Library and use Go to handwriting to return. This is a snapshot: repeat indexing on the same strokes to update the text.
 
+For automatic transcription, open a notebook and enable **Tools → Auto-index this notebook**. Off by default. On this device only, while the app is open, a 15-second pause after an edit triggers a paid-provider request if configured. Only the edited page’s freehand strokes are rendered. The transcription updates one searchable entry per page, separate from manual snapshots. Check Tools for errors. Closing the app before the request completes may skip the update; edit again or index manually.
+
+**Welcome → Set up school sync** (or **Settings → Google: mail and Classroom**) offers the Mac setup download and pairing instructions. A code alone doesn't verify delivery. Check each service separately: the last check time is from the connector, and “Items received” means this pairing has delivered an email or Classroom assignment/post, not necessarily a new one at the last check. A successful empty check leaves that service pending.
+
 The whiteboard works locally with optional password-encrypted backups and private encrypted sync. Composio background sync uses a separate private Worker in your Cloudflare account.
 
 ## Open it

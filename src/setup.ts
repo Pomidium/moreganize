@@ -2,7 +2,7 @@
 // Every line is read from what is so (the settings, the provider's last answer, Google's last sync), never from a tick.
 import { PRESETS, type Settings } from "./providers.ts";
 import { isScriptUrl } from "./sources/appsScript.ts";
-import { pairing, selectedWay } from "./sources/composio.ts";
+import { pairing, selectedWay, type DeliveryReport } from "./sources/composio.ts";
 import { parseCode } from "./sources/reader.ts";
 
 /** done: it works. todo: not yet. trouble: tried, and it failed. skipped: the user chose not to. */
@@ -22,7 +22,7 @@ export const keySig = (s: Settings) => {
 export type Facts = {
   s: Settings;
   key: KeyCheck | null;
-  google: { state: "off" | "out" | "syncing" | "ok" | "trouble"; problems: string[] };
+  google: { state: "off" | "out" | "syncing" | "ok" | "trouble"; problems: string[]; report?: DeliveryReport };
   signedIn: boolean; // the Google Cloud way: is there a sign-in that has not run out
   things: number; // what the user has on the app, boards aside
   ios: boolean; home: boolean; // on an iPad or iPhone; opened from the Home Screen
@@ -63,8 +63,17 @@ function googleLine(f: Facts): Line {
   if (way === "composio") {
     const code=s.composioCode ?? "", valid=!!pairing(code);
     const sv=services(f,valid,SERVICES.slice(0,2));
-    const mark = !valid ? code ? "trouble" : "todo" : g.state==="trouble" && sv.rest.length ? "trouble" : g.state==="ok" || g.state==="trouble" ? "done" : "todo";
-    parts.push({title:"Composio pairing",mark,say:!valid ? code ? "Check the pairing code." : "Double-click Connect Composio.command on your Mac, then paste the private pairing code." : sv.rest[0] || (mark==="done"?"Paired.":"Tap Check and sync.")},...sv.parts);
+    const mark:Mark = !valid ? code ? 'trouble' : 'todo' : g.state==='trouble' && !g.report ? 'trouble' : g.report && g.state!=='syncing' ? 'done' : 'todo';
+    const first=!valid ? code?'Check the pairing code.':'Start the Mac helper or paste your existing pairing code.' : sv.rest[0] || (mark==='done'?'Paired.':'Tap Check and sync.');
+    parts.push({title:g.report?.collector==='cloud'?'Cloud connector':'Mac setup & pairing',mark,say:first});
+    for(const [i,part] of sv.parts.entries()){
+      const evidence=g.report?.[i===0?'gmail':'classroom'];
+      if(part.mark==='done'){
+        if(!evidence?.checked)parts.push({...part,mark:'todo',say:'Waiting for a successful check.'});
+        else if(!evidence.received)parts.push({...part,mark:'todo',say:'Checked. No items received from this connection yet.'});
+        else parts.push({...part,say:'Items received.'});
+      }else parts.push(part);
+    }
   } else if (way === "script") {
     const url = s.googleScript ?? "", valid = isScriptUrl(url);
     parts.push({ title: "Your script, deployed, and its address pasted here", mark: valid ? "done" : url ? "trouble" : "todo",

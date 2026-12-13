@@ -1,3 +1,4 @@
+import {editedPage,writingStarted} from "./autoInk.ts";
 // The whiteboard. Cards are drawn from the state and their moves are written back as events.
 // Ink is events too: each stroke or shape is a field `ink:<its id>` on the board, so drawings sync and merge like everything else.
 import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from "react";
@@ -189,7 +190,11 @@ export function Board(props: { board: string; state: State; openNotebook(id:stri
     }
     const alive = !!wrap.current?.querySelector("canvas.interactive"); // a canvas already taken down reports nothing: that is not "everything was erased"
     if (alive) for (const [id, sig] of inkSig.current) if (sig && !seen.has(id)) { inkSig.current.set(id, ""); inkRaw.current.set(id, ""); ops.push({ op: "set", node: board, field: INK + id, value: "" }); }
-    if (ops.length) commit("user", ops);
+    if (ops.length) {
+      commit("user",ops);
+      const nb=state.nodes.get(board)?.meta.notebook;
+      if(nb&&ops.some(op=>op.op==='set'&&op.field.startsWith(INK)))editedPage(nb,board);
+    }
   };
   // Board is keyed by page. Flush the outgoing scene while its canvas still exists,
   // even when a page turn or Graph wins the race with the pointer-up timer.
@@ -216,8 +221,14 @@ export function Board(props: { board: string; state: State; openNotebook(id:stri
     // so opening another board or page straight afterwards loses nothing
     const lifted = () => { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => settleRef.current(), 40); };
     const el = wrap.current;
+    const started=(event:PointerEvent)=>{
+      if(!(event.target instanceof HTMLCanvasElement))return;
+      const tool=api.current?.getAppState().activeTool.type;
+      if(isPage&&(tool==='freedraw'||tool==='eraser'))writingStarted(board);
+    };
+    el?.addEventListener('pointerdown',started,true);
     el?.addEventListener("pointerup", lifted);
-    return () => { window.clearTimeout(timer.current); el?.removeEventListener("pointerup", lifted); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
+    return () => { window.clearTimeout(timer.current); el?.removeEventListener('pointerdown',started,true); el?.removeEventListener("pointerup", lifted); window.removeEventListener("pagehide", flush); document.removeEventListener("visibilitychange", hidden); };
   }, [board, ink]);
 
   const onChange = (elements: readonly unknown[], appState: { selectedElementIds: Record<string, boolean> }) => {

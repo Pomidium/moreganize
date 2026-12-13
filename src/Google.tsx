@@ -22,6 +22,7 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
   const chosen = way();
   const origin = location.origin;
   const [draft, setDraft] = useState<string | null>(null);
+  const setupURL=new URL('./Moreganize-Mac-Setup.zip',location.href).href;
   const [copied, setCopied] = useState("");
   useEffect(prepare, [s.googleClientId, chosen]);
   // the script's key is made up here, once, and written into the script that is copied
@@ -42,16 +43,22 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
 
       {chosen === "composio" && (
         <>
-          <div className="hint">School email and Classroom, without a developer key. Your Mac checks for updates while awake. Your devices can read the last delivery even when it sleeps.</div>
-          <details open={!pairing(s.composioCode)}>
-            <summary>Set up once on your Mac</summary>
-            <ol>
-              <li>On your Mac, <a href="./Moreganize-Mac-Setup.zip" download>download the setup folder</a> if you don’t already have it. Open the ZIP, then double-click <b>Connect Composio.command</b>. Leave the window open. If asked, install Node.js LTS and reopen the helper.</li>
-              <li>Use <b>Composio For You</b>. Check the school address and sample class, then sign in to Cloudflare. Only start sync if you’re allowed to store school data there.</li>
-              <li>When the first delivery arrives, choose <b>Copy private pairing code</b>. Paste it below and tap <b>Check and sync</b>. Never paste a password or API key.</li>
-              <li>New device or lost code? Reopen the same helper on the original Mac. Copy the code again instead of creating another setup.</li>
-            </ol>
-          </details>
+          <div className="school-guide">
+            <details open={!pairing(s.composioCode)}>
+              <summary>1 · Start automatic checks on a Mac</summary>
+              <p>Already have a pairing code? Go straight to step 2.</p>
+              <a className="btn" href={setupURL} download>Download Mac setup</a>
+              {navigator.clipboard&&<button className="btn plain" onClick={()=>copy('Mac link',setupURL)}>{copied==='Mac link'?'Link copied':'Copy link for Mac'}</button>}
+              <ol>
+                <li>On your Mac, unzip the download and double-click <b>Connect Composio.command</b>. Leave the window open. If asked, install Node.js LTS and reopen the helper.</li>
+                <li>Sign in to <b>Composio For You</b>. Verify the school address and sample class. Sign in to Cloudflare only if your school allows storing school data there.</li>
+                <li>Choose <b>Create private sync & start</b>. After the first delivery, copy the private pairing code.</li>
+              </ol>
+              <p className="hint">Keep your Mac signed in and awake for new checks. Reopen the same helper to resume checks or copy a lost code. Your iPad can still read the last delivery while the Mac sleeps.</p>
+            </details>
+            <b>2 · Pair this device</b>
+            <p className="hint">Paste the private cp1. code from your Mac here, not your password or API key. Don’t share it.</p>
+          </div>
           <input className="field" type="password" autoComplete="off" aria-label="Composio pairing code" placeholder="cp1.…" value={draft??s.composioCode??""} onChange={e=>{const v=e.target.value.trim(); if(pairing(v)){setDraft(null); resetStatus(); up({composioCode:v});}else setDraft(v);}}/>
           {draft!==null && (!!draft||!!s.composioCode) && <div className="hint problem">Paste the entire cp1. code from your Mac, not an API key. {s.composioCode && <button className="btn plain" onClick={()=>setDraft(null)}>Keep saved code</button>}</div>}
           <div className="row" style={{marginTop:8}}>
@@ -59,7 +66,18 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
             {s.composioCode && <button className="btn plain" onClick={()=>{setDraft(null);resetStatus();up({composioCode:"",googleWay:"off"});}}>Unpair device</button>}
             <span className="hint">{g.text}</span>
           </div>
-          {g.schedule && <div className="hint">{g.schedule}</div>}
+          <section className="school-status" aria-live="polite">
+            <b>3 · Verify delivery</b>
+            {g.report?<>
+              <div>{g.report.collector==='mac'?'Mac helper':'Cloud connector'} · Paired</div>
+              {(['gmail','classroom'] as const).map(service=>{
+                const item=g.report![service],bad=g.problems.some(p=>p.toLowerCase().startsWith(service+':'));
+                return <div key={service} data-service={service}><strong>{service==='gmail'?'Gmail':'Classroom'}</strong> · {bad?'Needs attention':!item.checked?'Waiting for first check':item.received?'Items received':'Checked · no items received yet'}
+                  {!!item.checked&&<div className="hint">Last check: {new Date(item.checked).toLocaleString()}</div>}</div>;
+              })}
+            </>:<p className="hint">{g.state==='syncing'?'Checking…':pairing(s.composioCode)?'Code saved. Delivery not verified.':'Waiting for pairing.'}</p>}
+            {g.schedule && <div className="hint">{g.schedule}</div>}
+          </section>
           <div className="hint">Cloudflare stores message text and schoolwork. History arrives in batches. Unpairing only stops this device. To pause personal sync, reopen the Mac helper → Stuck or setting up again? → Pause checks. No Calendar or Drive backup.</div>
         </>
       )}
