@@ -1,0 +1,5 @@
+Moreganize includes the quantized ONNX export of sentence-transformers/all-MiniLM-L6-v2
+and its BERT WordPiece vocabulary, distributed under Apache License 2.0 (see LICENSE).
+Source: https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9
+onnx/model_quantized.onnx  afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1
+vocab.txt                  07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3
