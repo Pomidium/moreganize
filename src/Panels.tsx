@@ -1,3 +1,4 @@
+import {deadlineChanges,type DeadlineHint} from "../kernel/assignments.ts";
 import { useEffect, useRef, useState } from "react";
 import { pair, untagOp, type Op, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
@@ -16,7 +17,7 @@ import { checklist, keySig, left, type Line, type Mark } from "./setup.ts";
 const tagName = (t: string) => t.toLowerCase().trim().replace(/^#/, "").split("/").map(slug).filter(Boolean).join("/");
 
 /** One thing, opened: what it is, how it is filed, and the controls that are the user's alone. */
-export function Detail(props: { id: string; state: State; onClose(): void; onShow(id: string): void; onBook?(): void; onOpenNotebook?(id: string): void; onOpenWidget?(id: string): void; onMoved?(moved: number, batch: string): void; onCorrection?(batch:string):void }) {
+export function Detail(props: { id: string; state: State; onClose(): void; onShow(id: string): void; onWriting?():void; onBook?(): void; onOpenNotebook?(id: string): void; onOpenWidget?(id: string): void; onMoved?(moved: number, batch: string): void; onCorrection?(batch:string):void }) {
   const { id, state } = props;
   const n = state.nodes.get(id);
   const [url, setUrl] = useState<string | null>(null);
@@ -70,6 +71,7 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
     <aside className="panel right">
       <div className="row spread"><span className="label">{n.kind}{Number.isFinite(due) ? " · " + when(due) : ""}</span><button className="btn plain" onClick={props.onClose}>Close</button></div>
       <h2>{titleOf(state, n) || "(untitled)"}</h2>
+      {n.kind==='handwriting'&&<button className="btn go original-writing" onClick={props.onWriting}>Go to handwriting</button>}
       {isImageFile(n) && <button className="btn go" onClick={props.onBook}>Mark up image</button>}
       {isTextBook(n) && <button className="btn go" onClick={props.onBook}>Read as book</button>}
       {isBook(n) && <button className="btn go" onClick={props.onBook}>Open PDF{n.meta.pages ? ` · ${n.meta.pages} pages` : ""}</button>}
@@ -149,9 +151,10 @@ export function suggestions(state: State): { id: string; sg: Suggestion }[] {
 }
 
 /** React: what the user has to get done, worked out from what is stored, each time it is looked at. */
-export function Due(props: { state: State; onChange(text: string, batch: string): void; onClose(): void; onShow(id: string): void }) {
+export function Due(props: { state: State; hints:DeadlineHint[]; onChange(text: string, batch: string): void; onClose(): void; onShow(id: string): void }) {
   const r = dueNow(props.state);
   const sugg = suggestions(props.state);
+  const changes=deadlineChanges(props.state);
   const total = NAMES.reduce((n, [b]) => n + r[b].length, 0);
   const dueOf = (id: string) => Number(props.state.fields.get(id)?.get("due") ?? props.state.nodes.get(id)!.meta.due);
   const [adding, setAdding] = useState(false);
@@ -180,7 +183,28 @@ export function Due(props: { state: State; onChange(text: string, batch: string)
         <div className="row"><button className="btn go" disabled={!title.trim()}>Add reminder</button>
           <button type="button" className="btn plain" onClick={() => { setAdding(false); setTitle(""); }}>Cancel</button></div>
       </form> : <button className="btn" onClick={() => setAdding(true)}>+ Reminder</button>}
-      {!adding && total === 0 && sugg.length === 0 && <p className="empty">Nothing due. Add a reminder here or connect your school account in Settings.</p>}
+      {changes.length>0 && <section className="deadline-changes">
+        <div className="label">Classroom updates · {changes.length}</div>
+        {changes.map(({id,title,before,after,local})=><div className="item col" key={id}>
+          <button className="btn plain" style={{whiteSpace:'normal',height:'auto',textAlign:'left'}} onClick={()=>props.onShow(id)}>{title}</button>
+          <div>{!before?'Deadline added':!after?'Deadline removed':'Deadline changed'}</div>
+          {before&&<div className="sub">Was {when(Number(before))}</div>}
+          {after&&<strong>Now {when(Number(after))}</strong>}
+          {local&&local!==after&&<div className="sub">Your reminder is still set for {when(Number(local))}.</div>}
+          <button className="btn" onClick={()=>change([{op:'set',node:id,field:'deadlineChange',value:''}], 'Update acknowledged.')}>Got it</button>
+        </div>)}
+      </section>}
+      {props.hints.length>0&&<section className="deadline-changes">
+        <div className="label">Possible changes · verify</div>
+        {props.hints.map(h=><div className="item col" key={h.task+':'+h.source}>
+          <strong>{titleOf(props.state,props.state.nodes.get(h.task)!)}</strong>
+          <div>“{h.quote}”</div>
+          <div className="sub">{h.suggested?'Possible match. ':''}No deadline changed from this message.</div>
+          <div className="acts"><button className="btn" onClick={()=>props.onShow(h.source)}>Read source</button>
+            <button className="btn plain" onClick={()=>change([{op:'set',node:h.task,field:'seenUpdate:'+h.source,value:h.quote}], 'Message reviewed.')}>Reviewed</button></div>
+        </div>)}
+      </section>}
+      {!props.hints.length && !changes.length && !adding && total === 0 && sugg.length === 0 && <p className="empty">Nothing due. Add a reminder here or connect your school account in Settings.</p>}
       {sugg.length > 0 && (
         <section>
           <div className="label" style={{ color: "var(--mark)" }}>Suggested · {sugg.length}</div>

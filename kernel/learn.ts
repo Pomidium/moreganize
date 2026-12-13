@@ -1,3 +1,4 @@
+import {assignmentSets,deadlineHints,type DeadlineHint} from './assignments.ts';
 import { removeGuess, preserveModelTag, groupQuestion } from "./policy.generated.ts";
 import { linkedCourses } from "./chain.ts";
 import { aboutOf } from './find.ts';
@@ -29,6 +30,7 @@ export function fileOne(s: State, id: string): Op[] {
 }
 
 export type Associations = {
+  hints:DeadlineHint[];
   matches: Map<string, Related[]>;
   reasons: Map<string, Proposal>;
   questions: Map<string, {tag:string; ids:string[]}[]>;
@@ -85,5 +87,5 @@ export function review(s: State): Review {
     const ask = (questions.get(id) ?? []).map(g => g.tag).join(' ');
     if (ask !== (s.fields.get(id)?.get('ask') ?? '')) ops.push({op:'set',node:id,field:'ask',value:ask});
   }
-  return {ops, matches: related(base), reasons, questions};
+  return {ops, matches: related(base), reasons, questions, hints:deadlineHints(s,assignmentSets(s))};
 }

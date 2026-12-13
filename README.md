@@ -12,6 +12,12 @@ reminds you. It reads and organises; it never sends anything for you and never d
 
 The local sorter can recognize distinctive combinations of study terms on scans and files without prior examples. It is a vocabulary-based fallback, not a guarantee. Check **Needs a subject**, or use **Change subject** to replace a filing. Undo is available in the Library. Suggested relationships are distinct from actual links. These views don't copy files or move cards.
 
+**Library → Assignments** groups attachments and confirmed links with possible matches from mail, announcements, files, scans and notes. Suggestions use matching Classroom links or distinctive shared terms, not just a shared course. Use Link, Unlink or × to correct them. Ask can inspect related materials by reading an assignment.
+
+**Due** shows deadline revisions when an existing Classroom assignment changes on import. A personal snooze remains separate. A matching message that mentions an extension can prompt a check; it never changes the deadline automatically. These are in-app alerts, not push notifications.
+
+**Tools → Index handwriting** previews selected freehand strokes, or all freehand strokes on the current board/page if nothing is selected. Type a local description or explicitly transcribe the preview with your configured AI provider. Review before saving. Search the saved words in Library and use Go to handwriting to return. This is a snapshot: repeat indexing on the same strokes to update the text.
+
 The whiteboard works locally with optional password-encrypted backups and private encrypted sync. Composio background sync uses a separate private Worker in your Cloudflare account.
 
 ## Open it
@@ -137,8 +143,7 @@ it refuses anything another person would receive, and anything it does not recog
 
 ## Not yet
 
-What is handwritten on a board or notebook page is not searchable (scanned handwriting is, when there is an AI key:
-the page is sent to your provider to be copied out). Google signs a browser app in for an hour at a time; the app
+Board and notebook handwriting is not indexed silently. Use Tools → Index handwriting. Handwritten annotations on files are not yet indexed. Google signs a browser app in for an hour at a time; the app
 renews it on your next tap.
 
 ## Credits

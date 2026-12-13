@@ -26,7 +26,7 @@ function toBlob(dataURL: string): Blob {
 }
 const toDataURL = (b: Blob) => new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsDataURL(b); });
 export type Picked = { node?: string; ink: string[] };
-export type BoardHandle = { draw(): void; focus(ids: string[]): void; inkImage(ids: string[]): Promise<string | null> };
+export type BoardHandle = { draw(): void; writing(ids:string[]):string[]; focus(ids: string[],ink?:boolean): void; inkImage(ids: string[]): Promise<string | null> };
 
 const mine = (e: El) => !!(e.customData?.node || e.customData?.heading);
 
@@ -296,16 +296,22 @@ export function Board(props: { board: string; state: State; openNotebook(id:stri
         });
         props.handle({
           draw() { a.setActiveTool({ type: "freedraw" }); },
-          focus(ids) {
+          writing(ids) {
+            const selected=new Set(ids);
+            return a.getSceneElements().filter(e=>e.type==='freedraw'&&(!selected.size||selected.has(e.id))).map(e=>e.id);
+          },
+          focus(ids,ink=false) {
+            const selected=new Set(ids);
             window.setTimeout(() => {
-              const els = a.getSceneElements().filter((e) => ids.includes((e as unknown as El).customData?.node ?? ""));
+              const els = a.getSceneElements().filter((e) => selected.has(ink?e.id:(e as unknown as El).customData?.node ?? ""));
               if (els.length) a.scrollToContent(els, { fitToViewport: true, viewportZoomFactor: 0.6, animate: true, maxZoom: 1 });
             }, 60);
           },
           async inkImage(ids) {
-            const els = a.getSceneElements().filter((e) => ids.includes(e.id));
+            const selected=new Set(ids);
+            const els = a.getSceneElements().filter((e) => selected.has(e.id));
             if (!els.length) return null;
-            const blob = await exportToBlob({ elements: els, files: a.getFiles(), mimeType: "image/png", exportPadding: 24, appState: { exportBackground: true, viewBackgroundColor: "#ffffff", exportWithDarkMode: false } });
+            const blob = await exportToBlob({ elements: els, files: a.getFiles(), mimeType: "image/png", maxWidthOrHeight: 2048, exportPadding: 24, appState: { exportBackground: true, viewBackgroundColor: "#ffffff", exportWithDarkMode: false } });
             const buf = new Uint8Array(await blob.arrayBuffer());
             let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
             return btoa(bin);

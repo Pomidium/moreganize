@@ -1,3 +1,4 @@
+import { sourceUpdate } from "../../kernel/assignments.ts";
 // Bringing Google's things in (read only) and mirroring the app's own data to its Drive folder.
 // Everything here takes `api`, which in the app is the gated request with the user's token.
 import type { Event, Log, Node, Op } from "../../kernel/log.ts";
@@ -35,17 +36,21 @@ export async function syncSources(api: Api, world: World, opt: { now: number; ta
   const intake = async (node: Node) => {
     const had = world.snap().state.nodes.get(node.id);
     if (!had) { await opt.take(node); out.added++; }
-    else if (!P.same(had, node)) { put([{ op: "add", node }]); out.updated++; } // changed at its source: the newer one is the node
+    else if (!P.same(had, node)) { const changes=sourceUpdate(had,node); if(changes.length){put(changes);out.updated++;} } // changed at its source: the newer one is the node
   };
 
+  // A blocked submissions endpoint must not discard the assignments or stop later courses.
+  const optional = async (url:string,what:string) => {
+    try {return await get(api,url,what);} catch(e){out.errors.push(message(e));return {};}
+  };
   try {
     const courses = (await get(api, `${CLASSROOM}/courses?courseStates=ACTIVE&studentId=me&pageSize=50`, "Classroom")).courses ?? [];
     for (const c of courses) {
       const base = `${CLASSROOM}/courses/${c.id}`;
       const [work, posts, subs] = await Promise.all([
-        get(api, `${base}/courseWork?pageSize=40&orderBy=dueDate%20desc`, "Classroom assignments"),
-        get(api, `${base}/announcements?pageSize=15`, "Classroom announcements"),
-        get(api, `${base}/courseWork/-/studentSubmissions?userId=me&pageSize=100`, "Classroom submissions"),
+        optional(`${base}/courseWork?pageSize=40&orderBy=dueDate%20desc`, "Classroom assignments"),
+        optional(`${base}/announcements?pageSize=15`, "Classroom announcements"),
+        optional(`${base}/courseWork/-/studentSubmissions?userId=me&pageSize=100`, "Classroom submissions"),
       ]);
       for (const w of work.courseWork ?? []) {
         await intake(P.courseWork(w, c));

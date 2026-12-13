@@ -1,3 +1,4 @@
+import {assignmentSets} from "../kernel/assignments.ts";
 import { askFiler, acceptDate, checkReply, REQUEST, GUARD as REVIEW, FILING, REMINDER } from "../kernel/policy.generated.ts";
 import { tierFor } from "./providers.ts";
 // The agent: a request comes in, the model picks actions, the actions are events.
@@ -79,7 +80,7 @@ const S = { type: "string" }, A = { type: "array", items: { type: "string" } };
 export const TOOLS: Tool[] = [
   { name: "find", description: "Look things up. Tags match their sub-tags (math matches math/algebra). Returns up to `limit` cards: id, kind, title, tags, date.",
     parameters: obj({ all: A, any: A, not: A, words: S, kind: S, limit: { type: "number" } }) },
-  { name: "read", description: "The details of one thing: tags, links, dates and the start of its text.", parameters: obj({ id: S }, ["id"]) },
+  { name: "read", description: "Details of one item. Read an assignment to find its materials, emails and scans. Suggested matches are unconfirmed; say so.", parameters: obj({ id: S }, ["id"]) },
   { name: "show", description: "Put things on the board in front of the user, arranged as a row, column or grid, optionally under a heading. `sort`: date (oldest first) or title; otherwise the order of ids.",
     parameters: obj({ ids: A, shape: { type: "string", enum: ["row", "column", "grid"] }, heading: S, sort: { type: "string", enum: ["date", "title"] } }, ["ids"]) },
   { name: "describe", description: "When the student explicitly corrects an existing item's context, use its id and the exact quoted description from their current request. Never infer or paraphrase it. If the item is ambiguous ask first.", parameters: obj({ id: S, description: S }, ["id", "description"]) },
@@ -266,7 +267,8 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       if (!n) return "no such id";
       const f = state.fields.get(n.id);
       const links = state.edges.filter((e) => e.from === n.id || e.to === n.id).slice(0, 12);
-      return JSON.stringify({ ...card(state, n), userContext: aboutOf(state,n), meta: n.meta, done: f?.get("done") === "1", links, text: n.text.slice(0, 1200) });
+      const materials=n.kind==='assignment'?assignmentSets(state).get(n.id)?.slice(0,25).map(m=>({...m,title:titleOf(state,state.nodes.get(m.id)!)})):undefined;
+      return JSON.stringify({ ...card(state, n), materials, userContext: aboutOf(state,n), meta: n.meta, done: f?.get("done") === "1", links, text: n.text.slice(0, 1200) });
     }
     case "show": {
       const ids = real(list(a.ids));

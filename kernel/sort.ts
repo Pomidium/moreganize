@@ -615,7 +615,7 @@ function sortWithIndex(
 
   // On a new board there are no neighbours yet. Use distinctive subject
   // evidence on documents only, below explicit, teacher and learned filings.
-  if ((n.kind==="scan" || n.kind==="file") && !info.hasDescription && !n.meta.course &&
+  if ((n.kind==="scan" || n.kind==="file" || n.kind==="handwriting") && !info.hasDescription && !n.meta.course &&
       ![...have].some(t=>t.startsWith("course/")) && !s.fields.get(n.id)?.has("aboutOverride")) {
     const courseSignals=[...signalsByTag].filter(([tag])=>tag.startsWith("course/"));
     if (!courseSignals.some(([,signals])=>proposal(combineSignals(signals).sure)===Decision.Apply)) {

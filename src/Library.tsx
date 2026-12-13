@@ -1,3 +1,4 @@
+import {assignmentSets} from "../kernel/assignments.ts";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { grouped, initial, library, noSubject, views, type Entry, type Grain, type Lens } from '../kernel/library.ts';
 import { slug } from '../kernel/sort.ts';
@@ -12,8 +13,8 @@ const compare=(a:string,b:string)=>a.localeCompare(b,undefined,{numeric:true});
 const label=(key:string)=>/^\d{4}-\d\d$/.test(key)?month.format(new Date(key+'-01T12:00')):
   /^\d{4}-w\d\d$/.test(key)?`Week ${Number(key.slice(6))} · ${key.slice(0,4)}`:
   /^\d{4}-\d\d-\d\d$/.test(key)?date.format(new Date(key+'T12:00')):key;
-const caption={Subjects:'All subjects',Topics:'All topics',Timeline:'All dates',Deadlines:'All deadlines',Relationships:'All connections'};
-const empty={Subjects:'No subjects here yet.',Topics:'No matching topics.',Timeline:'No matching dates.',Deadlines:'No dated tasks here. Use Due to add a reminder.',Relationships:'No links yet. Attachments and suggested matches will appear here.'};
+const caption={Assignments:'All assignments',Subjects:'All subjects',Topics:'All topics',Timeline:'All dates',Deadlines:'All deadlines',Relationships:'All connections'};
+const empty={Assignments:'No assignments yet. Connect Classroom in Settings to bring them in.',Subjects:'No subjects here yet.',Topics:'No matching topics.',Timeline:'No matching dates.',Deadlines:'No dated tasks here. Use Due to add a reminder.',Relationships:'No links yet. Attachments and suggested matches will appear here.'};
 
 export function Library({close,detail,read,notebook,add}:{close:()=>void;detail:(id:string)=>void;read:(item:Entry)=>void;notebook:(id:string)=>void;add:()=>void}) {
   const {state,associations}=useStore();
@@ -34,6 +35,8 @@ export function Library({close,detail,read,notebook,add}:{close:()=>void;detail:
   },[]);
   const entries=useMemo(()=>library(state,associations,clock),[state,associations,clock]);
   const {view,subject,kind,query,grain,byAdded,oldest}=lens;
+  const assignments=view==='Assignments';
+  const sets=useMemo(()=>assignments?assignmentSets(state):null,[state,assignments]);
   const subjects=view==='Subjects', timeline=view==='Timeline', due=view==='Deadlines', links=view==='Relationships';
   const index=useMemo(()=>grouped(entries,subjects?{...lens,subject:''}:lens),[entries,lens]);
   const group=subjects?subject:selected;
@@ -43,7 +46,7 @@ export function Library({close,detail,read,notebook,add}:{close:()=>void;detail:
   const rows=base.filter(e=>(!unit||unit===e.unit)&&(!chapter||chapter===e.chapter));
   const resetList=()=>{setLimit(60);setEdit('');results.current?.scrollTo(0,0);};
   const change=(patch:Partial<Lens>)=>{
-    setLens({...lens,...patch});
+    setLens({...lens,...patch,...(patch.view==='Assignments'?{kind:''}:{})});
     if ('view' in patch) setFilters(false);
     if ('view' in patch || 'grain' in patch || 'byAdded' in patch || 'subject' in patch) select('');
     if(!('oldest' in patch)){setUnit('');setChapter('');}resetList();
@@ -80,11 +83,11 @@ export function Library({close,detail,read,notebook,add}:{close:()=>void;detail:
         <input type="search" className="field" aria-label="Search library" placeholder="Search titles, tags, senders…" value={query} onChange={e=>change({query:e.target.value})}/>
         <button className="btn filter-trigger" aria-expanded={filters} onClick={()=>setFilters(!filters)}>{filters?'Done':`Filters${(!subjects&&subject)||kind||oldest||(timeline&&(byAdded||grain!=='month'))?' •':''}`}</button>
         {!subjects && filter('Subject',subject,index.subjects,v=>change({subject:v}))}
-        {filter('Type',kind,index.kinds,v=>change({kind:v}))}
+        {!assignments&&filter('Type',kind,index.kinds,v=>change({kind:v}))}
         {timeline && <><select className="field" aria-label="Date source" value={byAdded?'added':'date'} onChange={e=>change({byAdded:e.target.value==='added'})}><option value="date">Item date</option><option value="added">Date added</option></select>
           <select aria-label="Group dates by" className="field" value={grain} onChange={e=>change({grain:e.target.value as Grain})}>
             <option value="month">Month</option><option value="week">Week</option><option value="day">Day</option></select></>}
-        {!due&&<button className="btn plain" onClick={()=>change({oldest:!oldest})}>{oldest?'Oldest ↑':'Newest ↓'}</button>}
+        {!due&&!assignments&&<button className="btn plain" onClick={()=>change({oldest:!oldest})}>{oldest?'Oldest ↑':'Newest ↓'}</button>}
       </div>
       {notice && <div className="library-notice" role="status"><span>{notice.message}</span><button className="btn plain" onClick={()=>{commit('user',[{op:'revert',batch:notice.batch}]);setNotice(undefined);}}>Undo</button></div>}
       <div className="library-body">
@@ -102,16 +105,34 @@ export function Library({close,detail,read,notebook,add}:{close:()=>void;detail:
           {rows.slice(0,limit).map(item=>{
             const n=state.nodes.get(item.id)!;
             const readable=isBook(n)||isImageFile(n)||isTextBook(n);
-            const at=due?item.due:timeline&&byAdded?item.added:item.date;
-            const dateLabel=due?'Due':timeline&&byAdded?'Added':item.source;
+            const at=due||assignments?item.due:timeline&&byAdded?item.added:item.date;
+            const dateLabel=due||assignments?'Due':timeline&&byAdded?'Added':item.source;
             const extras=[item.unit&&'Unit '+item.unit,item.chapter&&'Ch. '+item.chapter,...item.topics.slice(0,3)].filter(Boolean);
             return <article key={item.id} data-item={item.id}>
               <div className="library-row"><button className="library-title" title="View details and tags" onClick={()=>detail(item.id)}>
                 <span className="label">{item.kind} · {item.subjects.join(' / ')||noSubject}</span>
                 <b>{item.title}</b>{extras.length>0&&<small>{extras.join(' · ')}</small>}
               </button>
-              <div className="library-date">{due && <b className={item.status==='Overdue'?'count':''}>{item.status}</b>}
-                {at===null?'Undated':`${dateLabel} ${date.format(at)}${due?' · '+time.format(at):''}`}</div></div>
+              <div className="library-date">{(due||assignments) && <b className={item.status==='Overdue'?'count':''}>{item.status}</b>}
+                {at===null?(assignments?'No deadline':'Undated'):`${dateLabel} ${date.format(at)}${due||assignments?' · '+time.format(at):''}`}</div></div>
+              {assignments&&<div className="connections assignment-materials">
+                {!sets?.get(item.id)?.length&&<small>No matching materials yet</small>}
+                {sets?.get(item.id)?.map(m=>{
+                  const source=state.nodes.get(m.id)!;
+                  const entry=entries.get(m.id);
+                  return <div key={m.id}>
+                    <button onClick={()=>entry&&(isBook(source)||isImageFile(source)||isTextBook(source))?read(entry):detail(m.id)}>
+                      <small>{m.suggested?'Suggested · ':''}{source.kind} · {m.why}</small><br/>{entry?.title||source.title} ↗
+                    </button>
+                    {m.why==='Confirmed'&&<button className="btn" onClick={()=>{
+                      const removes=[...now().log.values()].filter(e=>e.op==='link'&&e.from===m.id&&e.to===item.id&&e.label==='for-assignment').map(e=>e.id);
+                      save([{op:'unlink',removes},{op:'set',node:item.id,field:'dismiss:'+m.id,value:'1'}],'Unlinked from '+item.title);
+                    }}>Unlink</button>}
+                    {m.suggested&&<><button className="btn" onClick={()=>save([{op:'link',from:m.id,to:item.id,label:'for-assignment'}],'Linked to '+item.title)}>Link</button>
+                      <button aria-label="Not this assignment" onClick={()=>save([{op:'set',node:item.id,field:'dismiss:'+m.id,value:'1'}],'Match dismissed.')}>×</button></>}
+                  </div>;
+                })}
+              </div>}
               {links && <div className="connections">{item.links.filter(c=>!group||(group==='Suggested')===c.suggested).map(c=><div key={c.id}>
                 <button onClick={()=>detail(c.id)}><small>{c.suggested?'Suggested · '+c.label:c.label.replaceAll('-',' ')}</small> ↗ {entries.get(c.id)?.title}</button>
                 {c.suggested&&<button aria-label="Not related" onClick={()=>save([{op:'set',node:item.id,field:'dismiss:'+c.id,value:'1'}],'Suggestion dismissed.')}>×</button>}

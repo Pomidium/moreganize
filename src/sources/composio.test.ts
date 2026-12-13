@@ -87,3 +87,15 @@ test('a failed older page resumes after a restart, without replaying mail alread
   assert.equal(p.gmail.error,undefined);assert.equal(p.gmail.token,undefined);
   assert.deepEqual([...counts.values()],[1,1,2]);assert.equal(store.page(0).items.length,3);
 });
+
+import {deadlineChanges} from '../../kernel/assignments.ts';
+test('Composio: one deadline alert per change, no repeats or older revisions',()=>{
+  const p=pen('alert');let log:Log=new Map();
+  function deliver(updated:string,due:string){
+    const ops=reconcile(materialize(log),[{node:{kind:'assignment',title:'Lab',text:'',id:'classroom:1:w1',meta:{updated,due}}}],now);
+    log=append(log,...ops.map(op=>p('source',op)));return ops.length;
+  }
+  deliver('1','1800000000000');assert.equal(deadlineChanges(materialize(log)).length,0);
+  deliver('3','1810000000000');assert.equal(deadlineChanges(materialize(log))[0].before,'1800000000000');
+  assert.equal(deliver('2','1800000000000'),0);assert.equal(deliver('3','1810000000000'),0);
+});

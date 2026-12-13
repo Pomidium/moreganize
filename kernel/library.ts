@@ -6,7 +6,7 @@ import { study } from './study.ts';
 import { bucket } from './rules.ts';
 import type { Associations } from './learn.ts';
 
-export const views = ['Subjects','Timeline','Topics','Deadlines','Relationships'] as const;
+export const views = ['Subjects','Timeline','Topics','Deadlines','Assignments','Relationships'] as const;
 export type View = typeof views[number];
 export type Grain = 'month'|'week'|'day';
 export type Connection = {id:string; label:string; suggested:boolean};
@@ -44,7 +44,7 @@ export function library(s:State, associations?:Associations, clock=Date.now()) {
     const status=due===null?'':fields?.get('done')==='1'?'Completed':fields?.get('dismissed')==='1'?'Dismissed':statusNames[bucket(due,clock,midnight,false)];
     const reason=courses.map(c=>s.userTagged.has(pair(id,'course/'+c))?'Filed by you':associations?.reasons.get(pair(id,'course/'+c))?.why).filter(Boolean).join(' · ');
     const suggestion=!subjects.length ? fields?.get('ask')?.split(' ').find(t=>t.startsWith('course/')&&!s.userUntagged.has(pair(id,t))) : undefined;
-    const search=[title,n.meta.name,n.meta.sender,about,...tags,...subjects,...topics,unit&&'unit '+unit,chapter&&'chapter '+chapter].join(' ').toLowerCase();
+    const search=[title,n.kind==='handwriting'?n.text:'',n.meta.location,n.meta.name,n.meta.sender,about,...tags,...subjects,...topics,unit&&'unit '+unit,chapter&&'chapter '+chapter].join(' ').toLowerCase();
     all.set(id,{id,title,kind:n.kind,subjects,topics,unit,chapter,date,added,source,due,status,links:[],reason,suggestion,search});
   }
   const seen=new Set<string>();
@@ -73,7 +73,7 @@ export function grouped(entries:Map<string,Entry>,lens:Lens) {
   const subjects=new Set<string>(), kinds=new Set<string>();
   const groups=new Map<string,Entry[]>();
   const items:Entry[]=[];
-  const time=(e:Entry)=>view==='Deadlines'?e.due:view==='Timeline'&&byAdded?e.added:e.date;
+  const time=(e:Entry)=>view==='Deadlines'||view==='Assignments'?e.due:view==='Timeline'&&byAdded?e.added:e.date;
   const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   for(const e of entries.values()) {
     const courses=e.subjects.length?e.subjects:[noSubject];
@@ -85,6 +85,7 @@ export function grouped(entries:Map<string,Entry>,lens:Lens) {
       const at=time(e);
       keys=[at===null?'Undated':whenTag(at,grain).slice(5)];
     } else if(view==='Topics') keys=e.topics.length?e.topics:['No topic yet'];
+    else if(view==='Assignments') {if(e.kind!=='assignment')continue;keys=[e.status==='Completed'||e.status==='Dismissed'?e.status:'Open'];}
     else if(view==='Deadlines') {if(!e.status)continue;keys=[e.status];}
     else {
       keys=[];
@@ -104,9 +105,10 @@ export function grouped(entries:Map<string,Entry>,lens:Lens) {
     if(view==='Deadlines'&&a.status!==b.status) return order.indexOf(a.status)-order.indexOf(b.status);
     if(x===null && y!==null) return 1;
     if(y===null && x!==null) return -1;
-    return ((x??0)-(y??0))*(oldest||view==='Deadlines'?1:-1)||byName(a.title,b.title)||byName(a.id,b.id);
+    return ((x??0)-(y??0))*(oldest||view==='Deadlines'||view==='Assignments'?1:-1)||byName(a.title,b.title)||byName(a.id,b.id);
   };
   const labels=[...groups.keys()].sort((a,b)=>{
+    if(view==='Assignments')return ['Open','Completed','Dismissed'].indexOf(a)-['Open','Completed','Dismissed'].indexOf(b);
     if(view==='Deadlines') return order.indexOf(a)-order.indexOf(b);
     if(view==='Timeline') return a==='Undated'?1:b==='Undated'?-1:byName(a,b)*(oldest?1:-1);
     if(view==='Subjects')return a===noSubject?-1:b===noSubject?1:byName(a,b);

@@ -64,6 +64,7 @@ export function courseWork(w: Json, course: Json): Node {
   const due = dueOf(w);
   const attached = materials(w, course).map((m) => m.node.title);
   const meta: Record<string, string> = { course: course.name, link: w.alternateLink ?? "" };
+  if (Number.isFinite(Date.parse(w.updateTime))) meta.updated = String(Date.parse(w.updateTime));
   if (due !== null) meta.due = String(due);
   if (w.maxPoints) meta.points = String(w.maxPoints);
   return { id: `classroom:${course.id}:${w.id}`, kind: "assignment", title: w.title ?? "(untitled)", text: [w.description ?? "", ...attached].filter(Boolean).join("\n").slice(0, 20_000), meta };

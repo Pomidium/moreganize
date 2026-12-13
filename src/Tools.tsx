@@ -16,7 +16,8 @@ function PaperPicker({ value, change }: { value: Paper; change(p: Paper): void }
     </button>)}</div>;
 }
 
-export function Tools({ state, board, close, calculator, open, account }: {
+export function Tools({ state, board, close, calculator, open, account, indexInk }: {
+  indexInk?:()=>void;
   state: State; board: string; account(): void; close(): void; calculator(): void; open(id: string): void;
 }) {
   const nb = state.nodes.get(board)?.meta.notebook;
@@ -56,6 +57,7 @@ export function Tools({ state, board, close, calculator, open, account }: {
           <button className="btn" onClick={() => {setPaper("dots"); setMode("board");}}>New board</button>
           <button className="btn" onClick={() => setMode("widget")}>Create entity</button>
         </div>
+        {indexInk&&<button className="btn index-writing" onClick={indexInk}>Index handwriting</button>}
         <div className="label">Paper · {nb ? "Entire notebook" : "Current board"}</div>
         <PaperPicker value={current} change={value => commit("user", [{ op: "set", node: target, field: "paper", value }])} />
         <div className="row spread"><div className="label">Library</div><button className="btn plain" onClick={account}>Account & backup →</button></div>

@@ -198,3 +198,9 @@ test("Drive rebuilds a removed segment even if a later counter is already backed
   assert.equal(b.w.log().size,2);
   assert.equal((await syncDrive(cloud.api,a.local)).pushed,0);
 });
+
+test('partial school permissions: blocked submissions do not suppress coursework or later classes',async()=>{
+  const g=fakeGoogle(),d=device('partial');
+  const result=await syncSources((url,init)=>url.includes('studentSubmissions')?Promise.resolve(new Response('',{status:403})):g.api(url,init),d.w,{now:NOW,take:n=>take(d.w,n,false)});
+  assert.equal(result.errors.length,2);assert.equal([...d.w.snap().state.nodes.values()].filter(n=>n.kind==='assignment').length,4);
+});

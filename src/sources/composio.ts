@@ -1,3 +1,4 @@
+import { sourceUpdate } from '../../kernel/assignments.ts';
 import type { Node, Op, State } from '../../kernel/log.ts';
 import type { Settings } from '../providers.ts';
 import { same } from './parse.ts';
@@ -41,7 +42,8 @@ export function reconcile(s:State, items:Item[], now:number):Op[] {
       (n.kind==='link' && n.id==='material:'+n.meta?.link && /^https?:\/\//.test(n.meta.link)));
     if(!ok || typeof n.title!=='string' || typeof n.text!=='string' || !n.meta || (n.meta.link && !/^https?:\/\//.test(n.meta.link))) throw Error('Unexpected item from the school connector.');
     const had=s.nodes.get(n.id);
-    if(!had || !same(had,n)) ops.push({op:'add',node:n});
+    if(!had) ops.push({op:'add',node:n});
+    else if(!same(had,n)) ops.push(...sourceUpdate(had,n));
     if(!had) ops.push({op:'tag',node:n.id,tag:'kind/'+n.kind},{op:'set',node:n.id,field:'added',value:String(now)});
     if(parent && n.kind==='link' && /^classroom:[\w-]+:[\w-]+$/.test(parent) && !links.has(JSON.stringify([n.id,parent]))) ops.push({op:'link',from:n.id,label:'attached-to',to:parent});
     if(done && n.kind==='assignment' && !s.fields.get(n.id)?.has('done')) ops.push({op:'set',node:n.id,field:'done',value:'1'});

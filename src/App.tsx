@@ -1,3 +1,5 @@
+import {IndexInk,type InkClip} from "./IndexInk.tsx";
+import {deadlineChanges,pendingHints} from "../kernel/assignments.ts";
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find, titleOf, words } from "../kernel/find.ts";
@@ -110,6 +112,34 @@ export function App() {
   const { app, toolbar, narrow } = useViewport();
   const turns = useRef<Turn[]>([]); // the last few exchanges, so a follow-up can say "them"
   const handle = useRef<BoardHandle | null>(null);
+  const [clip,setClip]=useState<InkClip|null>(null);
+  const pendingWriting=useRef<{board:string;ids:string[]}|null>(null);
+  const jumpWriting=(id:string)=>{
+    try {
+      const [target,ids]=JSON.parse(state.fields.get(id)?.get('inkSource')||'[]');
+      if((target!==HOME&&state.nodes.get(target)?.kind!=='board')||!Array.isArray(ids))throw Error();
+      const remaining=ids.filter(k=>typeof k==='string'&&state.fields.get(target)?.get('ink:'+k));
+      if(!remaining.length)throw Error();
+      const notebook=state.nodes.get(target)?.meta.notebook;
+      setOpen(null);setDue(false);setPicked({ink:[]});
+      if(mode==='board'&&board===target)handle.current?.focus(remaining,true);
+      else {
+        pendingWriting.current={board:target,ids:remaining};setMode('board');
+        commit('user',[{op:'set',node:'app',field:'board',value:target},...(notebook?[{op:'set' as const,node:notebook,field:'at',value:target}]:[])]);
+      }
+      setStatus(remaining.length<ids.length?{text:'Some strokes are missing. Showing the remaining writing.'}:null);
+    } catch {setStatus({text:'The original strokes are unavailable. The saved text is still in Library.'});}
+  };
+  const indexInk=async()=>{
+    setTools(false);
+    const h=handle.current;if(!h)return;
+    const ids=h.writing(picked.ink);
+    try {
+      if(!ids.length)throw Error();
+      const image=await h.inkImage(ids);if(!image)throw Error();
+      setClip({board,ids,image,name:boardTitle(state,board)+(writing?' · Page '+(pageAt+1):'')});
+    } catch {setStatus({text:'Select some handwritten strokes, or draw on this page first.'});}
+  };
   const files = useRef<HTMLInputElement>(null);
 
   // The agent may restyle the app: theme variables are stored like everything else.
@@ -260,10 +290,13 @@ export function App() {
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
   }, []);
   const r = dueNow(state);
-  const dueCount = r.overdue.length + r.today.length;
+  const changes=deadlineChanges(state);
+  const hints=pendingHints(state,associations?.hints);
+  const dueCount = new Set([...r.overdue,...r.today,...changes.map(c=>c.id),...hints.map(h=>h.task)]).size;
   const nSugg = suggestions(state).length;
-  const parts = [r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
+  const parts = [hints.length&&`${hints.length} to verify`, changes.length && `${changes.length} deadline update${changes.length===1?"":"s"}`, r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
   const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
+  const nudgeKey=nudge+JSON.stringify([changes,hints]);
   const toSetUp = useSetupLeft();
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
   const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
@@ -327,7 +360,10 @@ export function App() {
     }}>
       <div className="stage">
         {mode === "board"
-          ? <Board key={board} board={board} state={state} openNotebook={openNotebook} onPick={setPicked} handle={(h) => { handle.current = h; }} menu={menu} paper={boardPaper(state,board)} />
+          ? <Board key={board} board={board} state={state} openNotebook={openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
+            const jump=pendingWriting.current;
+            if(jump?.board===board){pendingWriting.current=null;h.focus(jump.ids,true);}
+          }} menu={menu} paper={boardPaper(state,board)} />
           : <Graph key={neural === "ready" ? "semantic" : associations ? "reviewed" : "pending"} state={state} onPick={setOpen} />}
         {writing && <>
           <button className="leaf-edge previous" aria-label="Turn back" disabled={pageAt<=0} onClick={()=>flip(-1)} {...swipe} />
@@ -336,8 +372,8 @@ export function App() {
       </div>
       {top}
       {drawing && <button className="btn show-controls" aria-label="Show controls" onClick={() => setDrawing(false)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /></svg></button>}
-      {due && <Due state={state} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
-      {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
+      {due && <Due state={state} hints={hints} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
+      {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onWriting={()=>jumpWriting(open)} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
         onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
       {libraryOpen && <Library close={()=>setLibraryOpen(false)}
@@ -345,7 +381,8 @@ export function App() {
         read={({id,title})=>setBook({id,title})}
         notebook={id=>{setLibraryOpen(false);openNotebook(id);}}
         add={()=>{setLibraryOpen(false);files.current?.click();}} />}
-      {tools && <Tools account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={id => {
+      {clip&&<IndexInk clip={clip} close={()=>setClip(null)} saved={batch=>{setClip(null);setStatus({text:'Handwriting saved. Search for its words in Library.',batch});}}/>}
+      {tools && <Tools indexInk={mode==='board'?indexInk:undefined} account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={id => {
         setTools(false); setOpen(null); setMode("board"); setDue(false);
         const node = now().state.nodes.get(id);
         if (id === HOME || node?.kind === "board") commit("user", [{ op: "set", node: "app", field: "board", value: id }]);
@@ -362,10 +399,10 @@ export function App() {
         ? <CustomTool key={widget} id={widget} state={state} close={() => setWidget(null)} />
         : <Widget key={widget} id={widget} state={state} onClose={() => setWidget(null)} />)}
       <div className="ask">
-        {nudge && !due && hushed !== nudge && (
+        {nudge && !due && hushed !== nudgeKey && (
           <div className="nudge">
             <button className="btn plain say" onClick={() => setDue(true)}>{nudge}</button>
-            <button className="btn plain" aria-label="hide" onClick={() => setHushed(nudge)}>×</button>
+            <button className="btn plain" aria-label="hide" onClick={() => setHushed(nudgeKey)}>×</button>
           </div>
         )}
         {!!status?.matches?.length && <div className="matches" aria-label="Matching cards">

@@ -94,7 +94,7 @@ function schedule() {
     };
     const s = snapshot.state;
     const fields = new Map([...s.fields].map(([id,f]) => [id,new Map([...f].filter(([k]) => k.startsWith('dismiss:') || ['about','aboutOverride','title','modelAsk','ask'].includes(k)))]));
-    worker.postMessage({state:{...s,fields,edges:s.edges.filter(e=>e.label==='page-of' || e.label==='attached-to')},semantic:semanticEnabled()});
+    worker.postMessage({state:{...s,fields,edges:s.edges.filter(e=>e.label==='page-of' || e.label==='attached-to' || e.label==='for-assignment')},semantic:semanticEnabled()});
   }, 350);
 }
 // Do not announce sync completion or mirror the log halfway through a filing pass.
