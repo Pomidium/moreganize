@@ -367,6 +367,11 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
         {props.first && <>
           <p>Keep schoolwork on one board. Add a file, scan a page or track a deadline in Due. No account needed.</p>
           <div className="row"><button className="btn go" onClick={props.onClose}>Open board</button><button className="btn" onClick={props.onAdd}>Add a file</button></div>
+          <section className="welcome-account">
+            <strong>Keep your board in sync</strong>
+            <p>Create a Moreganize account once on your Mac, then sign in on your iPad. No school login needed.</p>
+            <button className="btn" onClick={props.onAccount}>Create account or sign in</button>
+          </section>
           <section className="welcome-school">
             <strong>Bring in Gmail & Classroom</strong>
             <p>Set up automatic checks once on a Mac, then pair this device. Have a private code already? Skip the Mac setup.</p>
@@ -374,7 +379,7 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
           </section>
           <p className="hint">AI and school sync are optional. You can return to Settings at any time.</p>
         </>}
-        <button className="btn" onClick={props.onAccount}>Account & backup</button>
+        {!props.first&&<button className="btn" onClick={props.onAccount}>Account & backup</button>}
         <section className="setup" aria-label="setup checklist">
           <div className="label">Setup · {todo ? `${todo} to do` : "all set"}</div>
           {lines.map((l) => (

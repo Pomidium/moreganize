@@ -36,7 +36,7 @@ The whiteboard works locally with optional password-encrypted backups and privat
 
 ## Account & backup
 
-You can work locally without signing in. For a cloud account, open **Tools → Account & backup → Create account**. Use the private code from **Moreganize Sync Setup.command** on the owner’s Mac Desktop, a username and a password of at least 10 characters. Lost passwords cannot be recovered. Signup requires an internet connection and never falls back to a device-only account.
+You can work locally without signing in. For a cloud account, open **Account → Create account** in the left menu on your Mac. Use the private code from **Moreganize Sync Setup.command** on the owner’s Mac Desktop (double-click to copy it; this is not the school pairing code), a username and a password of at least 10 characters. Lost passwords cannot be recovered. Signup requires an internet connection and never falls back to a device-only account.
 
 - In **Settings**, select **Automatically organize Gmail and Google Classroom** to open Google setup. Complete authorization to start imports. Manage or stop imports on this device in Settings. A Mac-based collector needs the Mac awake to collect updates.
 - On iPad, use the same Home Screen app each time. Each device keeps a working copy and an encrypted backup. Wait for **Synced** before switching devices.

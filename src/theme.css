@@ -618,3 +618,13 @@ label.row { min-height: 36px; }
 .safekeeping label.row {display:flex;align-items:center;min-height:44px;gap:10px;}
 .safekeeping label.row input {flex:none;}
 .safekeeping button {max-width:100%;min-height:44px;white-space:normal;}
+.account-entry .go {width:100%;min-height:46px;}
+.account-entry .row {min-height:44px;cursor:pointer;}
+.account-entry .field {min-height:44px;font-size:16px;}
+.account-entry .problem {margin:0 0 12px;}
+.account .setup-code,.welcome-account {padding:14px;margin:14px 0;border:1px solid var(--mark);border-radius:var(--radius);}
+.account .setup-code p,.welcome-account p {margin:6px 0 12px;line-height:1.4;}
+.account .setup-code .field {margin-bottom:0;}
+.account .registration-ok {padding:14px;background:var(--accent);border-radius:var(--radius);line-height:1.5;}
+.account .next-device {border-left:3px solid var(--mark);padding-left:12px;margin-bottom:16px;}
+.account .next-device p {margin:6px 0;}

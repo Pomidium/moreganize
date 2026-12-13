@@ -39,8 +39,8 @@ const icons = {
   Library: "M3 4h4v16H3zM8 4h4v16H8zM14 5l4-1 4 15-4 1zM3 8h9",
   Tools: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17h6m-3-3v6",
 };
-function Action({ name }: { name: keyof typeof icons }) {
-  return <><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg><span className="action-name">{name}</span></>;
+function Action({ name, label }: { name: keyof typeof icons; label?:string }) {
+  return <><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg><span className="action-name">{label??name}</span></>;
 }
 
 export function App() {
@@ -328,7 +328,7 @@ export function App() {
     <div ref={toolbar} className="top own">
       <nav className="dock setup-dock" aria-label="Settings and setup">
         <button className="btn" title="Settings and setup" aria-label="Settings and setup" onClick={() => setSheet(true)}><Action name="Settings" />{toSetUp > 0 && <span className="count">{toSetUp}</span>}</button>
-        <button className="btn" title={"Account · " + account.status} aria-label="Account" onClick={account.open}><Action name="Account" /></button>
+        <button className="btn" title={"Account · " + account.status} aria-label={account.signedOut?"Sign in":"Account"} onClick={account.open}><Action name="Account" label={account.signedOut?"Sign in":"Account"} /></button>
         <GoogleStatus />
         {mode === "board" && <hr />}
         {mode === "board" && <button className="btn draw-trigger" title="Just draw" aria-label="Just draw" onClick={() => { handle.current?.draw(); setDrawing(true); }}><Action name="Just draw" /></button>}

@@ -9,7 +9,9 @@ import { makeVault, seal, syncToken, unlock, type Vault } from "./vault.ts";
 const ownerKey = "mg.vault.owner", nameKey = "mg.vault.name";
 type Session = { name: string; vault: Vault; revision: string; token: string };
 const syncKey = "mg.vault.sync";
-const problem = (e: unknown) => e instanceof Error ? e.message : String(e);
+const problem = (e: unknown) => e instanceof Error && (e.name==='TimeoutError'||/failed to fetch|load failed|networkerror/i.test(e.message))
+  ? 'Couldn’t reach Moreganize. Check your internet connection and try again. If signup already finished, choose Sign in.'
+  : e instanceof Error ? e.message : String(e);
 const identity = (v: Vault) => Array.from(v.salt).join("-");
 function checkOwner(vault: Vault) {
   const owner = localStorage.getItem(ownerKey);
@@ -20,13 +22,66 @@ async function save(account: Session, data: Blob) {
   account.revision = await writeAccount(account.name, account.revision, account.vault.proof, data);
 }
 
-const setupField = <label>Private setup code<input className="field" name="setup" type="password" required pattern=".*\S.*" autoComplete="off" placeholder="From Moreganize Sync Setup on your Mac" /></label>;
+const setupField = <div className="setup-code">
+  <strong>Get your account code on the Mac</strong>
+  <p>On the Desktop, double-click <b>Moreganize Sync Setup.command</b> to copy the code. Paste it below. This is not the Gmail & Classroom pairing code.</p>
+  <label>Private setup code<input className="field" name="setup" type="password" required pattern=".*\S.*" autoComplete="off" placeholder="Paste the copied code" /></label>
+</div>;
+
+type Mode = 'create'|'login'|'file';
+function AccountForm({mode,busy,error,begin}:{mode:Mode;busy:boolean;error:string;begin:(form:FormData)=>Promise<void>}){
+  const creating=mode==='create';
+  const [showPassword,reveal]=useState(false);
+  const [invalid,mark]=useState<{name:string;message:string}>();
+  const form=useRef<HTMLFormElement>(null);
+  const codeError=error.includes('setup code');
+  useEffect(()=>{
+    if(error)form.current?.querySelector('[role=alert]')?.scrollIntoView({block:'nearest'});
+  },[error]);
+  const hint=(name:string)=>invalid?.name===name ? <p role="alert" className="hint problem">{invalid.message}</p> : null;
+  return <form ref={form} className="account-entry" noValidate onSubmit={e=>{
+    e.preventDefault();if(busy)return;
+    const el=e.currentTarget,data=new FormData(el);
+    const fail=(name:string,message:string)=>{
+      mark({name,message});(el.elements.namedItem(name) as HTMLInputElement)?.focus();
+    };
+    if(creating&&!String(data.get('setup')).trim())return fail('setup','Paste the code from Moreganize Sync Setup on your Mac.');
+    if(mode==='file'){
+      if(!(data.get('file') as File)?.size)return fail('file','Choose your encrypted .mgz backup.');
+    }else{
+      const name=String(data.get('name')).trim();
+      if(!/^[a-zA-Z0-9_-]{3,40}$/.test(name))return fail('name','Use 3–40 letters A–Z, numbers, hyphens or underscores. No spaces or email addresses.');
+      data.set('name',name);
+    }
+    const password=String(data.get('password'));
+    if(password.length<10)return fail('password','Enter at least 10 characters.');
+    if(creating&&password!==data.get('repeat'))return fail('repeat','Passwords don’t match. Check both entries.');
+    mark(undefined);void begin(data);
+  }} onInput={e=>{if((e.target as HTMLInputElement).name===invalid?.name)mark(undefined);}}>
+    {creating ? <>
+      <p>Create your account once to sync this board and its files. On iPad? It’s easiest to create it on your Mac, then choose <b>Sign in</b> here.</p>
+      {setupField}{hint('setup')}
+      {codeError&&<p role="alert" className="hint problem">That code wasn’t accepted. Run Moreganize Sync Setup again and paste the new copy.</p>}
+    </> : <p>{mode==='login'?'Use the username and password you chose when creating your account. No setup code needed. This device’s work will merge with your saved board.':'Choose an encrypted .mgz backup. It merges into this board without changing the original file.'}</p>}
+    {mode==='file'? <><input type="file" name="file" aria-label="Account file" required/>{hint('file')}</> : <>
+      <label>Username<input className="field" name="name" required defaultValue={localStorage.getItem(nameKey)||''} placeholder={creating?'Choose a username, e.g. study_notes':'Your Moreganize username'} autoCorrect="off" spellCheck={false} autoCapitalize="none" autoComplete="username"/></label>{hint('name')}
+    </>}
+    <label>Password<input className="field" name="password" type={showPassword?'text':'password'} required minLength={10} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete={creating?'new-password':'current-password'} placeholder={creating?'At least 10 characters':'Your password'}/></label>{hint('password')}
+    {creating&&<><label>Confirm password<input className="field" name="repeat" type={showPassword?'text':'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="new-password" required/></label>{hint('repeat')}</>}
+    <label className="row"><input type="checkbox" checked={showPassword} onChange={e=>reveal(e.target.checked)}/>Show password</label>
+    {creating&&<p className="hint">Save your password somewhere safe. It encrypts your board and can’t be reset.</p>}
+    {error&&!codeError&&<p role="alert" className="hint problem">{error}</p>}
+    <button className="btn go" disabled={busy}>{busy?'Please wait…':creating?'Create account & sync':mode==='login'?'Sign in':'Import & merge'}</button>
+  </form>;
+}
 
 export function useAccount() {
   const { version } = useStore();
   const [visible, show] = useState(false);
+  const [created,setCreated]=useState('');
+  const box=useRef<HTMLDivElement>(null);
   const [account, setAccount] = useState<Session>();
-  const [mode, setMode] = useState<"create" | "login" | "file">(() => localStorage.getItem(ownerKey) ? localStorage.getItem(nameKey) ? "login" : "file" : "create");
+  const [mode, setMode] = useState<Mode>(() => localStorage.getItem(ownerKey) ? localStorage.getItem(nameKey) ? "login" : "file" : "create");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(-1);
@@ -36,7 +91,8 @@ export function useAccount() {
   const [syncTime,setSyncTime] = useState("");
   const [last, setLast] = useState("");
   const running = useRef(false);
-  const close = () => { if (!busy) show(false); };
+  const close = () => { if (!busy) {show(false);if(account)setCreated('');} };
+  useEffect(()=>{if(box.current)box.current.scrollTop=0;},[account,mode]);
   const perform = async (work: () => Promise<void>) => {
     if (running.current) return;
     running.current = true; setBusy(true); setError("");
@@ -102,6 +158,9 @@ export function useAccount() {
       vault = await makeVault(password);
       checkOwner(vault);
       await register({token,vault},String(form.get("setup")));
+      // Registration has succeeded even if this device subsequently fails to save.
+      setCreated(name);setMode('login');
+      localStorage.setItem(nameKey,name);
       remote = true;
       revision = "new";
     } else {
@@ -153,6 +212,7 @@ export function useAccount() {
     const linked = { ...session, name, token:await syncToken(name,password), revision:"new" };
     if (await readAccount(name)) throw Error("A backup with this name already exists here. Sign in instead.");
     await register(linked,String(data.get("setup")));
+    setCreated(name);
     await write(linked);
     localStorage.setItem(syncKey,identity(linked.vault));
     localStorage.setItem(nameKey,name);
@@ -163,13 +223,20 @@ export function useAccount() {
     Pending:"Save pending", Local:"Saved on "+locationLabel, Paused:"Sync paused", Synced:"Synced", Sending:"Sync pending",
   }[backupState(busy,!!error,!!account,!!account?.revision,version!==saved,linked,!!syncError,version===synced)];
   const panel = visible && <div className="sheet account" onClick={close} onKeyDown={e => { if (e.key === "Escape") close(); }}>
-    <div className="box" role="dialog" aria-label="Account" onClick={e => e.stopPropagation()}>
+    <div ref={box} className="box" role="dialog" aria-label="Account" onClick={e => e.stopPropagation()}>
       <div className="row spread"><h2>Moreganize account</h2><button className="btn plain" disabled={busy} onClick={close}>Close</button></div>
-      <p className="label" role="status">{status}{last && account?.revision ? " · Last saved " + last : ""}</p>
-      {error && <p role="alert" className="hint problem">{error}</p>}
+      {created&&<p className="registration-ok" aria-live="polite"><strong>✓ Account created</strong><br/>Username: <b>{created}</b>{!account&&<><br/>{busy?'Finishing setup…':'Sign in below to finish syncing this board.'}</>}</p>}
+      {!account&&!created&&localStorage.getItem(nameKey)&&mode==='login'&&<p className="registration-ok">Signed out · <b>{localStorage.getItem(nameKey)}</b><br/>Your local board is still here. Sign in to resume sync.</p>}
+      {account && <p className="label" role="status">{status}{last && account?.revision ? " · Last saved " + last : ""}</p>}
+      {account && error && <p role="alert" className="hint problem">{error}</p>}
       {account ? <>
-        <h3>{account.name || "Portable board"}</h3>
-        <p>{linked ? "Changes sync automatically while signed in. Keep the app open until it says Synced." : account.revision ? `Your encrypted backup updates automatically on this ${locationLabel} while signed in. Wait for Saved on ${locationLabel} before closing.` : "Work saves in this browser. Export a new encrypted file to keep your changes or move them to another device."}</p>
+        <h3>{account.name ? `Signed in as ${account.name}` : "Portable board"}</h3>
+        {linked&&<section className="next-device">
+          <strong>{status==='Synced'?'Your board is synced.':'Wait for “Synced” before switching devices.'}</strong>
+          <p>On your other device, open Moreganize and tap <b>Account → Sign in</b>. Enter <b>{account.name}</b> and your password. You won’t need the setup code again.</p>
+          <p className="hint">After a full reload, sign in again to resume automatic sync.</p>
+        </section>}
+        <p>{linked ? null : account.revision ? `Your encrypted backup updates automatically on this ${locationLabel} while signed in. Wait for Saved on ${locationLabel} before closing.` : "Work saves in this browser. Export a new encrypted file to keep your changes or move them to another device."}</p>
         {syncError && <p role="alert" className="hint problem">Saved locally. {syncError}</p>}
         {linked && syncTime && <p className="hint">Last sync: {syncTime}</p>}
         {account.revision && !linked && <form className="sync-start" onSubmit={e => { e.preventDefault(); void connect(account,new FormData(e.currentTarget)); }}>
@@ -185,14 +252,14 @@ export function useAccount() {
           <button className="btn plain" disabled={busy} onClick={() => {
             if (account.revision && (saved !== version || (linked && synced !== version)) && !confirm("Some changes may only be on this device. Sign out anyway?")) return;
             setLinked(false); setSynced(-1); setSyncError(""); setSyncTime("");
-            setAccount(undefined); setLast(""); setSaved(-1); setError(""); setMode(localStorage.getItem(nameKey) ? "login" : "file");
+            setCreated('');setAccount(undefined); setLast(""); setSaved(-1); setError(""); setMode(localStorage.getItem(nameKey) ? "login" : "file");
           }}>Sign out</button>
         </div>
         {!account.revision && !localStorage.getItem(nameKey) && <form onSubmit={e => { e.preventDefault(); void attach(account,new FormData(e.currentTarget)); }}>
           <label>Sync this portable board as<input className="field" name="name" required pattern="[a-zA-Z0-9_\-]{3,40}" placeholder="Choose a username" /></label>
           <label>Confirm backup password<input className="field" name="password" type="password" required /></label>
           {setupField}
-          <button className="btn" disabled={busy}>Create cloud account</button>
+          <button className="btn" disabled={busy}>Create account & sync</button>
         </form>}
         {!account.revision && localStorage.getItem(nameKey) && <p>Sign out and sign back into your {locationLabel} account to save these merged changes there.</p>}
       </> : <>
@@ -202,18 +269,11 @@ export function useAccount() {
             {m === "create" ? "Create account" : m === "login" ? "Sign in" : "Import file"}
           </button>;
         })}</div>
-        <form key={mode} onSubmit={e => { e.preventDefault(); void begin(new FormData(e.currentTarget)); }}>
-          <p>{mode === "create" ? "Create an encrypted cloud account. This board and its files will sync across devices. Already registered? Choose Sign in." : mode === "login" ? "Sign in to your cloud account or open a legacy backup. With sync enabled, this browser’s work merges with your encrypted board on all devices. Use a fresh browser profile for a separate board." : "Import an encrypted .mgz copy. It merges into this browser’s board; the original file won’t change."}</p>
-          {mode === "file" ? <input type="file" name="file" aria-label="Account file" required /> : <label>Username<input className="field" name="name" required defaultValue={localStorage.getItem(nameKey) || ""} pattern="[a-zA-Z0-9_\-]{3,40}" title="3–40 letters, numbers, underscores or hyphens" autoCapitalize="none" autoComplete="username" /></label>}
-          <label>Password<input className="field" name="password" type="password" required minLength={10} autoComplete={mode === "create" ? "new-password" : "current-password"} placeholder="At least 10 characters" /></label>
-          {mode === "create" && <><label>Confirm password<input className="field" name="repeat" type="password" autoComplete="new-password" required /></label>{setupField}
-          <p>Keep your password safe. Lost passwords cannot be recovered.</p></>}
-          <button className="btn go" disabled={busy}>{mode === "create" ? "Create cloud account" : mode === "login" ? "Sign in & merge" : "Import & merge"}</button>
-        </form>
+        <AccountForm key={mode} mode={mode} busy={busy} error={error} begin={begin}/>
       </>}
       {deviceOnly && <p className="hint">On iPad, use the same Home Screen app each time. Wait for Synced before switching devices.</p>}
       <p className="hint">The backup includes your work and files, not settings or API keys. Signing out stops backups but leaves your local board visible. Use a separate browser profile for each account.</p>
     </div>
   </div>;
-  return { panel, status, open: () => show(true) };
+  return { panel, status, signedOut:!account&&!!localStorage.getItem(nameKey), open: () => show(true) };
 }

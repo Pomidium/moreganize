@@ -26,12 +26,17 @@ export default async function(page,shot) {
   await page.type('[name=name]','study'); await page.type('[name=password]','example account'); await page.type('[name=repeat]','example account');
   await page.type('[name=setup]','trial');
   await tap('.account form .go'); await saved();
+  assert.match(await page.$eval('.registration-ok',e=>e.innerText),/Account created.*study/s);
+  assert.match(await page.$eval('.next-device',e=>e.innerText),/Your board is synced.*Sign in/s);
   const initial=await copy();
   await page.evaluate(()=>window.moreganize.commit('user',[{op:'set',node:'app',field:'tablet',value:'saved'}]));
   await pause(); await saved(); assert.notEqual((await copy()).revision,initial.revision); await shot('device-saved');
-  await page.reload({waitUntil:'networkidle0'}); await account();
+  await page.reload({waitUntil:'networkidle0'}); await tap('button[aria-label="Sign in"]');
+  assert.match(await page.$eval('.registration-ok',e=>e.innerText),/Signed out/);
   assert.equal(await page.$eval('[name=name]',e=>e.value),'study');
   await page.type('[name=password]','example account'); await tap('.account form .go'); await saved();
+  assert.equal(await page.$eval('.account h3',e=>e.innerText),'Signed in as study');
+  assert.equal(await page.$('.registration-ok'),null);
   assert.deepEqual(requests,[]);
   await tap('.account .btn.plain'); await tap('.tools-trigger'); await tap('.tool-actions .go');
   await page.type('.tools form input','World history and geography'); await tap('.tools form .go');
