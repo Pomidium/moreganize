@@ -69,7 +69,8 @@ On first open, choose **Open board** or **Add a file**. No account is required. 
   field); pictures and PDFs are also read so they can be found by their words. Open a file card and choose **Download original** to save a copy when it is available locally.
 - **Keep anything**: "remember that my locker code is 4412", "from now on show things in a grid". Facts are found
   again by asking; preferences are followed.
-- **Tools → New notebook** creates a named notebook with graph, lined, blank or dotted paper. Turn pages or add a page at the top. Change the paper in **Tools** for the current board or whole notebook without losing your writing.
+- **Tools → New notebook** creates a named notebook with graph, lined, blank or dotted paper. Drag its cover by the title on your board. The cover arrows flip the preview; tap the miniature sheet to write. In the notebook, swipe the page counter, tap the page edges, or use Page Up and Page Down. Turning past the last page adds a blank sheet. **← Board** returns to the board with the cover. Change the paper in **Tools** for the current board or whole notebook without losing your writing.
+- **Tools → New board** creates a separate infinite canvas, not a notebook page. Reopen it in the library or the board menu.
 - **Tools → Create entity** builds a reusable panel from checkboxes, counters and text fields, no AI needed. Give each field a label, then **Create & open**. Entries save automatically. Find your panels, notebooks, templates and stickers in **Tools → Library**.
 - **Write directly in Ask or Search** with Apple Pencil and iPad Scribble enabled. The field expands as you write or type. Tap Ask or Search, or press Return. Scribble itself needs no AI key. Other fields still offer the optional AI handwriting pad.
 - **Have it build things**: "make me a weekly planner template", "make a gold star sticker", "build me a checklist
@@ -153,7 +154,7 @@ MIT licensed.
 
 ## Textbooks and filing corrections
 
-- Select an uploaded PDF card and choose **Open PDF**. Enter a PDF page number and press **Go**, or search the book and tap a matching excerpt. The reader remembers the last page on this device. If the PDF includes printed page labels they appear beside the controls.
+- Select an uploaded PDF card and choose **Open PDF**. Swipe across the fitted pages or use the arrow keys. Wide windows show facing pages after the cover in longer documents. Choose **One page** for a larger single page. Text files have a **Read as book** button. Enter a PDF page number and press **Go**, or search the book and tap a matching excerpt. The reader remembers the last page on this device. If the PDF includes printed page labels they appear beside the controls.
 - In **Ask**, try “Which page covers aquifers?” or “Open page 47 of Earth Science”. Page matches are local, including on devices without an AI key. Ask uses printed number labels when the PDF supplies them; **Go** always counts from the first PDF page. Search is based on words, not a guarantee that a chapter answers a question.
 - The page index is a rebuildable device cache. Older uploads are indexed on first use. For image-only pages the first five are tried automatically; use **Read scanned pages** in the reader for the rest. Keep it open while it reads, or pause and resume. Text recognition may miss unclear print. A missing or locked PDF needs its original unlocked file.
 - Correct a course with **What is it?** or a `course/…` tag. Connected scan pages and downstream attachments are checked again, including through several links. Rejected tags, explicit descriptions, manually chosen courses and Classroom courses are protected. Inspect the reason below a tag or use **Undo** on the correction. Ordinary related-item links do not carry courses.

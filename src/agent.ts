@@ -198,6 +198,34 @@ export const pageNode = (nb: string, title: string, n: number): Node => ({ id: `
 export function pagesOf(state: State, nb: string): string[] {
   return [...state.nodes.values()].filter((n) => n.kind === "board" && n.meta.notebook === nb).sort((x, y) => Number(x.meta.page) - Number(y.meta.page)).map((n) => n.id);
 }
+// A notebook has a movable cover on a regular board. Its sheets retain their
+// existing storage IDs so pre-v1 ink, attachments and bookmarks still work.
+export function notebookParent(s: State, board: string) {
+  const nb = s.nodes.get(board)?.meta.notebook;
+  const parent = nb ? s.fields.get(nb)?.get("parent") : board;
+  const node = parent && s.nodes.get(parent);
+  return parent && node && node.kind === "board" && !node.meta.notebook ? parent : HOME;
+}
+export function coverOps(world: World, nb: string): Op[] {
+  const {state} = world.snap();
+  const parent = notebookParent(state,world.board());
+  const ops: Op[] = [];
+  if (state.fields.get(nb)?.get("parent") !== parent) ops.push({op:"set", node:nb, field:"parent", value:parent});
+  if (!state.fields.get(nb)?.get(posField(parent))) {
+    const target = parent === world.board() ? world : {...world, board:()=>parent, anchor:()=>({x:0,y:0})};
+    ops.push(...placeCards(target,[nb]));
+  }
+  return ops;
+}
+export function nextSheet(s: State, nb: string) {
+  const pages = pagesOf(s,nb);
+  const last = pages.at(-1);
+  const number = last ? Number(s.nodes.get(last)?.meta.page) : 0;
+  let n = Number.isSafeInteger(number+1) && number>=0 ? number+1 : pages.length+1;
+  const title = titleOf(s,s.nodes.get(nb)!);
+  while (s.nodes.has(pageNode(nb,title,n).id)) n++;
+  return pageNode(nb,title,n);
+}
 export const paperOf = (state: State, nb: string) => paperType(state.fields.get(nb)?.get("paper") || state.nodes.get(nb)?.meta.paper || "plain");
 
 export function boardPaper(state: State, board: string): Paper {
@@ -313,14 +341,15 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const name = what.replace(/\s+notebook$/i, "") || what;
       const nb = state.nodes.has(what) && what.startsWith("notebook:") ? what : notebookId(name);
       if (kind === "notebook" || (kind !== "board" && state.nodes.has(nb))) {
-        const ops: Op[] = [];
+        const ops: Op[] = coverOps(world,nb);
         if (!state.nodes.has(nb)) ops.push(...notebookOps(nb, name, paperType(str(a.paper))));
         else if (str(a.paper)) ops.push({ op: "set", node: nb, field: "paper", value: paperType(str(a.paper)) });
         const title = state.nodes.get(nb) ? titleOf(state, state.nodes.get(nb)!) : name;
         const pages = pagesOf(state, nb);
         const want = str(a.page).toLowerCase();
         let page = pages.length ? state.fields.get(nb)?.get("at") || pages[0] : "";
-        if (want === "new" || want === "next" || !pages.length) { const made = pageNode(nb, title, pages.length + 1); ops.push({ op: "add", node: made }); page = made.id; }
+        if (want === "next" && pages.includes(page) && pages.indexOf(page)<pages.length-1) page = pages[pages.indexOf(page)+1];
+        else if (want === "new" || want === "next" || !pages.length) { const made = pages.length ? nextSheet(state,nb) : pageNode(nb,title,1); ops.push({ op: "add", node: made }); page = made.id; }
         else if (Number(want) >= 1) { if (!pages[Number(want) - 1]) return `${title} has ${pages.length} page${pages.length === 1 ? "" : "s"}`; page = pages[Number(want) - 1]; }
         if (!pages.includes(page) && !ops.some((o) => o.op === "add" && o.node.id === page)) page = pages[0];
         ops.push({ op: "set", node: nb, field: "at", value: page }, { op: "set", node: "app", field: "board", value: page });

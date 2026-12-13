@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {searchPages,fileTitle} from './pages.ts';
+import {searchPages,fileTitle,textPages} from './pages.ts';
 const pages = Array<string>(560).fill('Ordinary text about a different subject. '.repeat(20));
 pages[20]=''; pages[501]='The membrane contains complex proteins. Cellular respiration in plants.';
 const book = {pages,pending:[21],labels:null};
@@ -17,4 +17,12 @@ test('prefer a heading over a camera name but keep meaningful file names',()=>{
   assert.equal(fileTitle('IMG_4821.jpg','Name: ______\nChapter 3 - Probability'), 'Chapter 3 - Probability');
   assert.equal(fileTitle('Lab_notes.pdf','Some random sentence'),'Lab notes');
   assert.equal(fileTitle('Scan_12.pdf',''),'Scan 12');
+});
+
+test('book pages preserve long unbroken lines, blank leaves and Unicode',()=>{
+  const text = 'a'.repeat(1399)+'🌿'+' notes'.repeat(34000);
+  const leaves = textPages(text);
+  assert.equal(leaves.join(''),text);
+  assert.ok(leaves.every(s=>s.length<=1400 && !/[\uD800-\uDBFF]$/.test(s)));
+  assert.deepEqual(textPages('one\f\fthree'),['one','','three']);
 });

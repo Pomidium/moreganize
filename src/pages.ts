@@ -46,3 +46,26 @@ export function fileTitle(filename: string, text: string) {
   if (!/^(?:(?:img|dsc|scan(?:ned)?|download|document|untitled|file|screenshot|photo|image|pdf)\b[\d ().:-]*|[\d .:-]+|[a-f\d ]{20,})$/i.test(base)) return base;
   return text.split('\n').map(s => s.trim()).find(s => s.length <= 72 && /[a-z]{3}/i.test(s) && !/^(?:name|date|page|copyright|https?)\b/i.test(s)) || base;
 }
+
+export const isTextBook = (n: Node) => n.kind === 'file' && !isBook(n) &&
+  (/^text\/|json|csv|markdown/.test(n.meta.type) || /\.(txt|md|csv|json)$/i.test(n.meta.name));
+
+// Stable breaks across screen sizes. Use the original file, not the abbreviated search text.
+export function textPages(text: string) {
+  const pages: string[] = [];
+  for (const section of text.split('\f')) {
+    let start = 0;
+    while (section.length-start > 1400) {
+      const limit = start+1400;
+      const tail = section.slice(limit-280,limit);
+      const newline = tail.lastIndexOf('\n');
+      const cut = newline >= 0 ? newline : tail.lastIndexOf(' ');
+      let end = cut >= 0 ? limit-tail.length+cut+1 : limit;
+      if (/[\uD800-\uDBFF]/.test(section[end-1])) end--;
+      pages.push(section.slice(start,end));
+      start = end;
+    }
+    pages.push(section.slice(start));
+  }
+  return pages;
+}

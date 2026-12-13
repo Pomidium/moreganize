@@ -197,8 +197,10 @@ test("the agent opens things: the calculator, a notebook and its pages, a board,
   assert.equal(await open({ what: "home" }), "opened home");
   assert.equal(await open({ what: "chemistry" }), "opened Chemistry, page 2", "it reopens where it was left");
   assert.equal(await open({ what: "chemistry", page: "1" }), "opened Chemistry, page 1");
+  assert.equal(await open({what:"chemistry",page:"next"}), "opened Chemistry, page 2", "next reuses an existing sheet");
   assert.equal(await open({ what: "chemistry", page: "7" }), "Chemistry has 2 pages");
   const s = w.snap().state;
+  assert.ok(s.fields.get("notebook:chemistry")?.get(posField(HOME)), "a notebook has a cover on its parent board");
   assert.equal(s.nodes.get("notebook:chemistry")!.meta.paper, "grid");
   assert.equal([...s.nodes.values()].filter((n) => n.meta.notebook === "notebook:chemistry").length, 2);
   assert.equal(await open({ what: "Exam week", kind: "board" }), "opened Exam week");

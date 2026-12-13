@@ -27,7 +27,7 @@
 html, body, #root { height: 100%; margin: 0; background: var(--background); color: var(--foreground); overscroll-behavior: none; }
 body { font-family: var(--font-prose); font-size: var(--text-base); line-height: 1.45; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 .app { position: fixed; inset: 0; }
-.stage { position: absolute; inset: 0; }
+.stage { position: absolute; inset: 0; isolation: isolate; }
 
 /* chrome: small uppercase mono, thin lines */
 .label { font-family: var(--font-ui); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
@@ -427,3 +427,65 @@ label.row { min-height: 36px; }
 }
 .app:has(.excalidraw .dropdown-menu) .top.own { visibility: hidden; }
 .show-controls::before { content: "Show controls · Esc"; position: absolute; right: 48px; background: var(--card); padding: 8px; border-radius: var(--radius); pointer-events: none; }
+
+/* An open book fits the available height. Zooming releases the page for panning. */
+.book-paper.fitted { touch-action: pan-y pinch-zoom; }
+.book-paper .leaves { display: flex; position: relative; align-items: center; width: max-content; min-height: 100%; margin: auto; }
+.book-paper .leaves canvas { margin: 0; box-shadow: 0 3px 6px #0006, 0 2px #aaa, 0 4px #777; }
+.book-paper .pair::after { content: ''; position: absolute; inset: 0 auto 0 var(--fold,50%); width: 36px; transform: translateX(-50%); background: linear-gradient(90deg,transparent,#0003 46%,#0005 50%,#0002 55%,transparent); pointer-events: none; }
+.folio { font: 12px var(--font-ui); color: var(--muted-foreground); text-align: center; }
+@media (prefers-reduced-motion:no-preference) {
+  .flip-next canvas:last-child, .flip-back canvas:first-child { animation: turn-leaf .24s ease-out; transform-origin: left center; }
+  .flip-back canvas:first-child { transform-origin: right center; }
+  @keyframes turn-leaf { from { transform: perspective(1100px) rotateY(-26deg); filter: brightness(.76); } }
+}
+
+/* Board notebooks: the live miniature turns with the board card. */
+.covers { position: absolute; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; }
+.notebook-cover { position: absolute; width: 240px; height: 96px; transform-origin: top left; background: linear-gradient(100deg,#332e27,#24211f); border-radius: 10px; box-shadow: inset 0 0 0 1px #937756, 0 2px #65523e, 0 4px #38322a; }
+.notebook-cover::before { content: ''; position: absolute; left: 8px; top: 0; bottom: 0; width: 4px; background: #bb955e; box-shadow: 2px 0 #16120e; }
+.covers.selectable button { pointer-events: auto; }
+.notebook-cover button { border: none; padding: 0; background: transparent; cursor: pointer; }
+.cover-page { position: absolute; inset: 10px auto 10px 20px; width: 57px; }
+.cover-page .dots { display: grid; place-items: center; border-radius: 3px; height: 100%; background-color: #fcf3db; --border: #e4d7be; background-size: 7px 7px; box-shadow: 1px 1px #917d58, 2px 2px #eee4cd; }
+.cover-page canvas { max-width: 51px; max-height: 70px; }
+.cover-title { position: absolute; top: 12px; left: 92px; width: 138px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: bold 17px var(--font-title); }
+.cover-title small { display: block; color: #dabb8f; font: 10px var(--font-ui); letter-spacing: .1em; margin-bottom: 3px; }
+.cover-turns { display: flex; position: absolute; inset: auto 7px 5px 86px; justify-content: space-between; }
+.cover-turns button { height: 38px; min-width: 40px; font: 12px var(--font-ui); border-radius: 6px; }
+.cover-turns button:not(:nth-child(2)) { font-size: 22px; }
+.cover-turns button:disabled { opacity: .3; cursor: default; }
+.cover-turns button:enabled:hover { background: #ffffff16; }
+.cover-page:hover { filter: brightness(1.08); }
+.drawing-only .covers { display: none; }
+
+/* The paper has its own binding, outside the ink surface. Drag the edge to turn,
+   not the drawing itself: finger pans and Pencil gestures still belong to the pen. */
+.app.notebook { background: radial-gradient(ellipse at top,#262522,var(--background) 75%); }
+.notebook .top.own { top: 10px; }
+.notebook .board-heading .title { background: transparent; }
+.notebook .pager, .leaf-edge { touch-action: none; }
+.notebook .pager .btn { touch-action: none; }
+.notebook .pager .back-board { color: var(--foreground); font-size: 11px; }
+.notebook .stage { inset: 76px 0 calc(var(--ask-bottom) + 78px); margin-inline: auto; width: min(1180px,calc(100% - 2 * var(--beside) - 36px)); border-radius: 4px 12px 12px 4px; background: #1b1b1b; box-shadow: 0 0 0 1px #58544d,2px 2px #383532,4px 4px #706b63,6px 6px #302d28,10px 12px 35px #0008; }
+.notebook .stage > .dots { background-color: #1b1b1b; --border:#373634; border-radius: inherit; }
+.notebook .stage .excalidraw .App-menu__left { margin: 0; max-height: calc(100dvh - var(--ask-bottom) - 260px) !important; }
+.notebook .stage .excalidraw .mobile-misc-tools-container { position:absolute; top: 64px; right: -12px; }
+.leaf-edge { position: absolute; top: 0; bottom: 0; width: 22px; border: 0; cursor: pointer; padding: 0; background: transparent; }
+.leaf-edge.previous { left: -20px; border-radius: 8px 0 0 8px; background: linear-gradient(90deg,#6c4d31,#ba915c 30%,#765333 78%,#2a1d12); }
+.leaf-edge.previous::after { content:''; position:absolute; inset:6px 6px 6px auto; border-left:1px dashed #efd6aa88; }
+.leaf-edge.forward { right: -20px; background: linear-gradient(90deg,#807768 0 1px,#403d39 1px 3px,#766d61 3px 4px,#34302b 4px 7px,transparent 7px); border-radius: 0 12px 12px 0; }
+.leaf-edge:enabled:hover { filter: brightness(1.4); }
+@media (max-width: 739px) {
+  .notebook .stage { width: calc(100% - 38px); }
+  .notebook .top.own { inset-inline: 2px; }
+  .notebook .board-heading { max-width: 100%; }
+  .notebook .pager { gap: 0; }
+  .notebook .pager .btn { padding-inline: 6px; }
+}
+@media (max-height:560px) {
+  .notebook .stage { bottom: 14px; }
+  .notebook:not(.keyboard) .ask { display:none; }
+}
+.book-paper .leaves:has(article) { align-items: stretch; }
+.book-paper article { padding: clamp(20px,3vw,44px); font: 18px/1.55 var(--font-title); color: #28231d; background: #fcf8ed; white-space: pre-wrap; overflow-wrap: anywhere; }

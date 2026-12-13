@@ -5,7 +5,8 @@ import { Excalidraw, exportToBlob, CaptureUpdateAction, MainMenu } from "@excali
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
 import type { State } from "../kernel/log.ts";
-import { posField } from "./agent.ts";
+import { NotebookCover } from "./NotebookCover.tsx";
+import { CARD, posField } from "./agent.ts";
 import { wanted, graph, build } from "./cards.ts";
 import { now, commit, getBlob, putBlob, dropBlob } from "./store.ts";
 import { setAnchor } from "./world.ts";
@@ -41,13 +42,37 @@ function dots(el: HTMLElement | null, scrollX: number, scrollY: number, zoom: nu
   el.style.backgroundPosition = `${scrollX * zoom - gap / 2}px ${scrollY * zoom - gap / 2}px`;
 }
 
-export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; menu: ReactNode; paper: import("./agent.ts").Paper }) {
+// Keep the view and pen between turns without syncing device-specific geometry.
+type View = Pick<ReturnType<ExcalidrawImperativeAPI["getAppState"]>,"width"|"height"|"scrollX"|"scrollY"|"zoom">;
+const pageViews = new Map<string,View>();
+let lastPen: { currentItemStrokeColor:string; currentItemStrokeWidth:number; currentItemOpacity:number } | undefined;
+
+export function Board(props: { board: string; state: State; openNotebook(id:string):void; onPick(p: Picked): void; handle(h: BoardHandle): void; menu: ReactNode; paper: import("./agent.ts").Paper }) {
   const { board, state } = props;
   const [ink, setInk] = useState<{ board: string; elements: unknown[]; files: Record<string, unknown> } | null>(null);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const applied = useRef(new Map<string, { x: number; y: number; sig: string }>()); // what this code last drew, per card
   const timer = useRef(0);
   const wrap = useRef<HTMLDivElement>(null);
+  const isPage = !!state.nodes.get(board)?.meta.notebook;
+  const covers = useRef<HTMLDivElement>(null);
+  const books = [...state.nodes.values()].filter(n=>n.kind === "notebook" && state.fields.get(n.id)?.get(posField(board)));
+  // Pin covers to scene coordinates while panning, zooming or dragging a card.
+  const positionCovers = () => {
+    const ex = api.current, layer = covers.current;
+    if (!ex || !layer?.childElementCount) return;
+    const {scrollX,scrollY,zoom,activeTool} = ex.getAppState();
+    layer.classList.toggle('selectable',activeTool.type === 'selection');
+    const cards = new Map(ex.getSceneElements().filter(e=>e.id.startsWith('c:')).map(e=>[e.id,e]));
+    for (const el of layer.querySelectorAll<HTMLElement>('[data-cover]')) {
+      const card = cards.get(el.dataset.cover!);
+      el.hidden = !card;
+      if (!card) continue;
+      const z = zoom.value;
+      el.style.transform = `translate(${(card.x+scrollX)*z}px,${(card.y+scrollY)*z}px) scale(${z*card.width/CARD.w},${z*card.height/CARD.h}) rotate(${card.angle}rad)`;
+    }
+  };
+  useLayoutEffect(positionCovers,[state,ink]);
   const picked = useRef("");
   const latest = useRef(state);
   latest.current = state;
@@ -171,6 +196,13 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
   useLayoutEffect(() => () => {
     window.clearTimeout(timer.current);
     settle();
+    if (isPage && api.current) {
+      const {width,height,scrollX,scrollY,zoom,currentItemStrokeColor,currentItemStrokeWidth,currentItemOpacity} = api.current.getAppState();
+      lastPen = {currentItemStrokeColor,currentItemStrokeWidth,currentItemOpacity};
+      pageViews.delete(board);
+      pageViews.set(board,{width,height,scrollX,scrollY,zoom});
+      if (pageViews.size>64) pageViews.delete(pageViews.keys().next().value!);
+    }
     api.current = null;
   }, [ink]);
   // leaving the page (closing, switching apps, turning the iPad off): write what is on the board now, not in half a second
@@ -190,6 +222,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 
   const onChange = (elements: readonly unknown[], appState: { selectedElementIds: Record<string, boolean> }) => {
     window.clearTimeout(timer.current);
+    positionCovers();
     // Don't save a half-drawn stroke just before the hold gesture snaps it.
     // Pointer-up and page-hide still flush immediately.
     if (api.current?.getAppState().newElement?.type !== "freedraw") timer.current = window.setTimeout(settle, 450);
@@ -205,6 +238,26 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
   useEffect(() => {
     if (wrap.current) return pencil(wrap.current, () => api.current);
   }, [ink, board]);
+
+  // A sheet that was written in landscape should not open on an empty margin
+  // after rotation. Wait for the canvas to measure its new container first.
+  useEffect(() => {
+    if (!isPage || !wrap.current) return;
+    const el = wrap.current;
+    let width = el.clientWidth, height = el.clientHeight, timer = 0;
+    const observer = new ResizeObserver(()=>{
+      if (width === el.clientWidth && height === el.clientHeight) return;
+      width = el.clientWidth; height = el.clientHeight;
+      clearTimeout(timer);
+      timer = window.setTimeout(()=>{
+        const ex = api.current;
+        if (!ex?.getSceneElements().length || ex.getAppState().newElement) return;
+        ex.scrollToContent(undefined,{fitToViewport:true,viewportZoomFactor:0.8,maxZoom:1});
+      },120);
+    });
+    observer.observe(el);
+    return () => {observer.disconnect();clearTimeout(timer);};
+  },[ink,isPage]);
 
   // With a Pencil in use, Excalidraw's pen mode stops fingers from drawing but leaves one finger doing nothing
   // (two fingers move the board). Here one finger moves it too, so the hand that holds the iPad can pan.
@@ -259,14 +312,25 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
           },
         });
         window.setTimeout(() => {
+          if (api.current !== a) return;
           reconcile();
+          positionCovers();
+          if (isPage) {
+            a.setActiveTool({type:"freedraw"});
+            const view = pageViews.get(board), current = a.getAppState();
+            if (view && view.width===current.width && view.height===current.height) {
+              const {scrollX,scrollY,zoom}=view;
+              a.updateScene({appState:{scrollX,scrollY,zoom},captureUpdate:CaptureUpdateAction.NEVER});
+              return;
+            }
+          }
           // open on what is there, not on an empty corner
           if (a.getSceneElements().length) a.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.8, maxZoom: 1 });
         }, 0);
       }}
       initialData={{
         elements: ink.elements as never, files: ink.files as never,
-        appState: { viewBackgroundColor: "transparent", currentItemRoughness: 0, currentItemStrokeWidth: 1, currentItemFontFamily: 6, theme: "dark" },
+        appState: { viewBackgroundColor: "transparent", currentItemRoughness: 0, currentItemStrokeWidth: 1, currentItemFontFamily: 6, theme: "dark", ...(isPage ? lastPen : {}) },
       }}
       onChange={onChange as never}
       onScrollChange={(x, y, zoom) => dots(wrap.current, x, y, zoom.value)}
@@ -274,6 +338,9 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
     >
       <MainMenu>{props.menu}<MainMenu.Separator /><MainMenu.DefaultItems.SaveAsImage /><MainMenu.DefaultItems.Help /></MainMenu>
     </Excalidraw>
+    {books.length>0 && <div className="covers" ref={covers}>
+      {books.map(n=><NotebookCover key={n.id} id={n.id} state={state} open={props.openNotebook}/>)}
+    </div>}
     </div>
   );
 }

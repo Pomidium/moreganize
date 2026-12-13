@@ -22,18 +22,20 @@ export function Tools({ state, board, close, calculator, open, account }: {
   const nb = state.nodes.get(board)?.meta.notebook;
   const target = nb || board;
   const current = boardPaper(state,board);
-  const [mode, setMode] = useState<"library" | "notebook" | "widget">("library");
+  const [mode, setMode] = useState<"library" | "notebook" | "board" | "widget">("library");
   const [name, setName] = useState("");
   const [paper, setPaper] = useState<Paper>("lined");
   const [parts, setParts] = useState<Part[]>([blank()]);
   const title = name.trim();
-  const id = mode === "notebook" ? notebookId(title) : "widget:" + slug(title);
-  const duplicate = state.nodes.has(id);
-  const ready = !!slug(title) && !duplicate && (mode === "notebook" || parts.every(p => p.label.trim()));
-  const saved = [...state.nodes.values()].filter(n => ["notebook", "widget", "template", "sticker"].includes(n.kind));
+  const id = mode === "notebook" ? notebookId(title) : mode + ":" + slug(title);
+  const duplicate = state.nodes.has(id) || id === HOME;
+  const ready = !!slug(title) && !duplicate && (mode !== "widget" || parts.every(p => p.label.trim()));
+  const saved = [...state.nodes.values()].filter(n => (n.kind === "board" && !n.meta.notebook && n.id !== HOME) || ["notebook", "widget", "template", "sticker"].includes(n.kind));
   const create = () => {
     if (!ready) return;
-    if (mode === "notebook") {
+    if (mode === "board") {
+      commit("user", [{op:"add",node:{id,kind:"board",title,text:"",meta:{}}},{op:"set",node:id,field:"paper",value:paper}]);
+    } else if (mode === "notebook") {
       const page = pageNode(id, title, 1);
       commit("user", [...notebookOps(id, title, paper), { op: "add", node: page }, { op: "set", node: id, field: "at", value: page.id }]);
     } else {
@@ -45,12 +47,13 @@ export function Tools({ state, board, close, calculator, open, account }: {
   const update = (i: number, patch: Partial<Part>) => setParts(parts.map((p,j) => i === j ? { ...p, ...patch } : p));
   return <div className="sheet" onClick={close} onKeyDown={e => { if (e.key === "Escape") close(); }}>
     <div className="box tools" role="dialog" aria-label="Tools" onClick={e => e.stopPropagation()}>
-      <div className="row spread"><h2>{mode === "library" ? "Tools & notebooks" : mode === "notebook" ? "New notebook" : "Create an entity"}</h2>
+      <div className="row spread"><h2>{mode === "library" ? "Tools & notebooks" : mode === "notebook" ? "New notebook" : mode === "board" ? "New board" : "Create an entity"}</h2>
         <button className="btn plain" autoFocus onClick={close}>Close</button></div>
       {mode === "library" ? <>
         <div className="row tool-actions">
-          <button className="btn go" onClick={() => setMode("notebook")}>New notebook</button>
+          <button className="btn go" onClick={() => {setPaper("lined"); setMode("notebook");}}>New notebook</button>
           <button className="btn" onClick={calculator}>Calculator</button>
+          <button className="btn" onClick={() => {setPaper("dots"); setMode("board");}}>New board</button>
           <button className="btn" onClick={() => setMode("widget")}>Create entity</button>
         </div>
         <div className="label">Paper · {nb ? "Entire notebook" : "Current board"}</div>
@@ -60,10 +63,11 @@ export function Tools({ state, board, close, calculator, open, account }: {
         {saved.map(n => <button className="library-item" key={n.id} onClick={() => open(n.id)}>{titleOf(state,n)}<span>{n.kind === "widget" ? "Tool" : n.kind} →</span></button>)}
         {!saved.length && <p className="hint">Your notebooks and custom tools will appear here. Create an entity to combine checkboxes, counters and text fields.</p>}
       </> : <form onSubmit={e => { e.preventDefault(); create(); }}>
-        <label>Name<input autoFocus className="field" value={name} maxLength={60} placeholder={mode === "notebook" ? "Chemistry" : "Study tracker"} onChange={e => setName(e.target.value)} /></label>
+        <label>Name<input autoFocus className="field" value={name} maxLength={60} placeholder={mode === "notebook" ? "Chemistry" : mode === "board" ? "Exam week" : "Study tracker"} onChange={e => setName(e.target.value)} /></label>
         {duplicate && <p role="alert">That name is taken. Choose another or open it from the library.</p>}
         {title && !slug(title) && <p role="alert">Include a letter A–Z or a number in the name.</p>}
-        {mode === "notebook" ? <PaperPicker value={paper} change={setPaper} /> : <>
+        {mode !== "widget" && <p className="hint">{mode === "board" ? "A separate, open canvas for cards and drawings." : "A notebook on your board. Turn past the last page for a fresh sheet."}</p>}
+        {mode !== "widget" ? <PaperPicker value={paper} change={setPaper} /> : <>
           <p>Build your own tool. Give each field a label. Your entries are saved automatically.</p>
           {parts.map((part,i) => <div className="row part" key={i}>
             <select className="field" aria-label="Field type" value={part.kind} onChange={e => update(i,{kind:e.target.value as Part["kind"]})}>

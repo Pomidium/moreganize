@@ -1,3 +1,4 @@
+import { swipe } from './flip.mjs';
 import assert from 'node:assert/strict';
 // Real PDF with a unique search phrase after both the old page and character cutoffs.
 function textbook(count) {
@@ -19,7 +20,14 @@ export default async function(page,shot) {
   console.log(hit); assert.match(hit,/502/);
   await page.click('.page-hits button');
   const see = number => page.waitForSelector(`.book-paper canvas[aria-label="PDF page ${number}"]`,{timeout:6000});
-  await see(502); await shot('book-502');
+  await see(502); await see(503); await shot('book-502');
+  await swipe(page,'.book-paper',-120); await see(504); await see(505);
+  await page.keyboard.press('ArrowLeft'); await see(502);
+  await page.setViewport({width:520,height:820,hasTouch:true});
+  await page.waitForFunction(()=>document.querySelectorAll('.book-paper canvas').length===1);
+  await swipe(page,'.book-paper',120); await see(501);
+  await swipe(page,'.book-paper',-120); await see(502);
+  await page.setViewport({width:1180,height:820,hasTouch:true}); await see(503);
   await page.click('.book-reader form button:last-child'); await see(502);
   const jump = async n => {await page.$eval('.book-reader input[type=number]',(e,n)=>e.value=n,n); await page.click('.book-reader button[type=submit]'); await see(n);};
   await jump(12); await page.type('[aria-label="Find in PDF"]','precipitation');
@@ -32,5 +40,16 @@ export default async function(page,shot) {
   assert.equal(await page.$$eval('.panel.right', panels => panels.length), 1);
   await page.click('.panel.right button.plain');
   await ask('Open page 501 of Earth Science');await page.click('.page-hits button');await see(501);
-  console.log('PASS: full PDF indexing, page result, jump, search, next, resume and direct page request');
+  await page.click('.book-reader header button');
+  await page.evaluate(async()=>{
+    const m=window.moreganize;
+    const file=new File(['Intro\fSecond\fThird\fConclusion'],'Notes.txt',{type:'text/plain'});
+    m.world.ui('detail',await m.bringFile(file));
+  });
+  await page.waitForFunction(()=>document.querySelector('.panel.right .go')?.textContent==='Read as book');
+  await page.click('.panel.right .go');await page.waitForSelector('.book-paper article');
+  await swipe(page,'.book-paper',-100);
+  await page.waitForSelector('.book-paper article[aria-label="Text page 3"]');
+  assert.deepEqual(await page.$$eval('.book-paper article',els=>els.map(e=>e.textContent)),['Second','Third']);
+  console.log('PASS: PDF jumps, search, resume, swipe, arrow keys, portrait and facing pages, plain text leaves');
 }
