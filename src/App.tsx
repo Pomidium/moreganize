@@ -1,3 +1,4 @@
+import {dailyLimit,usedToday} from './limits.ts';
 import {visualQuery} from '../kernel/visual.ts';
 import {searchVisual} from './visualSearch.ts';
 import {IndexInk,type InkClip} from "./IndexInk.tsx";
@@ -200,7 +201,9 @@ export function App() {
         setText(value => value.trim() === q ? "" : value);
         return;
       }
-      if (tag || !settings().key) {
+      const config=settings(), limit=dailyLimit(config);
+      const capped=!tag && config.key && limit>0 && (await usedToday().catch(()=>limit))>=limit;
+      if (tag || !config.key || !limit || capped) {
         // A standalone tag always searches locally.
         if (useInk) throw new Error("Reading handwriting needs an AI key: add one in Settings.");
         const cards = tag ? find(state, index, { all: [tag], limit: 6 })
@@ -216,7 +219,7 @@ export function App() {
           : "No matches. Try a shorter search or a #tag.";
         // Collapse the editing field before showing results, not between a press and release on a match.
         if (askBox.current?.value.trim() === q) askBox.current.blur();
-        setStatus({ hits, matches, batch, text: message + missing + pending });
+        setStatus({ hits, matches, batch, text: (capped ? "AI limit reached or unavailable · Local search. " : "") + message + missing + pending });
       } else {
         const image = useInk ? await handle.current?.inkImage(picked.ink) : null;
         const out = await ask(world, q, image ? { data: image, mime: "image/png" } : undefined, turns.current, settings().fastModel ? tier : "strong");
@@ -320,7 +323,7 @@ export function App() {
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
   const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
   const ai = settings();
-  const hasKey = !!ai.key;
+  const hasKey = !!ai.key&&dailyLimit(ai)>0;
   const top = (
     <div ref={toolbar} className="top own">
       <nav className="dock setup-dock" aria-label="Settings and setup">

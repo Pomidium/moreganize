@@ -37,12 +37,14 @@ export const setUi = (f: NonNullable<World["ui"]>) => { uiHandler = f; };
 export async function readPage(picture: Blob): Promise<{ text: string; by: "device" | "ai" }> {
   const device = await readPictureSure(picture);
   const realWords = (device.text.match(/[A-Za-z]{3,}/g) ?? []).length;
-  if (!readScan(!!settings().key, Math.max(0, Math.floor(device.sure)), realWords)) return { text: device.text, by: "device" };
+  if (!settings().scanAI||!readScan(!!settings().key, Math.max(0, Math.floor(device.sure)), realWords)) return { text: device.text, by: "device" };
   try {
     const bmp = await createImageBitmap(picture);
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    if(!settings().scanAI)return {text:device.text,by:"device"};
     const reply = await world.complete({
       tier: tierFor(SCAN), system: "Copy out the words on this page exactly as they are written, line by line. Do not answer, solve, correct, complete, summarise or comment on anything. Write [?] for a word you cannot read. If the page has no words, reply with nothing at all.",
       tools: [], messages: [{ role: "user", text: "Copy out this page.", image: { data: c.toDataURL("image/jpeg", 0.8).split(",")[1], mime: "image/jpeg" } }], maxTokens: 2000,
@@ -138,7 +140,7 @@ async function hashBytes(data: ArrayBuffer): Promise<string> {
 export async function bring(node: Node, blob?: Blob): Promise<string> {
   const known = now().state.nodes.has(node.id);
   if (blob) await putBlob(node.id, blob);
-  if (!known) await take(world, node);
+  if (!known) await take(world, node,!!settings().autoFileAI);
   const ops = placeNew(world, [node.id]);
   if (ops.length) commit("user", ops);
   return node.id;

@@ -13,6 +13,7 @@ const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "
   userDataDir: join(dir, "profile"), args: ["--no-sandbox"] });
 const legacy = { id: "old:7", actor: "source", stamp: [7, "old"], op: "add", node: { kind: "scan", id: "scan", title: "Limonite 🟡", text: "a\0b", meta: { pages: "2" } } };
 const wal = { id: "old:8", actor: "user", stamp: [8, "old"], op: "tag", node: "scan", tag: "rocks" };
+// Wait for the normal filing worker rather than racing its automatic kind tag.
 const bytes = [0, 255, 16, 11, 0, 33, 128];
 const ready = async (p) => {
   await p.waitForFunction(() => window.moreganize?.now().version || document.body.innerText.includes("Could not open"));
@@ -61,6 +62,8 @@ try {
     return [[...m.now().log.values()], f.name, f.type, f.lastModified, [...new Uint8Array(await f.arrayBuffer())], await m.getBlob("ink:other"), localStorage.getItem("mg.wal")];
   }), [[legacy, wal], "lab.png", "image/png", 123456, bytes, "\ufeff🖊\0", null]);
   await a.evaluate(async () => { await navigator.serviceWorker.ready; await window.moreganize.dropBlob("drop"); });
+  const filed=await a.evaluate(async()=>{const m=window.moreganize;await m.whenFiled();return [...m.now().log.values()].filter(e=>e.actor==='agent'&&e.op==='tag'&&e.node==='scan'&&e.tag==='kind/scan').map(e=>e.id);});
+  assert.equal(filed.length,1);
   const b = await page(); await b.goto(origin); await ready(b);
   const edits = await Promise.all([a,b].map((p,i) => p.evaluate(async (i) => {
     const m = window.moreganize;
@@ -93,7 +96,7 @@ try {
     assert.deepEqual(await a.evaluate(async () => {
       const m = window.moreganize;
       return [[...m.now().log.keys()].sort(), await m.blobKeys(), await m.getBlob("ink:other"), await (await m.getBlob("new0")).text(), Object.keys(localStorage).filter(k => k.startsWith("mg.wal"))];
-    }), [[legacy.id, wal.id, ...edits, "old:10", "sync:21", "other:33"].sort(), ["ink:other", "new0", "new1", "scan"], "replacement", "0", []]);
+    }), [[legacy.id, wal.id, ...edits,...filed, "old:10", "sync:21", "other:33"].sort(), ["ink:other", "new0", "new1", "scan"], "replacement", "0", []]);
   }
   assert.deepEqual(await a.evaluate(async () => {
     const read = (name, key) => new Promise((resolve) => {
@@ -116,7 +119,7 @@ try {
   execFileSync("python3", ["-c", `import sqlite3,sys,zlib,hashlib
 c=sqlite3.connect(sys.argv[1]); assert c.execute('pragma integrity_check').fetchone()==('ok',)
 assert not c.execute('pragma foreign_key_check').fetchall()
-assert c.execute('select count(*) from items').fetchone()==(11,)
+assert c.execute('select count(*) from items').fetchone()==(12,)
 for body,blob,size,sha in c.execute('select body,data,size,sha from items left join blobs on item=id'):
  b=zlib.decompress(blob) if blob is not None else body.encode(); assert len(b)==size and hashlib.sha256(b).hexdigest()==sha`, db]);
   console.log("Passed: failed migration retry, late writes, recovery, concurrent tabs, offline reload twice, legacy stores, CLI search/show/export, integrity and hashes.");

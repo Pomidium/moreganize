@@ -15,7 +15,7 @@ function offline(): Plugin {
       walk("");
       // left out: the worker itself, and the whiteboard's menus in languages other than English (fetched and kept if ever used)
       const keep = files.filter((f) => f !== "sw.js" && !f.endsWith(".map") && !/^assets\/(?!en-)[a-z]{2,3}-[A-Z][A-Za-z]+-[\w-]+\.js$/.test(f) && f !== ".DS_Store").sort();
-      const hash = createHash("sha1");
+      const hash = createHash("sha1").update(readFileSync("scripts/sw.template.js"));
       for (const f of keep) hash.update(f).update(readFileSync(join(root, f)));
       const list = keep.map((f) => (f === "index.html" ? "./" : "./" + f));
       writeFileSync(join(root, "sw.js"), readFileSync("scripts/sw.template.js", "utf8").replace("__VERSION__", hash.digest("hex").slice(0, 12)).replace("__FILES__", JSON.stringify(list)));

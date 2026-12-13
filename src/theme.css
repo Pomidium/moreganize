@@ -614,3 +614,7 @@ label.row { min-height: 36px; }
 .due-materials small {display:block;color:var(--muted-foreground);}
 .source-date {color:var(--mark);}
 .app .nudge .say {white-space:normal;height:auto;min-height:44px;text-align:left;}
+.safekeeping {border-top:1px solid var(--border);margin-top:20px;}
+.safekeeping label.row {display:flex;align-items:center;min-height:44px;gap:10px;}
+.safekeeping label.row input {flex:none;}
+.safekeeping button {max-width:100%;min-height:44px;white-space:normal;}

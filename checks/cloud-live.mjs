@@ -39,8 +39,7 @@ const launch = async first => {
  p.on('response',r=>{if(r.url().startsWith(service) && r.status()>=400) console.log(r.status(),new URL(r.url()).pathname.split('/')[1]);});
  p.setDefaultTimeout(18000);
  await p.goto(site,{waitUntil:'networkidle0'});
- await p.waitForSelector('.tools-trigger');await p.click('.tools-trigger');
- await p.click('.tools .row.spread .label + button');
+ await p.waitForSelector('button[aria-label="Account"]');await p.click('button[aria-label="Account"]');
  if(!first)await p.click('.account .row:nth-of-type(2) button:nth-child(2)');
  await p.type('.account [name=name]',name);await p.type('.account [name=password]',password);
  if(first){await p.type('.account [name=repeat]',password);await p.type('[name=setup]','trial');}
@@ -73,11 +72,19 @@ try {
  });
  assert.deepEqual(result,['first',815018,'A sample booklet.']);
  console.log('Second device: signed in, restored file and event.');
- await b.evaluate(()=>window.moreganize.commit('user',[{op:'set',node:'app',field:'test-b',value:'second'}]));
+ await Promise.all([a,b].map((p,i)=>p.evaluate(i=>window.moreganize.commit('user',[
+  {op:'set',node:'app',field:i?'test-b':'test-c',value:i?'second':'third'},
+  {op:'set',node:'app',field:'shared',value:String(i)}]),i)));
  await wait(350);await synced(b);
  await a.bringToFront();
  await a.waitForFunction(()=>window.moreganize.now().state.fields.get('app')?.get('test-b')==='second',{timeout:35000});
  await synced(a);
+ await b.bringToFront();
+ await b.waitForFunction(()=>window.moreganize.now().state.fields.get('app')?.get('test-c')==='third',{timeout:35000});
+ await synced(b);
+ const shared=await Promise.all([a,b].map(p=>p.evaluate(()=>window.moreganize.now().state.fields.get('app').get('shared'))));
+ assert.ok(['0','1'].includes(shared[0]));assert.equal(shared[0],shared[1]);
+ console.log('PASS simultaneous edits, same-field convergence');
  console.log('PASS automatic two-way encrypted sync',stage?'staged app':'live Pages app','live Worker');
 } finally {
  await browser.close();

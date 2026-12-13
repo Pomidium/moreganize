@@ -1,11 +1,13 @@
+import { reserveCall } from "./limits.ts";
+import { strokeSlot } from "../kernel/journal.ts";
 import { unseen } from '../kernel/rows.ts';
 import { observedClock } from '../kernel/policy.generated.ts';
 import { migrate, pairing, selectedWay } from "./sources/composio.ts";
 import type { Sample } from "../kernel/semantic.ts";
 import type { Associations, Review } from "../kernel/learn.ts";
 // The one place the event set lives while the app runs, and where it is kept on the device.
-import { appendEvents, recover, mergeDatabase } from "./alabaster.ts";
-export { putBlob, getBlob, blobKeys, dropBlob, exportDatabase } from "./alabaster.ts";
+import { appendEvents, recover, mergeDatabase, exportDatabase as readDatabase } from "./alabaster.ts";
+export { putBlob, getBlob, blobKeys, dropBlob } from "./alabaster.ts";
 import { useSyncExternalStore } from "react";
 import { materialize, type Actor, type Event, type Log, type Op, type State } from "../kernel/log.ts";
 import { buildIndex, type Index } from "../kernel/find.ts";
@@ -127,14 +129,60 @@ function changed(events?: Event[]) {
 // One immutable recovery entry per write. A second tab may replay it safely;
 // neither tab can accidentally clear another batch when its own write finishes.
 const WAL = "mg.wal";
+// If both storage paths are full, the live log is the only copy. Hold the
+// failed batches until SQLite commits, including across subsequent edits.
+const failedWrites = new Map<string,Event[]>();
+const writing = new Set<Promise<void>>();
+const unsaved=new Set<string>();
+let retryTimer=0, warned=false, retryDelay=3000;
+function persist(batches:Map<string,Event[]>) {
+  const task=appendEvents([...batches.values()].flat()).then(()=>{
+    for(const key of batches.keys()) {
+      unsaved.delete(key);
+      try {localStorage.removeItem(key);} catch { /* replay by event ID is idempotent */ }
+    }
+  }, error=>{
+    for(const [key,events] of batches)failedWrites.set(key,events);
+    if(!retryTimer){
+      retryTimer=window.setTimeout(retryWrites,retryDelay);
+      retryDelay=Math.min(60000,retryDelay*2);
+    }
+    if(!warned){
+      warned=true;console.error(error);
+      window.alert('Changes are not saved yet. Keep this tab open and free up device storage. Moreganize will retry. Save a JSON copy in Settings before reloading.');
+    }
+  }).finally(()=>{
+    writing.delete(task);
+    if(!writing.size&&!failedWrites.size){warned=false;retryDelay=3000;}
+  });
+  writing.add(task);
+  return task;
+}
+function retryWrites(){
+  clearTimeout(retryTimer);retryTimer=0;
+  if(!failedWrites.size)return;
+  const batches=new Map(failedWrites);failedWrites.clear();
+  return persist(batches);
+}
 function keep(events: Event[]) {
   if (!events.length) return;
   const key = WAL + "." + crypto.randomUUID();
-  try { localStorage.setItem(key, JSON.stringify(events)); } catch { /* large batch: still attempt the database write */ }
-  void appendEvents(events).then(() => localStorage.removeItem(key)).catch((error) => {
-    console.error(error);
-    window.alert("Could not save your changes. Keep this tab open and save a JSON copy in Settings before reloading.");
-  });
+  unsaved.add(key);
+  try { localStorage.setItem(key, JSON.stringify(events)); } catch { /* still attempt the database write */ }
+  const batches=new Map(failedWrites);failedWrites.clear();
+  clearTimeout(retryTimer);retryTimer=0;
+  batches.set(key,events);
+  void persist(batches);
+}
+
+// Account snapshots and .db downloads must not quietly omit a failed edit.
+export async function exportDatabase(){
+  const required=[...unsaved];
+  await Promise.all([...writing]);
+  retryWrites();
+  await Promise.all([...writing]);
+  if(required.some(key=>unsaved.has(key)))throw Error('Backup paused: unsaved changes. Keep this tab open, free up storage and try again.');
+  return readDatabase();
 }
 
 export async function load(): Promise<void> {
@@ -163,7 +211,18 @@ export function commit(actor: Actor, ops: Op[], batch?: string): Event[] {
   log = new Map(log);
   for (const e of events) log.set(e.id, e);
   keep(events);
-  changed(events);
+  // Only local commits have stamps strictly above the entire known log.
+  // Ink does not change searchable text, tags or graph nodes. Remote merges
+  // and batch reverts always take the full deterministic replay path.
+  if(events.length&&events.every(e=>strokeSlot(e))){
+    const fields=new Map(snapshot.state.fields),touched=new Set<string>();
+    for(const e of events)if(e.op==='set'){
+      if(!touched.has(e.node)){fields.set(e.node,new Map(fields.get(e.node)));touched.add(e.node);}
+      fields.get(e.node)!.set(e.field,e.value);
+    }
+    snapshot={...snapshot,log,state:{...snapshot.state,fields},version:snapshot.version+1};
+    for(const l of listeners)l();
+  }else changed(events);
   return events;
 }
 
@@ -193,10 +252,16 @@ export function settings(): Settings {
 }
 export function saveSettings(s: Settings) { localStorage.setItem("mg.settings", JSON.stringify(s)); }
 /** The app's way out: every module asks through this. */
-export const request = (url: string, init?: RequestInit) => {
+export const request = async (url: string, init?: RequestInit) => {
   const s=settings(), mode=selectedWay(s);
   const target=mode==="composio" ? pairing(s.composioCode)?.url : mode==="reader" ? address(s.googleReader??"") : s.googleScript;
-  return gated(modelHost(),url,init,target??"");
+  const host=modelHost();
+  if(init?.method==='POST'&&new URL(url).host===host){
+    await reserveCall(s);
+    if(settings().baseUrl!==s.baseUrl||settings().key!==s.key)throw Error('Provider changed. Try again.');
+    init={...init,redirect:'error',credentials:'omit',signal:init.signal??AbortSignal.timeout(90000)};
+  }
+  return gated(host,url,init,target??"");
 };
 export const modelHost = () => { try { return new URL(settings().baseUrl).host; } catch { return ""; } };
 

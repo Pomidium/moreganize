@@ -95,7 +95,7 @@ export function disconnect(): void { localStorage.removeItem("mg.google"); local
 let running = false;
 // The background review sees the whole import. Avoid a full local pass per item.
 async function intake(n: Node, useAI: boolean) {
-  if (useAI) return take(world,n,true);
+  if (useAI&&settings().autoFileAI) return take(world,n,true);
   world.commit("source", [{op:"add",node:n}, {op:"tag",node:n.id,tag:"kind/"+n.kind},
     {op:"set",node:n.id,field:"added",value:String(world.clock())}]);
 }

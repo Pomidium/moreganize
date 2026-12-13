@@ -54,6 +54,7 @@ On first open, choose **Open board** or **Add a file**. No account is required. 
 - **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. Choose **Strong** for requests and entity creation and **Fast** for automatic filing, dates and scan transcription. Each has its own thinking level. Leave Fast blank to reuse Strong. The Ask bar can override the default for one AI request; the final content check still uses Strong. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.
   **Thinking level** under Model controls reasoning effort for supported models. Higher levels can take longer and cost more. Use **Test** after changing it. **Model default** sends no effort override.
+- **AI usage & privacy.** The default is 50 model requests per browser per local day, including retries, tests and review calls. Zero disables model calls. This is not a spending limit; set one with your provider. Automatic AI filing and scan image uploads are separate opt-ins, reset on provider or key changes. Local filing and text recognition remain available.
 - **Google** (mail, Classroom, calendar), four ways, all read-only; Settings walks through each:
   - **Composio (recommended)**: double-click `Connect Composio.command` on the Mac. Use Composio For You and Cloudflare. The Mac checks Gmail and Classroom while awake. Your devices can get the latest copy even when the Mac is off. Includes no Calendar or Drive. See [setup and data handling](composio/README.md).
   - *Your own script*: paste a small script into script.google.com and deploy it. No Google Cloud, no payment details.
@@ -100,8 +101,10 @@ On first open, choose **Open board** or **Add a file**. No account is required. 
 
 ## Local storage and copies
 
+In Settings → Device storage, request persistent storage where supported. Keep a separate encrypted .mgz copy. If a save fails, keep the app open and free storage elsewhere; it retries automatically. JSON rescue copies contain events, not attachment bytes, and are not encrypted.
+
 Open the updated app in **the same browser, profile and site** as before (on iPad, use the same Home Screen app).
-It imports existing events, pending changes and files automatically into a local Alabaster SQLite database. The old
+It imports existing events, pending changes and files automatically into an Alabaster SQLite base and a small local edit journal. Database downloads and encrypted backups combine the two. The old
 IndexedDB stores remain as a backup, not a destination for new writes. Close old tabs before updating; reload to
 see changes from another tab. If storage is full, free space elsewhere and retry. Don't clear this site's data:
 that removes both copies. The local database needs room for the old data plus the new file and working memory.

@@ -1,3 +1,4 @@
+import {AIUsage,StorageHealth} from "./Safekeeping.tsx";
 import {deadlineChanges,type DeadlineHint,type Material} from "../kernel/assignments.ts";
 import { useEffect, useRef, useState } from "react";
 import { pair, untagOp, type Op, type State } from "../kernel/log.ts";
@@ -299,7 +300,7 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
     requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-part="${l.to}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   const up = (patch: Partial<Settings>) => {
-    if ("key" in patch || "baseUrl" in patch || "provider" in patch) { revision.current++; setModels([]); setCatalogNote(""); }
+    if ("key" in patch || "baseUrl" in patch || "provider" in patch) { patch.autoFileAI=false;patch.scanAI=false;revision.current++; setModels([]); setCatalogNote(""); }
     if (Object.keys(patch).some(k=>["key","baseUrl","provider","model","thinking","fastModel","fastThinking"].includes(k))) setNotes({});
     const next = { ...s, ...patch }; setS(next); saveSettings(next);
   };
@@ -349,7 +350,9 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
     </section>;
   };
   const save = async (database = false) => {
-    const blob = database ? await exportDatabase() : new Blob([JSON.stringify([...now().log.values()])], { type: "application/json" });
+    let blob:Blob;
+    try {blob=database ? await exportDatabase() : new Blob([JSON.stringify([...now().log.values()])], { type: "application/json" });}
+    catch(e){setDataNote(e instanceof Error?e.message:'Could not export the database.');return;}
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "moreganize-" + new Date().toISOString().slice(0, 10) + (database ? ".db" : ".json"); a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   };
@@ -404,10 +407,12 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
         {modelRow("strong")}
         {modelRow("fast")}
         <p className="hint">Both use the provider and key above. Higher thinking levels can cost more. Choose Model default if unsupported. The Ask bar can switch to Fast for one request.</p>
+        <AIUsage s={s} up={up}/>
         <div data-part="google"><h3>Automatically organize Gmail and Google Classroom</h3><p className="hint">Connect Google below to import messages and schoolwork. Moreganize checks every five minutes while open, files items by subject and links related work. Originals stay in Google. Choose Not connected to stop imports on this device.</p><ConnectGoogle s={s} up={up} /></div>
         <label className="row"><input type="checkbox" checked={semanticEnabled()} onChange={e=>enableSemantic(e.target.checked)} /> Find related items by meaning</label>
         <div className="hint">MiniLM runs on this device. It suggests links, not tags. Turning it off clears its local index. {({pending:"Indexing…",ready:"Ready.",idle:"",off:"Off.",unavailable:"Model unavailable. Word matching is still on."})[now().neural]}</div>
         {accepted + rejected > 0 && <div className="hint">Filing feedback · {accepted} kept, {rejected} rejected ({Math.round(100*accepted/(accepted+rejected))}% kept among reviewed tags only).</div>}
+        <StorageHealth/>
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>
         <div className="hint">JSON copies contain changes, not files. The database includes files but cannot be merged here.</div>
         <div className="row" style={{ marginTop: 6, flexWrap: "wrap" }}>
