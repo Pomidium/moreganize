@@ -237,6 +237,7 @@ export function App() {
         <button className="btn" title="Settings and setup" aria-label="Settings and setup" onClick={() => setSheet(true)}><Action name="Settings" />{toSetUp > 0 && <span className="count">{toSetUp}</span>}</button>
         <button className="btn" title={"Account · " + account.status} aria-label="Account" onClick={account.open}><Action name="Account" /></button>
         <GoogleStatus />
+        {mode === "board" && <hr />}
         {mode === "board" && <button className="btn draw-trigger" title="Just draw" aria-label="Just draw" onClick={() => { handle.current?.draw(); setDrawing(true); }}><Action name="Just draw" /></button>}
       </nav>
       <div className="board-heading">
@@ -251,11 +252,13 @@ export function App() {
       )}
       </div>
       <nav className="dock tool-dock" aria-label="Board tools">
+        <button className="btn tools-trigger" title="Tools" aria-label="Tools" onClick={() => setTools(true)}><Action name="Tools" /></button>
+        <hr />
         <button className="btn" title="Scan" aria-label="Scan" onClick={() => setScanning(true)}><Action name="Scan" /></button>
         <button className="btn" title="Add files" aria-label="Add files" disabled={busy} onClick={() => files.current?.click()}><Action name="Add" /></button>
+        <hr />
         <button className="btn" title="Graph" aria-label="Graph" aria-pressed={mode === "graph"} onClick={() => setMode(mode === "graph" ? "board" : "graph")}><Action name="Graph" /></button>
         <button className="btn" title="Due" aria-label="Due" aria-pressed={due} onClick={() => { if (innerWidth < 740) setOpen(null); setDue(!due); }}><Action name="Due" />{dueCount > 0 && <span className="count">{dueCount}</span>}</button>
-        <button className="btn tools-trigger" title="Tools" aria-label="Tools" onClick={() => setTools(true)}><Action name="Tools" /></button>
       </nav>
     </div>
   );

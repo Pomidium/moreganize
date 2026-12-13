@@ -3,6 +3,12 @@ export default async function(page, shot) {
   const pause = () => new Promise(r=>setTimeout(r,300));
   for (const width of [1366,1180,1024,820,768,507,375]) {
     await page.setViewport({width,height:820,deviceScaleFactor:1,hasTouch:true}); await pause();
+    assert.ok(await page.evaluate(()=>{
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      const left=bounds('.setup-dock'), right=bounds('.tool-dock');
+      return left.left <= 20 && innerWidth-right.right <= 20 && [left,right].every(r=>
+        r.height>r.width && Math.abs(r.top+r.height/2-innerHeight/2)<1);
+    }),`Side menus not centered at ${width}`);
     await shot('split'+width);
     await page.tap('.draw-trigger'); await pause(); await shot('clear'+width);
     assert.equal(await page.evaluate(()=>document.querySelectorAll('.drawing-only').length===1 && ![...document.querySelectorAll('.top.own,.ask,.layer-ui__wrapper,.App-top-bar,.App-bottom-bar')].some(e=>e.getClientRects().length)),true);

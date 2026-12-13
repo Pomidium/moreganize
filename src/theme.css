@@ -165,7 +165,7 @@ label.row { min-height: 36px; }
 .chip button { min-width: 32px; height: 36px; font-size: 16px; }
 .item { min-height: 36px; }
 
-/* narrow screens (iPad upright): the app's buttons sit in their own row under the drawing tools */
+/* Keep panels below the board title and notebook pager. */
 .app.tworow .panel { top: calc(78px + var(--bar-height, 44px)); max-height: calc(100% - 150px - var(--bar-height, 44px) - var(--ask-bottom)); }
 
 /* calculator */
@@ -346,39 +346,62 @@ label.row { min-height: 36px; }
 }
 
 
-/* Keep the middle of the board clickable, including the gaps between docks. */
-.top.own { position: absolute; z-index: 4; inset: 70px 16px auto; justify-content: space-between; pointer-events: none; flex-wrap: wrap; }
-.dock, .board-heading, .pager { display: flex; align-items: center; }
+/* The heading measures only the space above the canvas. The two side menus
+   share a centre line and leave the rest of the board open to the Pencil. */
+.app { --rail: 72px; --edge: 16px; --beside: calc(var(--rail) + var(--edge) + 12px); }
+.top.own { position: absolute; z-index: 4; inset: 70px 8px auto; justify-content: center; pointer-events: none; }
+.board-heading, .pager { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.board-heading { min-width: 0; max-width: min(60vw, 640px); }
+.board-heading .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--background); border-radius: var(--radius); padding: 0 8px; }
 .dock, .pager { pointer-events: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 3px; }
-.tool-dock { margin-left: auto; }
-.dock .btn { position: relative; border: none; padding-inline: 11px; font: 600 14px var(--font-prose); text-transform: none; letter-spacing: 0; justify-content: center; min-width: 44px; height: 44px; }
+.dock {
+  position: fixed; top: 50%; transform: translateY(-50%); width: var(--rail);
+  display: flex; flex-direction: column; align-items: stretch; padding: 5px; gap: 3px;
+  border-radius: 16px; box-shadow: 0 5px 20px #0003; max-height: calc(100dvh - 230px);
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+}
+.setup-dock { left: calc(env(safe-area-inset-left,0px) + var(--edge)); }
+.tool-dock { right: calc(env(safe-area-inset-right,0px) + var(--edge)); }
+.dock .btn {
+  position: relative; flex: none; flex-direction: column; justify-content: center; gap: 4px;
+  border: none; border-radius: 10px; padding: 0; height: 56px; min-width: 44px;
+  font: 600 12px/1.1 var(--font-prose); text-transform: none; letter-spacing: 0;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.dock svg { width: 20px; height: 20px; }
+.dock .btn:focus-visible { outline-offset: -2px; }
 .dock .btn[aria-pressed=true], .dock .draw-trigger { background: var(--accent); }
+.dock .btn[aria-pressed=true] svg { color: var(--mark); }
 .dock .draw-trigger:hover { background: var(--border); }
-.dock .sync { max-width: 110px; white-space: normal; line-height: 1.15; font-size: 12px; }
-.board-heading { justify-content: center; flex: 1 1 0; min-width: 0; gap: 8px; }
-.board-heading .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--background); border-radius: var(--radius); padding: 0 6px; }
+.dock .count { position: absolute; top: 1px; right: 1px; min-width: 16px; padding: 2px 3px; font: 600 11px/1 var(--font-prose); background: var(--accent); border-radius: 10px; }
+.dock .sync { white-space: normal; font-size: 11px; text-align: center; }
+.dock hr { flex: none; border: 0; border-top: 1px solid var(--border); margin: 3px 8px; }
 .sheet:has(.tools) { justify-items: end; padding-right: min(16px, 3vw); }
 .sheet.account, .sheet:has(.setup) { justify-items: start; padding-left: min(16px, 3vw); }
-@media (max-width: 1150px) {
-  .dock .btn { padding: 0; }
-  .dock .action-name { display: none; }
-  .dock :is(.draw-trigger,.tools-trigger) .action-name { display: inline; }
-  .dock .btn:has(.action-name) { padding-inline: 8px; }
-  .dock .count { position: absolute; top: 0; right: 2px; font-size: 11px; }
+.app .excalidraw .App-menu__left { margin-left: calc(var(--beside) - 16px); }
+@media (min-width: 540px) {
+  .app .panel:is(.right,.calc,.widget) { right: var(--beside); }
+  .app .panel.left { left: var(--beside); }
+  .app:not(:has(.panel.right,.panel.calc,.panel.widget)) .panel.due { left: auto; right: var(--beside); }
+  .app .panel:is(.right,.left) { width: min(340px, calc(50% - var(--beside) - 6px)); }
+}
+@media (min-width: 540px) and (max-width: 739px) {
+  .app .panel:is(.right,.left) { width: min(340px, calc(100% - 2 * var(--beside))); }
 }
 @media (max-width: 900px) {
-  .top.own { inset-inline: 8px; }
+  .app { --edge: 8px; --rail: 66px; }
   .board-heading:has(.pager) .title { display: none; }
-  .top:has(.pager) .dock :is(.draw-trigger,.tools-trigger) .action-name { display: none; }
 }
-@media (max-width: 760px) {
-  .dock :is(.draw-trigger,.tools-trigger) .action-name { display: none; }
-  .board-heading:has(.pager) { order: 3; flex-basis: 100%; }
-  .board-heading:not(:has(.pager)) { display: none; }
+@media (max-width: 600px), (max-height: 650px) {
+  .app { --rail: 52px; --edge: 6px; }
+  .dock { padding: 3px; gap: 1px; border-radius: 13px; }
+  .dock .btn { height: 44px; }
+  .dock .action-name { display: none; }
+  .board-heading { max-width: 95%; }
 }
-@media (max-width: 400px) {
-  .top.own { gap: 4px; inset-inline: 4px; }
-  .dock { padding: 1px; }
+@media (max-height: 500px) {
+  .dock { max-height: calc(100dvh - 144px); }
+  .app:not(.keyboard) .ask { width: calc(100% - 2 * var(--beside)); }
 }
 /* Preserve the canvas, its transform, and panel drafts while drawing. */
 .drawing-only > :is(.top,.ask,.panel,.handpad-float),
@@ -392,6 +415,15 @@ label.row { min-height: 36px; }
   margin-top: calc(var(--bar-height,52px) + 4px);
   max-height: calc(100dvh - var(--safe-top) - var(--bar-height,52px) - var(--ask-bottom) - 160px) !important;
 }
-.app .excalidraw .mobile-misc-tools-container { margin-top: var(--bar-height,52px); }
+.app .excalidraw .mobile-misc-tools-container {
+  position: fixed; top: max(76px, calc(50% - 240px)); right: calc(var(--edge) + (var(--rail) - 34px) / 2 + env(safe-area-inset-right,0px));
+  border: 1px solid var(--border); border-radius: 10px;
+}
+@media (max-width: 600px), (max-height: 650px) {
+  .app .excalidraw .mobile-misc-tools-container { top: max(76px, calc(50% - 205px)); }
+}
+@media (max-height: 570px) {
+  .app .excalidraw .mobile-misc-tools-container { top: 70px; right: var(--beside); }
+}
 .app:has(.excalidraw .dropdown-menu) .top.own { visibility: hidden; }
 .show-controls::before { content: "Show controls · Esc"; position: absolute; right: 48px; background: var(--card); padding: 8px; border-radius: var(--radius); pointer-events: none; }
