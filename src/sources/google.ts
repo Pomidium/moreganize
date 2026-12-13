@@ -3,16 +3,16 @@ import { useSyncExternalStore } from "react";
 import type { Node } from "../../kernel/log.ts";
 import { take } from "../agent.ts";
 import { world } from "../world.ts";
-import { settings, request, now, whenFiled, mergeIn, blobKeys, getBlob, putBlob } from "../store.ts";
+import { commit, settings, request, now, whenFiled } from "../store.ts";
 import { SCOPES } from "./parse.ts";
-import { syncSources, syncDrive, saveForHandIn, type Api, type Local } from "./sync.ts";
+import { syncSources, saveForHandIn, type Api } from "./sync.ts";
 import { bundleApi, isScriptUrl, type Bundle } from "./appsScript.ts";
+import { selectedWay, pairing, reconcile, validate, type Delivery } from "./composio.ts";
 import { parseCode, address, unseal, sealedIn, ago, STALE } from "./reader.ts";
 
-/** Which way Google is reached. Both stay built; one is in use. */
-export const way = (): "script" | "cloud" | "reader" | "off" => { const s = settings(); return s.googleWay ?? (s.googleClientId ? "cloud" : "off"); };
+export const way = () => selectedWay(settings());
 
-export type Status = { state: "off" | "out" | "syncing" | "ok" | "trouble"; text: string; problems: string[] };
+export type Status = { state: "off" | "out" | "syncing" | "ok" | "trouble"; text: string; problems: string[]; schedule?: string };
 let status: Status = { state: "off", text: "", problems: [] };
 const listeners = new Set<() => void>();
 const set = (s: Status) => { status = s; for (const l of listeners) l(); };
@@ -91,10 +91,6 @@ function renewOnTap() {
 }
 export function disconnect(): void { localStorage.removeItem("mg.google"); localStorage.removeItem("mg.google.was"); localStorage.removeItem("mg.google.who"); set({ state: settings().googleClientId ? "out" : "off", text: "Connect Google", problems: [] }); }
 
-const local: Local = {
-  log: () => now().log, mergeIn, blobKeys, getBlob, putBlob,
-  memo: (k, v) => { if (v !== undefined) localStorage.setItem("mg." + k, v); return localStorage.getItem("mg." + k); },
-};
 
 let running = false;
 // The background review sees the whole import. Avoid a full local pass per item.
@@ -129,7 +125,6 @@ async function syncByScript(): Promise<void> {
 }
 
 /** Through the reader on the user's Mac: fetch what it last left, open it with the key in the code, then the same sync. */
-const bot = () => !!settings().googleBot;
 async function syncByReader(): Promise<void> {
   const code = parseCode(settings().googleReader ?? "");
   if (!code) return set({ state: "off", text: "", problems: [] });
@@ -139,13 +134,13 @@ async function syncByReader(): Promise<void> {
   let read = 0;
   try {
     const r = await request(address(settings().googleReader ?? ""));
-    if (!r.ok) throw new Error(r.status === 404 ? (bot() ? "The moreganize bot: nothing is at that code's address. Ask the bot for its code again and paste it." : "The reader: nothing is at that code's address. Run Connect school account on the Mac again and paste the new code.") : `The reader: its address answered ${r.status}.`);
+    if (!r.ok) throw new Error(r.status === 404 ? "The reader: nothing is at that code's address. Run Connect school account on the Mac again and paste the new code." : `The reader: its address answered ${r.status}.`);
     let b;
     try { b = await unseal(code.key, sealedIn(await r.json())); } catch (e) { throw new Error("The reader: " + (e instanceof Error && /reader/.test(e.message) ? e.message : "what it left does not open with this code. Paste the code again, whole.")); }
     read = b.read ?? 0;
     if (b.error) throw new Error("The reader: " + b.error);
     for (const [part, why] of Object.entries(b.errors ?? {})) problems.push(`${part}: ${why.slice(0, 200)}`);
-    if (read && Date.now() - read > STALE) problems.push(bot() ? `The moreganize bot last read ${ago(Date.now() - read)}. Open its chat in Grok Bot: its "Daily school check" may be paused, it may be signed out of the school account, or its GitHub token may have run out. It says which, and what to do.` : `The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
+    if (read && Date.now() - read > STALE) problems.push(`The reader on your Mac last ran ${ago(Date.now() - read)}. It runs while the Mac is awake.`);
     let budget = 12;
     const got = await syncSources(bundleApi(b), world, { now: Date.now(), take: (n) => intake(n, !!settings().key && budget-- > 0) });
     problems.push(...got.errors);
@@ -155,8 +150,39 @@ async function syncByReader(): Promise<void> {
   set({ state: problems.length ? "trouble" : "ok", text: read ? "Read " + ago(Date.now() - read) : "Synced", problems });
 }
 
+export function resetStatus() {set({state:"off",text:"",problems:[]});}
+async function syncComposio() {
+  const code=settings().composioCode, pair=pairing(code);
+  if(!pair) return resetStatus();
+  const current=()=>way()==="composio" && settings().composioCode===code;
+  running=true;
+  set({state:"syncing",text:"Checking Composio…",problems:[]});
+  try {
+    // The device's cursor is committed alongside the imported items, never ahead of them.
+    const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(code));
+    const field="school:"+Array.from(new Uint8Array(hash).slice(0,12)).join("-");
+    const after=Number(now().state.fields.get("app")?.get(field)??0);
+    const r=await request(`${pair.url}?after=${after}`,{headers:{Authorization:"Bearer "+pair.key},cache:"no-store",redirect:"error",credentials:"omit",signal:AbortSignal.timeout(30000)});
+    if(!r.ok) throw Error(r.status===401?"Pairing refused. Check the code from your Mac.":`Cloud connector answered ${r.status}.`);
+    const d:Delivery=await r.json();
+    if(!current()) return;
+    const problems=validate(d,after);
+    const ops=reconcile(now().state,d.items,Date.now());
+    if(d.next!==after) commit("source",[...ops,{op:"set",node:"app",field,value:String(d.next)}]);
+    const pending=d.classroom.pending || d.gmail.pending;
+    const schedule=`Classroom every ${d.classroom.minutes} min · Gmail every ${d.gmail.minutes} min${d.collector==="mac"?" · while your Mac is awake":""}`;
+    const checked=Math.min(d.classroom.checked,d.gmail.checked);
+    const text=problems.length?"Check Composio":d.more?"Importing older items…":pending?"More history pending":"Checked "+ago(Date.now()-checked);
+    set({state:problems.length?"trouble":"ok",text,problems,schedule});
+    if(d.more) window.setTimeout(()=>{if(current()) void syncNow();},4000);
+  } catch(e) {
+    if(current()) set({state:"trouble",text:"Check Composio",problems:[e instanceof Error?e.message:"Could not reach the school connector."]});
+  } finally {running=false;}
+}
+
 export async function syncNow(): Promise<void> {
   if (running) return;
+  if (way() === "composio") return syncComposio();
   if (way() === "script") return syncByScript();
   if (way() === "reader") return syncByReader();
   if (way() === "off") return set({ state: "off", text: "", problems: [] });
@@ -173,7 +199,6 @@ export async function syncNow(): Promise<void> {
     problems.push(...got.errors);
     await whenFiled();
   } catch (e) { problems.push(e instanceof Error ? e.message : String(e)); }
-  try { await syncDrive(api, local); } catch (e) { problems.push(e instanceof Error ? e.message : String(e)); }
   running = false;
   if (!pass() || problems.some((x) => /sign-in has run out/.test(x))) { localStorage.removeItem("mg.google"); return set({ state: "out", text: "Connect Google", problems }); }
   const at = new Date().toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -186,7 +211,7 @@ export async function handIn(title: string, file: File): Promise<string> { retur
 export function start(): void {
   document.addEventListener("pointerup", renewOnTap, true);
   window.setInterval(() => { if (way() !== "off") void syncNow(); }, 5 * 60_000);
-  if (way() === "script" || way() === "reader") { void syncNow(); return; }
+  if (way() === "composio" || way() === "script" || way() === "reader") { void syncNow(); return; }
   if (way() === "off" || !settings().googleClientId) return;
   void loadGis().catch(() => {});
   void syncNow();

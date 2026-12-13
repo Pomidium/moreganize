@@ -1,33 +1,40 @@
 import { useEffect, useRef, useState } from "react";
 import { pair, untagOp, type Op, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
-import { readSuggestion, acceptOps, type Suggestion } from "./agent.ts";
+import { readSuggestion, acceptOps, reminderOps, type Suggestion } from "./agent.ts";
+import { isBook } from "./pages.ts";
 import { slug } from "../kernel/sort.ts";
-import { titleOf, aboutOf } from "../kernel/find.ts";
+import { day, titleOf, aboutOf } from "../kernel/find.ts";
 import { describe, userFiled } from "./world.ts";
 import { semanticEnabled, enableSemantic, commit, getBlob, exportDatabase, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
-import { complete, PRESETS, type Settings } from "./providers.ts";
+import { complete, modelFor, modelList, PRESETS, thinkingLabels, thinkingLevels, type Settings, type Tier } from "./providers.ts";
 import { when } from "./cards.ts";
 import { ConnectGoogle, HandIn } from "./Google.tsx";
 import { useGoogle, signedIn } from "./sources/google.ts";
-import { checklist, left, type Line, type Mark } from "./setup.ts";
+import { checklist, keySig, left, type Line, type Mark } from "./setup.ts";
 
 const tagName = (t: string) => t.toLowerCase().trim().replace(/^#/, "").split("/").map(slug).filter(Boolean).join("/");
 
 /** One thing, opened: what it is, how it is filed, and the controls that are the user's alone. */
-export function Detail(props: { id: string; state: State; onClose(): void; onShow(id: string): void; onOpenNotebook?(id: string): void; onOpenWidget?(id: string): void; onMoved?(moved: number, batch: string): void }) {
+export function Detail(props: { id: string; state: State; onClose(): void; onShow(id: string): void; onBook?(): void; onOpenNotebook?(id: string): void; onOpenWidget?(id: string): void; onMoved?(moved: number, batch: string): void; onCorrection?(batch:string):void }) {
   const { id, state } = props;
   const n = state.nodes.get(id);
   const [url, setUrl] = useState<string | null>(null);
+  const [picture, setPicture] = useState(false);
   const [draft, setDraft] = useState("");
   const [what, setWhat] = useState("");
   useEffect(() => { const node = state.nodes.get(id); setWhat(node ? aboutOf(state, node) : ""); }, [id, state.fields.get(id)?.get("about")]);
   useEffect(() => {
-    let made: string | null = null;
-    setUrl(null);
-    void getBlob(id).then((b) => { if (b instanceof Blob && b.type.startsWith("image/")) { made = URL.createObjectURL(b); setUrl(made); } });
-    return () => { if (made) URL.revokeObjectURL(made); };
-  }, [id]);
+    if (n?.kind !== "file" && n?.kind !== "scan") return;
+    let live = true, made: string | undefined;
+    void getBlob(id).then(blob => {
+      if (!live || !(blob instanceof Blob)) return;
+      made = URL.createObjectURL(blob);
+      setPicture(blob.type.startsWith("image/"));
+      setUrl(made);
+    }).catch(() => { if (live) setUrl(null); });
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [id, n?.kind]);
   if (!n) return null;
   const f = state.fields.get(id);
   const tags = [...(state.tags.get(id) ?? [])].sort();
@@ -39,25 +46,36 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
   const links = state.edges.filter((e) => e.from === id || e.to === id);
   // filing something yourself may show that things like it were guessed wrongly: they follow, and it can be undone
   const filed = () => { const r = userFiled(id); if (r.moved) props.onMoved?.(r.moved, r.batch); };
-  const add = (t: string) => { const tag = tagName(t); if (tag) { commit("user", [{ op: "tag", node: id, tag }]); filed(); } };
+  const editTags = (ops: Op[], tag: string, added: boolean) => {
+    const linked = tag.startsWith("course/") && links.some(e => e.label === "page-of" || e.label === "attached-to");
+    const batch = linked ? "reorg:" + crypto.randomUUID() : undefined;
+    commit("user", ops, batch);
+    if (batch) props.onCorrection?.(batch); // the worker recomputes the chain, including on Undo
+    else if (added) filed();
+  };
+  const saveDescription = () => {
+    const batch = describe(id, what);
+    if (batch) props.onCorrection?.(batch);
+  };
+  const add = (t: string) => { const tag = tagName(t); if (tag) editTags([{op:"tag",node:id,tag}],tag,true); };
   const feedback = (node:string, t:string, yes:boolean): Op[] => [
     yes ? {op:"tag",node,tag:t} : untagOp(now().log,node,t),
     {op:"set",node,field:"review:"+t,value:yes ? "kept" : "rejected"},
   ];
   const settle = (t: string, yes: boolean) => {
     const rest = asks.filter((x) => x !== t).join(" ");
-    commit("user", [...feedback(id,t,yes), { op: "set", node: id, field: "ask", value: rest }]);
-    if (yes) filed();
+    editTags([...feedback(id,t,yes), { op: "set", node: id, field: "ask", value: rest }], t, yes);
   };
   return (
     <aside className="panel right">
       <div className="row spread"><span className="label">{n.kind}{Number.isFinite(due) ? " · " + when(due) : ""}</span><button className="btn plain" onClick={props.onClose}>Close</button></div>
       <h2>{titleOf(state, n) || "(untitled)"}</h2>
+      {isBook(n) && <button className="btn go" onClick={props.onBook}>Open PDF{n.meta.pages ? ` · ${n.meta.pages} pages` : ""}</button>}
       {n.kind === "notebook" && <button className="btn go" onClick={() => props.onOpenNotebook?.(id)}>Open the notebook</button>}
       {n.kind === "widget" && <button className="btn go" onClick={() => props.onOpenWidget?.(id)}>Open</button>}
       {!["notebook", "board", "extension", "reminder", "template", "sticker", "widget"].includes(n.kind) && (
-        <form onSubmit={(e) => { e.preventDefault(); describe(id, what); (document.activeElement as HTMLElement | null)?.blur(); }}>
-          <input className="field" value={what} onChange={(e) => setWhat(e.target.value)} onBlur={() => { if (what.trim() !== aboutOf(state, n)) describe(id, what); }} placeholder="what is it? type or write" autoComplete="off" aria-label="what it is" />
+        <form onSubmit={(e) => { e.preventDefault(); saveDescription(); (document.activeElement as HTMLElement | null)?.blur(); }}>
+          <input className="field" value={what} onChange={(e) => setWhat(e.target.value)} onBlur={() => { if (what.trim() !== aboutOf(state, n)) saveDescription(); }} placeholder="what is it? type or write" autoComplete="off" aria-label="what it is" />
           <div className="sub">{aboutOf(state,n) ? "Your description takes priority. Tags you added stay until you remove them." : "Describe this item to correct automatic filing."}</div>
         </form>
       )}
@@ -71,7 +89,7 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
             const automatic = state.automatic.has(pair(id,t)) && !state.userTagged.has(pair(id,t));
             return <span className="chip" key={t}>#{t}
               {automatic && <button aria-label={"confirm " + t} onClick={() => settle(t,true)}>✓</button>}
-              <button aria-label={"remove " + t} onClick={() => automatic ? settle(t,false) : commit("user", [untagOp(now().log,id,t)])}>×</button>
+              <button aria-label={"remove " + t} onClick={() => automatic ? settle(t,false) : editTags([untagOp(now().log,id,t)],t,false)}>×</button>
             </span>;
           })}
           {asks.map((t) => <span className="chip ask" key={t} title="Suggested: keep or drop">#{t}?<button onClick={() => settle(t, true)}>✓</button><button onClick={() => settle(t, false)}>×</button></span>)}
@@ -104,7 +122,8 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
           ); })}
         </section>
       )}
-      {url && <img className="preview" src={url} alt="" />}
+      {url && <section><a className="btn" href={url} download={n.meta.name || n.title}>Download original</a></section>}
+      {url && picture && <img className="preview" src={url} alt="" />}
       {n.kind === "assignment" && /^https:\/\/classroom\.google\.com\//.test(n.meta.link ?? "") && <HandIn node={n} />}
       {n.meta.link && n.kind !== "assignment" && <section><a className="btn" href={n.meta.link} target="_blank" rel="noreferrer">Open the original</a></section>}
       {n.text && !["template", "sticker", "widget", "extension"].includes(n.kind) && <section><div className="label">Text</div><div className="excerpt">{n.text.slice(0, 1500)}</div></section>}
@@ -128,16 +147,38 @@ export function suggestions(state: State): { id: string; sg: Suggestion }[] {
 }
 
 /** React: what the user has to get done, worked out from what is stored, each time it is looked at. */
-export function Due(props: { state: State; onClose(): void; onShow(id: string): void }) {
+export function Due(props: { state: State; onChange(text: string, batch: string): void; onClose(): void; onShow(id: string): void }) {
   const r = dueNow(props.state);
   const sugg = suggestions(props.state);
   const total = NAMES.reduce((n, [b]) => n + r[b].length, 0);
   const dueOf = (id: string) => Number(props.state.fields.get(id)?.get("due") ?? props.state.nodes.get(id)!.meta.due);
-  const set = (id: string, name: string, value: string) => commit("user", [{ op: "set", node: id, field: name, value }]);
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const change = (ops: Op[], message: string) => {
+    const batch = crypto.randomUUID();
+    commit("user", ops, batch);
+    props.onChange(message, batch);
+  };
+  const set = (id: string, name: string, value: string) => change([{ op: "set", node: id, field: name, value }],
+    name === "due" ? "Moved to " + when(Number(value)) : name === "done" ? "Marked done." : "Dismissed.");
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
   return (
     <aside className="panel left due">
       <div className="row spread"><span className="label">To get done</span><button className="btn plain" onClick={props.onClose}>Close</button></div>
-      {total === 0 && sugg.length === 0 && <p className="empty">Nothing is due. Things with a due date appear here on their own.</p>}
+      {adding ? <form className="new-reminder" onSubmit={e => {
+        e.preventDefault();
+        const due = Date.parse(String(new FormData(e.currentTarget).get("due")));
+        if (!title.trim() || !Number.isFinite(due)) return;
+        change(reminderOps("r:" + crypto.randomUUID(), title.trim(), due), "Reminder added for " + when(due) + ".");
+        setTitle(""); setAdding(false);
+      }}>
+        <input className="field" autoFocus required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} aria-label="Reminder title" placeholder="What needs doing?" />
+        <label>Due date and time<input className="field" type="datetime-local" name="due" required defaultValue={day(tomorrow.getTime()) + "T09:00"} /></label>
+        <div className="row"><button className="btn go" disabled={!title.trim()}>Add reminder</button>
+          <button type="button" className="btn plain" onClick={() => { setAdding(false); setTitle(""); }}>Cancel</button></div>
+      </form> : <button className="btn" onClick={() => setAdding(true)}>+ Reminder</button>}
+      {!adding && total === 0 && sugg.length === 0 && <p className="empty">Nothing due. Add a reminder here or connect your school account in Settings.</p>}
       {sugg.length > 0 && (
         <section>
           <div className="label" style={{ color: "var(--mark)" }}>Suggested · {sugg.length}</div>
@@ -145,9 +186,9 @@ export function Due(props: { state: State; onClose(): void; onShow(id: string): 
             <div className="item col" key={id}>
               <div onClick={() => props.onShow(id)}>
                 <div>{sg.title}</div>
-                <div className="sub">{when(sg.due)} · from “{sg.quote}” in {props.state.nodes.get(id)!.title}</div>
+                <div className="sub">{when(sg.due)} · from “{sg.quote}” in {titleOf(props.state, props.state.nodes.get(id)!)}</div>
               </div>
-              <div className="acts"><button className="btn" onClick={() => commit("user", acceptOps(id, sg))}>Add reminder</button><button className="btn plain" onClick={() => set(id, "suggest", "")}>Drop</button></div>
+              <div className="acts"><button className="btn" onClick={() => change(acceptOps(id, sg), "Reminder added.")}>Add reminder</button><button className="btn plain" onClick={() => set(id, "suggest", "")}>Drop</button></div>
             </div>
           ))}
         </section>
@@ -190,10 +231,15 @@ export const useSetupLeft = () => left(setupNow(settings(), useGoogle()));
 const GLYPH: Record<Mark, string> = { done: "✓", todo: "○", trouble: "!", skipped: "–" };
 const SAID: Record<Mark, string> = { done: "done", todo: "not yet", trouble: "needs a look", skipped: "skipped" };
 
-/** `first`: the first time the app is opened, the same sheet is the welcome. `onAdd` closes it and points at Scan and + Add. */
-export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(): void }) {
+/** `first`: the first time the app is opened, the same sheet is the welcome. `onAdd` closes it and opens the file picker. */
+export function SettingsSheet(props: { onAccount(): void; onClose(): void; first?: boolean; onAdd?(): void }) {
   const [s, setS] = useState<Settings>(settings());
-  const [note, setNote] = useState("");
+  const [expanded, setExpanded] = useState(!props.first);
+  const [dataNote, setDataNote] = useState("");
+  const [notes, setNotes] = useState<Partial<Record<Tier,string>>>({});
+  const [models,setModels] = useState<string[]>([]);
+  const [catalogNote,setCatalogNote] = useState("");
+  const revision = useRef(0);
   const g = useGoogle();
   const box = useRef<HTMLDivElement>(null);
   const lines = setupNow(s, g);
@@ -205,14 +251,58 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
   const go = (l: Line) => {
     if (l.to === "add") return (props.onAdd ?? props.onClose)();
     if (l.act === "try") void test();
-    const part = box.current?.querySelector<HTMLElement>(`[data-part="${l.to}"]`);
-    part?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setExpanded(true);
+    requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-part="${l.to}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-  const up = (patch: Partial<Settings>) => { const next = { ...s, ...patch }; setS(next); saveSettings(next); };
-  const test = async () => {
-    setNote("Asking…");
-    try { const r = await tried(s, complete({ system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request)); setNote("It answered: " + (r.text || "(nothing)").slice(0, 60)); }
-    catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
+  const up = (patch: Partial<Settings>) => {
+    if ("key" in patch || "baseUrl" in patch || "provider" in patch) { revision.current++; setModels([]); setCatalogNote(""); }
+    if (Object.keys(patch).some(k=>["key","baseUrl","provider","model","thinking","fastModel","fastThinking"].includes(k))) setNotes({});
+    const next = { ...s, ...patch }; setS(next); saveSettings(next);
+  };
+  const loadModels = async () => {
+    const id = ++revision.current;
+    setCatalogNote("Loading…");
+    try {
+      const list = await modelList(s, request);
+      if (revision.current === id) { setModels(list); setCatalogNote(""); }
+    } catch { if (revision.current === id) setCatalogNote("No list available. Enter model IDs below instead."); }
+  };
+  const test = async (tier: Tier = "strong") => {
+    const config = modelFor(s,tier);
+    const note = (value:string) => {
+      if (keySig(config) === keySig(modelFor(settings(),tier))) setNotes(old => ({...old,[tier]:value}));
+    };
+    note("Asking…");
+    try {
+      const r = await tried(s, complete({ tier, system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request),tier);
+      note(r.text ? "Reply: " + r.text.slice(0,60) : "No text returned. Check model support.");
+    } catch (e) { note(e instanceof Error ? e.message : String(e)); }
+  };
+  const modelRow = (tier: Tier) => {
+    const fast = tier === "fast", label = fast ? "Fast" : "Strong";
+    const value = fast ? s.fastModel || "" : s.model;
+    const change = (model:string) => up(fast ? { fastModel:model.trim() } : { model:model.trim() });
+    const check = keyCheck(tier);
+    const tested = check && check.sig === keySig(modelFor(s,tier)) && value;
+    return <section className="model-row">
+      <div className="row spread"><b>{label} model</b>
+        <button className="btn" disabled={!s.key || !value || notes[tier] === "Asking…"} onClick={()=>void test(tier)}>Test {label}</button>
+      </div>
+      <div className="hint">{fast ? "Bulk filing, reminder suggestions and reading scans. Leave blank to use Strong." : "Your requests, handwriting, follow-ups and creating entities."}</div>
+      {models.length > 0 && <select className="field" aria-label={label + " choices"} value={models.includes(value) ? value : ""} onChange={e=>{if(e.target.value) change(e.target.value);}}>
+        <option value="">Choose a model…</option>{models.map(id=><option value={id} key={id}>{id}</option>)}
+      </select>}
+      <input className="field" aria-label={label + " model"} value={value} onChange={e=>change(e.target.value)} placeholder={fast ? "Same as Strong" : "Enter a model ID"} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      {(!fast || value) && <label className="effort"><span>Thinking level</span>
+        <select className="field" aria-label={fast ? "Fast thinking level" : "Thinking level"} value={(fast ? s.fastThinking : s.thinking) ?? ""} onChange={e=>{
+          const thinking = (e.target.value || undefined) as Settings["thinking"];
+          up(fast ? {fastThinking:thinking} : {thinking});
+        }}>
+          <option value="">Model default</option>
+          {thinkingLevels(s.provider).map(level => <option key={level} value={level}>{thinkingLabels[level]}</option>)}
+        </select></label>}
+      <div role="status" className="hint">{notes[tier] || (tested ? check.ok ? "Connected" : check.note : "")}</div>
+    </section>;
   };
   const save = async (database = false) => {
     const blob = database ? await exportDatabase() : new Blob([JSON.stringify([...now().log.values()])], { type: "application/json" });
@@ -221,13 +311,18 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
   };
   const open = async (file?: File) => {
     if (!file) return;
-    try { const n = mergeIn(JSON.parse(await file.text())); setNote(`Merged: ${n} new events.`); } catch { setNote("That file is not a moreganize copy."); }
+    try { const n = mergeIn(JSON.parse(await file.text())); setDataNote(`Merged: ${n} new events.`); } catch { setDataNote("That file is not a moreganize copy."); }
   };
   return (
     <div className="sheet" onClick={props.onClose}>
       <div className="box" ref={box} onClick={(e) => e.stopPropagation()}>
         <div className="row spread"><h2>{props.first ? "Welcome to moreganize" : "Settings"}</h2><button className="btn plain" onClick={props.onClose}>{props.first ? "Later" : "Close"}</button></div>
-        {props.first && <div className="hint">A whiteboard for school. You can scan, add and find things straight away; the first two lines below make it do more. This list stays at the top of Settings.</div>}
+        {props.first && <>
+          <p>Keep schoolwork on one board. Add a file, scan a page or track a deadline in Due. No account needed.</p>
+          <div className="row"><button className="btn go" onClick={props.onClose}>Open board</button><button className="btn" onClick={props.onAdd}>Add a file</button></div>
+          <p className="hint">AI and school sync are optional. You can set them up later in Menu → Settings.</p>
+        </>}
+        <button className="btn" onClick={props.onAccount}>Account & backup</button>
         <section className="setup" aria-label="setup checklist">
           <div className="label">Setup · {todo ? `${todo} to do` : "all set"}</div>
           {lines.map((l) => (
@@ -237,31 +332,42 @@ export function SettingsSheet(props: { onClose(): void; first?: boolean; onAdd?(
                 <span className="what"><b>{l.title}</b>{l.optional && <span className="opt"> optional</span>}<span className="say">{l.say}</span></span>
                 {l.to !== "home" && <span className="go">{l.act === "try" ? "Try it" : l.to === "add" ? "Add" : l.mark === "done" ? "See" : l.mark === "trouble" ? "Look" : "Set up"}</span>}
               </button>
-              {l.parts && l.mark !== "done" && (
+              {expanded && l.parts && l.mark !== "done" && (
                 <ul>{l.parts.map((p) => <li className={p.mark} key={p.title} data-mark={p.mark}><span className="mark" aria-label={SAID[p.mark]}>{GLYPH[p.mark]}</span><span><b>{p.title}</b>{p.mark !== "done" && <span className="say">{p.say}</span>}</span></li>)}</ul>
               )}
             </div>
           ))}
         </section>
+        {!expanded && <button className="btn plain" onClick={() => setExpanded(true)}>All settings ↓</button>}
+        {expanded && <>
         <div className="hint" data-part="key">Keys stay on this device. They are never synced or copied anywhere.</div>
         <label><span className="label">AI provider</span>
-          <select className="field" value={s.provider} onChange={(e) => { const p = e.target.value as Settings["provider"]; up({ provider: p, baseUrl: PRESETS[p].baseUrl, model: PRESETS[p].model }); }}>
+          <select className="field" value={s.provider} onChange={(e) => { const p = e.target.value as Settings["provider"]; up({ provider: p, thinking: undefined, fastModel: undefined, fastThinking: undefined, baseUrl: PRESETS[p].baseUrl, model: PRESETS[p].model }); }}>
             {Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select></label>
         <label><span className="label">API key</span><input className="field" type="password" value={s.key} onChange={(e) => up({ key: e.target.value.trim() })} placeholder="paste your key" autoComplete="off" /></label>
-        <label><span className="label">Model</span><input className="field" value={s.model} onChange={(e) => up({ model: e.target.value.trim() })} placeholder="a small, fast model is enough" autoCapitalize="none" /></label>
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
-        <div className="row" style={{ marginTop: 14 }}><button className="btn" onClick={test} disabled={!s.key}>Test</button><span className="hint" style={{ margin: 0 }}>{note}</span></div>
-        <div data-part="google"><ConnectGoogle s={s} up={up} /></div>
+        <div className="row model-actions">
+          <button className="btn" disabled={!s.key || !s.baseUrl || catalogNote === "Loading…"} onClick={loadModels}>Load models</button>
+          {s.provider === "radius" && <button className="btn" onClick={()=>up({model:"claude-sonnet-5-5",fastModel:"claude-haiku-5-5",thinking:undefined,fastThinking:undefined})}>Use Sonnet + Haiku</button>}
+        </div>
+        {catalogNote && <div role="status" className="hint">{catalogNote}</div>}
+        {modelRow("strong")}
+        {modelRow("fast")}
+        <p className="hint">Both use the provider and key above. Higher thinking levels can cost more. Choose Model default if unsupported. The Ask bar can switch to Fast for one request.</p>
+        <div data-part="google"><h3>Automatically organize Gmail and Google Classroom</h3><p className="hint">Connect Google below to import messages and schoolwork. Moreganize checks every five minutes while open, files items by subject and links related work. Originals stay in Google. Choose Not connected to stop imports on this device.</p><ConnectGoogle s={s} up={up} /></div>
         <label className="row"><input type="checkbox" checked={semanticEnabled()} onChange={e=>enableSemantic(e.target.checked)} /> Find related items by meaning</label>
         <div className="hint">MiniLM runs on this device. It suggests links, not tags. Turning it off clears its local index. {({pending:"Indexing…",ready:"Ready.",idle:"",off:"Off.",unavailable:"Model unavailable. Word matching is still on."})[now().neural]}</div>
         {accepted + rejected > 0 && <div className="hint">Filing feedback · {accepted} kept, {rejected} rejected ({Math.round(100*accepted/(accepted+rejected))}% kept among reviewed tags only).</div>}
         <label><span className="label">Your data · {now().state.nodes.size} things, {now().log.size} events</span></label>
-        <div className="row" style={{ marginTop: 6 }}>
+        <div className="hint">JSON copies contain changes, not files. The database includes files but cannot be merged here.</div>
+        <div className="row" style={{ marginTop: 6, flexWrap: "wrap" }}>
           <button className="btn" onClick={() => void save()}>Save a copy</button>
-          <button className="btn" onClick={() => void save(true).catch(() => setNote("Could not save the database."))}>Save Alabaster (.db)</button>
-          <label className="btn" style={{ margin: 0 }}>Merge a copy<input type="file" accept="application/json" hidden onChange={(e) => void open(e.target.files?.[0])} /></label>
+          <button className="btn" onClick={() => void save(true).catch(() => setDataNote("Could not save the database."))}>Save Alabaster (.db)</button>
+          <label className="btn" style={{ margin: 0 }}>Merge a copy<input type="file" accept="application/json" hidden onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} /></label>
         </div>
+        <div role="status" className="hint">{dataNote}</div>
+        </>}
       </div>
     </div>
   );

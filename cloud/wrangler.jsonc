@@ -1,0 +1,9 @@
+{
+  "name":"moreganize-board-sync-81b9",
+  "main":"worker.js",
+  "compatibility_date":"2026-01-01",
+  "workers_dev":true,
+  "preview_urls":false,
+  "durable_objects":{"bindings":[{"name":"BOARDS","class_name":"BoardStorage"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["BoardStorage"]}]
+}

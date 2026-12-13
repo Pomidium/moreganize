@@ -49,3 +49,30 @@ test("with no sheet in the picture the whole picture is offered", async () => {
   assert.equal(await detect(flat), null);
   assert.deepEqual(wholePicture(400, 300), [[12, 12], [388, 12], [388, 288], [12, 288]]);
 });
+
+import { usable,evenPaper } from './sheet.ts';
+import { scanAsPdf } from '../../kernel/policy.generated.ts';
+test('reject a crossed or collapsed outline, preserve a normal crop and keep a batch together',()=>{
+  assert.ok(usable(wholePicture(500,800)));
+  assert.ok(!usable([[0,0],[120,120],[120,0],[0,120]]));
+  assert.ok(!usable([[10,10],[11,10],[500,600],[10,600]]));
+  assert.equal(scanAsPdf(0,true),false);
+  assert.equal(scanAsPdf(1,true),true);
+  assert.equal(scanAsPdf(2,false),true);
+});
+test('sheet mode evens a shadow gradient without losing pencil strokes and blue ink',()=>{
+  const width=960,height=384,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+    const v=Math.round(130+x*115/width), p=y===130?v*0.82:v;
+    data.set(y===160?[20,45,130,255]:[p,p,p,255],(y*width+x)*4);
+  }
+  const spread=()=>Math.abs(data[(width*100+32)*4]-data[(width*100+928)*4]);
+  const before=spread(); evenPaper({data,width,height});
+  console.log(`Paper brightness gap: ${before} before, ${spread()} after`);
+  assert.ok(before>100 && spread()<10);
+  for (const x of [32,450,928]) {
+    assert.ok(data[(width*100+x)*4]-data[(width*130+x)*4]>35);
+    const k=(width*160+x)*4;
+    assert.ok(data[k+2]-data[k]>80);
+  }
+});

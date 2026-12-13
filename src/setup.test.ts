@@ -66,16 +66,16 @@ test("Google by the reader on a Mac: the code, what it left, then mail and Class
   assert.deepEqual(marks(partly, "google"), { The: "done", What: "done", Mail: "done", Classroom: "trouble" });
 });
 
-test("Google by Cloud ID: ID, sign-in, the services and the Drive backup; a sign-in that ran out is not done", () => {
+test("Google by Cloud ID: ID, sign-in, school services without board backup; a sign-in that ran out is not done", () => {
   const s = { googleClientId: "x.apps.googleusercontent.com" };
-  assert.deepEqual(marks(facts({ googleWay: "cloud" }), "google"), { Client: "todo", Signed: "todo", Mail: "todo", Classroom: "todo", Calendar: "todo", Backup: "todo" });
+  assert.deepEqual(marks(facts({ googleWay: "cloud" }), "google"), { Client: "todo", Signed: "todo", Mail: "todo", Classroom: "todo", Calendar: "todo" });
   assert.equal(marks(facts(s, { google: { state: "out", problems: [] } }), "google").Signed, "todo", "an ID alone (the way is then taken to be cloud)");
   const on = facts(s, { signedIn: true, google: { state: "ok", problems: [] } });
   assert.equal(line(on, "google").mark, "done");
   const lapsed = facts(s, { signedIn: false, google: { state: "out", problems: [] } });
-  assert.deepEqual(marks(lapsed, "google"), { Client: "done", Signed: "todo", Mail: "todo", Classroom: "todo", Calendar: "todo", Backup: "todo" });
-  const partial = facts(s, { signedIn: true, google: { state: "trouble", problems: ["Not allowed at sign-in: gmail.readonly. Connect again and tick every box.", "Drive: Google answered 500."] } });
-  assert.deepEqual(marks(partial, "google"), { Client: "done", Signed: "done", Mail: "trouble", Classroom: "done", Calendar: "done", Backup: "trouble" });
+  assert.deepEqual(marks(lapsed, "google"), { Client: "done", Signed: "todo", Mail: "todo", Classroom: "todo", Calendar: "todo" });
+  const partial = facts(s, { signedIn: true, google: { state: "trouble", problems: ["Not allowed at sign-in: gmail.readonly. Connect again and tick every box."] } });
+  assert.deepEqual(marks(partial, "google"), { Client: "done", Signed: "done", Mail: "trouble", Classroom: "done", Calendar: "done" });
   const blocked = facts(s, { google: { state: "trouble", problems: ["The sign-in window was blocked. Allow pop-ups for this page and tap again."] } });
   assert.equal(marks(blocked, "google").Signed, "trouble");
 });

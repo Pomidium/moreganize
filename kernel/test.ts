@@ -1,3 +1,6 @@
+import * as policy from './policy.generated.ts';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 // Run: node --test kernel/test.ts     (from the moreganize folder)
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -293,14 +296,11 @@ test("laws 6 and 7: the gate refuses what reaches other people, and unknown requ
   assert.equal(gate("work", true), "deny");
 });
 
-test("the TypeScript agrees with the proved Truss model on the same inputs", () => {
-  const bin = new URL("../model/build/aarch64-apple-darwin/moreganize-model", import.meta.url).pathname;
-  if (!existsSync(bin)) throw new Error("build the model first: truss build model");
-  const [gateLine, bucketLine] = execFileSync(bin).toString().trim().split("\n");
+test("browser backend agrees with the native Truss grid and algorithm fixtures", () => {
   const effects: Effect[] = ["inside", "read", "own", "model", "handoff", "reach", "work", "reach", "reach"]; // codes 7, 8: unknown
   let g = "";
   for (const e of effects) for (const tapped of [false, true]) g += gate(e, tapped)[0];
-  assert.equal(g, gateLine);
+
   const code = { none: "0", overdue: "1", today: "2", week: "3", later: "4" };
   const now = 20 * DAY + 3_600_000, dayEnd = 21 * DAY - 1;
   let b = "";
@@ -309,7 +309,41 @@ test("the TypeScript agrees with the proved Truss model on the same inputs", () 
     b += code[bucket(due, now, dayEnd, false)] + code[bucket(due, now, dayEnd, true)];
   }
   for (const due of [now, now - 1, dayEnd, dayEnd + 1, dayEnd + 6 * DAY, dayEnd + 6 * DAY + 1]) b += code[bucket(due, now, dayEnd, false)];
-  assert.equal(b, bucketLine);
+  const bytes: number[] = [];
+  const bit = (b:boolean) => b ? 49 : 48;
+  for (let score=0; score<=100; score++) for (let n=0; n<32; n++) {
+    const [a,b,c,d,e] = [1,2,4,8,16].map(flag=>!!(n & flag));
+    bytes.push(policy.confidence(score,a), {Ignore:73,Ask:81,Apply:65}[policy.proposal(score)],
+      policy.courseScore(score,a,b,c), policy.rivalScore(score,score,50+n,a), policy.historyCap(n,score,95),
+      policy.voteWeight(a,b,c),bit(policy.offerTag(a,b,c,d)),bit(policy.removeGuess(a,b,c)),bit(policy.allowLink(a,b,c)),
+      bit(policy.templateOverlap(score,score+n)),bit(policy.includeHit(a,b,c,d)),bit(policy.wins(score,n,a)),
+      bit(policy.keepTag(a,b)),bit(policy.useFast(n,b,c)),bit(policy.readScan(a,score,n)),bit(policy.askFiler(a,b,c,n,score)),
+      bit(policy.acceptDate(366*DAY+score,n,a,b,c)),bit(policy.lockCourse(a,b,c)),
+      {Skip:83,Add:65,Conflict:67}[policy.propagate(a,b,c,d)],bit(policy.groupQuestion(a,b,c,score)),
+      bit(policy.preserveModelTag(a,b,c,d)),bit(policy.moveTag(a,b,c,d,e)),bit(policy.checkReply(a,score,b,c)),
+      policy.effortBudget(n)/256,bit(policy.validSheet(a,score,n*32)),bit(policy.scanAsPdf(n,a)));
+  }
+  const ids=[1,2,1,2,3], rows=[0,0,0,0,0], live=[0,0,0,0,0], clocks=[8,21,8,10,3], devices=[1,1,2,1,2];
+  const winners=[0,0,0,0], removed=[0,0,0,0,0], starts=[0,0], ends=[0,0];
+  bytes.push(policy.unionRows(ids,[0,0,1,0],rows),rows[1],
+    policy.activeRows([policy.ADD,policy.SET,policy.ADD,policy.SET,policy.REVERT],[0,1,0,0,1],[0,0],live),
+    policy.registers(ids,clocks,devices,live,winners),winners[1],winners[2],policy.observedClock(10,clocks),
+    policy.tombstones(ids,devices,live,removed),removed[1],removed[2],
+    policy.tokenize('x cats 123',starts,ends),starts[0],ends[0],ends[1]);
+  const required=[0,0,0,0,0], optional=[0,0,0,0,0], banned=[0,0,1,0,0], weights=[0,0,0,0,0];
+  const family=[90,83,75], votes=[0,0,0], pixels=[50,110,220,255];
+  bytes.push(policy.posting(ids,policy.TERM,15,required,optional,banned,weights),weights[1],
+    policy.candidates(required,optional,banned,weights,0,false,true,rows),rows[1],policy.pageScore(3,5,2,12,false,true),
+    policy.resolveFamily(family,[0,0,0],true),family[0],family[1],
+    policy.courseWave([1,1,2],[2,3,3],[0,0,0],[1,0,0],votes,rows),votes[1],votes[2],
+    policy.inkRow(pixels,[220],[440],1,2,2),...pixels.slice(0,3));
+  for(let i=0;i<=100;i++) bytes.push(policy.combined([i,50],true,100),policy.historyScore(i,100,i,58,95),
+    policy.saveDelay(true,i>0,false,false)/100,policy.syncDelay(true,false,false,i>50,i>0)/1000);
+  const browser = Buffer.concat([Buffer.from(g+'\n'+b+'\n'),Buffer.from(bytes)]);
+  const expected = readFileSync(new URL('../model/grid.sha256',import.meta.url),'utf8').trim();
+  assert.equal(createHash('sha256').update(browser).digest('hex'),expected);
+  const bin = new URL('../model/build/aarch64-apple-darwin/moreganize-model',import.meta.url).pathname;
+  if (process.platform==='darwin' && process.arch==='arm64' && existsSync(bin)) assert.ok(browser.equals(execFileSync(bin)));
 });
 
 test("the calculator works things out the way a calculator does", () => {

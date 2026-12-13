@@ -1,0 +1,131 @@
+// Browser text is lowercased by the Unicode host before this ASCII indexer runs.
+function wordChar(unit: UInt16) -> Bool
+    ensures result == ((unit >= 48 and unit <= 57) or (unit >= 97 and unit <= 122))
+    terminates
+{
+    (unit >= 48 and unit <= 57) or (unit >= 97 and unit <= 122)
+}
+
+// Find each word once. End points are exclusive; remove one plural s except ss.
+function tokenize(text: &Slice<UInt16>, starts: &mutable Slice<UnsignedWord>, ends: &mutable Slice<UnsignedWord>) -> UnsignedWord
+    effects { read(text), write(starts), write(ends) }
+    requires starts.len == ends.len
+    ensures result <= starts.len and result <= text.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    let mutable count: UnsignedWord = 0
+    while i < text.len and count < starts.len
+        invariant i <= text.len and count <= i and count <= starts.len
+        decreases to_natural(text.len) - to_natural(i)
+    {
+        let start = i
+        if wordChar(text[i]) {
+            i = i + 1
+            while i < text.len and wordChar(text[i])
+                invariant i <= text.len and i > start
+                decreases to_natural(text.len) - to_natural(i)
+            {
+                i = i + 1
+            }
+            if i - start >= 2 {
+                starts[count] = start
+                ends[count] = i
+                if i - start > 3 and text[i - 1] == 115 and text[i - 2] != 115 {
+                    ends[count] = i - 1
+                }
+                count = count + 1
+            }
+        } else {
+            i = i + 1
+        }
+    }
+    count
+}
+
+// Posting lists are sets, so each required tag contributes once per matching node.
+const REQUIRED: UInt8 = 1
+const ANY: UInt8 = 2
+const EXCLUDE: UInt8 = 3
+const TERM: UInt8 = 4
+const MAX_SCORE: UInt64 = 9007199254740991
+function plusScore(score: UInt64, weight: UInt64) -> UInt64
+    ensures result <= MAX_SCORE
+    terminates
+{
+    if weight > MAX_SCORE { return MAX_SCORE }
+    if score > MAX_SCORE - weight { return MAX_SCORE }
+    score + weight
+}
+
+function posting(ids: &Slice<UnsignedWord>, mode: UInt8, weight: UInt64, matches: &mutable Slice<UnsignedWord>, optional: &mutable Slice<UInt8>, banned: &mutable Slice<UInt8>, scores: &mutable Slice<UInt64>) -> UnsignedWord
+    effects { read(ids), read(matches), write(matches), write(optional), write(banned), read(scores), write(scores) }
+    requires matches.len == optional.len and matches.len == banned.len and matches.len == scores.len
+    ensures result == ids.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    while i < ids.len
+        invariant i <= ids.len
+        decreases to_natural(ids.len) - to_natural(i)
+    {
+        let k = ids[i]
+        if k < matches.len {
+            let previous = matches[k]
+            if mode == REQUIRED and previous < 4294967295 {
+                matches[k] = previous + 1
+            }
+            if mode == ANY {
+                optional[k] = 1
+            }
+            if mode == EXCLUDE {
+                banned[k] = 1
+            }
+            if mode == TERM {
+                scores[k] = plusScore(scores[k], weight)
+            }
+        }
+        i = i + 1
+    }
+    i
+}
+
+// Return row numbers, never IDs from a posting that is no longer in the library.
+function candidates(matches: &Slice<UnsignedWord>, optional: &Slice<UInt8>, banned: &Slice<UInt8>, scores: &Slice<UInt64>, required: UnsignedWord, needAny: Bool, needWord: Bool, rows: &mutable Slice<UnsignedWord>) -> UnsignedWord
+    effects { read(matches), read(optional), read(banned), read(scores), write(rows) }
+    requires matches.len == optional.len and matches.len == banned.len and matches.len == scores.len and matches.len == rows.len
+    ensures result <= rows.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    let mutable count: UnsignedWord = 0
+    while i < matches.len
+        invariant i <= matches.len and count <= i
+        decreases to_natural(matches.len) - to_natural(i)
+    {
+        if banned[i] == 0 and matches[i] == required and (needAny == false or optional[i] != 0) and (needWord == false or scores[i] != 0) {
+            rows[count] = i
+            count = count + 1
+        }
+        i = i + 1
+    }
+    count
+}
+
+// PDF match and ranking. Ask accepts 60% of terms; the reader requires all.
+function pageScore(found: UInt64, terms: UInt64, titleHits: UInt64, position: UInt64, phrase: Bool, ask: Bool) -> UInt64
+    requires found <= terms and terms <= 4294967295 and titleHits <= 4294967295
+    ensures result <= 47244640255 and (result == 0 or phrase or found * 5 >= terms * 3)
+    terminates
+{
+    if terms == 0 { return 0 }
+    if phrase == false and found < terms and (ask == false or found * 5 < terms * 3) { return 0 }
+    let mutable score = found * 10 + titleHits
+    if phrase {
+        score = score + 8
+    }
+    if position < 100 {
+        score = score + 2
+    }
+    score
+}

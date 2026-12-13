@@ -1,18 +1,14 @@
-// The two decisions that are pure arithmetic. The same two are stated and proved in ../model (Truss);
-// the tests run both on the same inputs and require the same answers.
+import * as policy from "./policy.generated.ts";
 import type { State } from "./log.ts";
 
 // ---- React: which bucket a due thing falls in (law 8) ----
 export type Bucket = "none" | "overdue" | "today" | "week" | "later";
-export const DAY = 86_400_000;
+export const DAY = policy.DAY;
+const buckets = { Closed:'none', Overdue:'overdue', Today:'today', Week:'week', Later:'later' } as const;
 
 /** due and now in ms; dayEnd is the end of the user's current day. closed = done or dismissed. */
 export function bucket(due: number, now: number, dayEnd: number, closed: boolean): Bucket {
-  if (closed) return "none";
-  if (due < now) return "overdue";
-  if (due <= dayEnd) return "today";
-  if (due - dayEnd <= 6 * DAY) return "week";
-  return "later";
+  return buckets[policy.bucket(due, now, dayEnd, closed)];
 }
 
 /** Putting a due thing off: `days` days after today, at the time of day it was due. Always later than now for days >= 1. */
@@ -47,10 +43,11 @@ export type Effect =
   | "work"; // producing the content of the user's schoolwork
 export type Verdict = "allow" | "tap" | "deny";
 
+const effects: Effect[] = ["inside", "read", "own", "model", "handoff", "reach", "work"];
+const verdicts = { Allow:"allow", Tap:"tap", Deny:"deny" } as const;
 export function gate(effect: Effect, tapped: boolean): Verdict {
-  if (effect === "reach" || effect === "work") return "deny";
-  if (effect === "handoff") return tapped ? "allow" : "tap";
-  return "allow";
+  const code = effects.indexOf(effect);
+  return verdicts[policy.gate(code < 0 ? 255 : code, tapped)];
 }
 
 /** Class of a web request. Anything not recognised as a read, an own-folder write or the model is "reach". */
@@ -60,6 +57,9 @@ export function classify(method: string, url: string, modelHost: string, script 
   if (u.protocol !== "https:") return "reach";
   if (u.host === modelHost) return "model";
   const m = method.toUpperCase();
+  // The paired school connector: a single, read-only page of changes.
+  if (m === "GET" && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/sync$/.test(script) &&
+      u.href === script + u.search && /^\?after=\d+$/.test(u.search)) return "read";
   // the user's own Apps Script (the one address they set, and only asked, never told): a read
   if (script && m === "GET" && u.host === "script.google.com" && /^\/macros\/s\/[\w-]+\/exec$/.test(u.pathname) && u.origin + u.pathname === script.split("?")[0]) return "read";
   // what the reader on the user's own Mac left for the app (sealed; one address, only asked): a read

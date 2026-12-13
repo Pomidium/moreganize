@@ -1,44 +1,72 @@
-// The scanner: photograph a page, check the corners, keep it. The finding, flattening and cleaning are
-// OSS-DocumentScanner's own code; the words are read on the device.
 import { useEffect, useRef, useState } from "react";
 import wasmUrl from "./scanner/core.wasm?url";
-import { detect, crop, wholePicture, type Corners, type Pixels } from "./scanner/scan.ts";
-import { bringScan } from "./world.ts";
+import { detect, crop, type Corners } from "./scanner/scan.ts";
+import { evenPaper, usable } from "./scanner/sheet.ts";
+import { scanAsPdf } from "../kernel/policy.generated.ts";
+import { bringScan, readPage } from "./world.ts";
 
-type Page = { photo: HTMLCanvasElement; corners: Corners; found: boolean; clean: boolean };
-const MAX = 2400; // a photo's long side, in pixels, as it is worked on
-
-async function toCanvas(src: Blob | HTMLVideoElement): Promise<HTMLCanvasElement> {
-  const bitmap = src instanceof Blob ? await createImageBitmap(src, { imageOrientation: "from-image" }) : src;
-  const w = "videoWidth" in bitmap ? bitmap.videoWidth : bitmap.width, h = "videoHeight" in bitmap ? bitmap.videoHeight : bitmap.height;
-  const k = Math.min(1, MAX / Math.max(w, h));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  return canvas;
+type Filter = 'Sheet' | 'Clean' | 'Original';
+type Page = { id:string; source:Blob; thumb:string; width:number; height:number; corners:Corners; found:boolean; filter:Filter; turns:number };
+const jpeg = (canvas:HTMLCanvasElement,quality:number) => new Promise<Blob>((resolve,reject)=>
+  canvas.toBlob(b=>b ? resolve(b) : reject(Error('Could not encode photo.')), 'image/jpeg', quality));
+const pixels = (c:HTMLCanvasElement) => c.getContext('2d')!.getImageData(0,0,c.width,c.height);
+function canvas(w:number,h:number) {
+  const c=document.createElement('canvas'); c.width=w; c.height=h; return c;
 }
-const pixels = (c: HTMLCanvasElement): Pixels => c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+function full(w:number,h:number):Corners { return [[0,0],[w-1,0],[w-1,h-1],[0,h-1]]; }
 
-async function flatten(p: Page): Promise<HTMLCanvasElement> {
-  const out = await crop(pixels(p.photo), p.corners, p.clean, wasmUrl);
-  const canvas = document.createElement("canvas");
-  canvas.width = out.width; canvas.height = out.height;
-  canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(out.data), out.width, out.height), 0, 0);
-  return canvas;
+// Only the page being processed needs a full-sized canvas, even for a large batch.
+async function capture(src:Blob|HTMLVideoElement):Promise<Page> {
+  const img=src instanceof Blob ? await createImageBitmap(src,{imageOrientation:'from-image'}) : src;
+  const w='videoWidth' in img ? img.videoWidth : img.width, h='videoHeight' in img ? img.videoHeight : img.height;
+  const scale=Math.min(1,2400/Math.max(w,h));
+  const width=Math.round(w*scale), height=Math.round(h*scale);
+  const photo=canvas(width,height), small=canvas(96,Math.max(1,Math.round(96*height/width)));
+  try {
+    if (Math.min(width,height)<20) throw Error('Photo too small.');
+    photo.getContext('2d')!.drawImage(img,0,0,width,height);
+    small.getContext('2d')!.drawImage(photo,0,0,small.width,small.height);
+    const corners=await detect(pixels(photo),wasmUrl);
+    const found=!!corners && usable(corners);
+    const source=src instanceof Blob && scale===1 ? src : await jpeg(photo,0.96);
+    return {id:crypto.randomUUID(),source,width,height,thumb:small.toDataURL('image/jpeg',0.75),
+      corners:found ? corners : full(width,height),found,filter:'Sheet',turns:0};
+  } finally {
+    if ('close' in img) img.close();
+    photo.width=small.width=0;
+  }
 }
 
-export function Scanner(props: { onClose(): void; onSaved(ids: string[]): void }) {
-  const [pages, setPages] = useState<Page[]>([]);
-  const [current, setCurrent] = useState<Page | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [busy, setBusy] = useState("");
-  const [about, setAbout] = useState("");
-  const [camera, setCamera] = useState<"asking" | "live" | "none">("asking");
-  const video = useRef<HTMLVideoElement>(null);
-  const stream = useRef<MediaStream | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
-  const shoot = useRef<HTMLInputElement>(null);
+async function flatten(p:Page,preview=false) {
+  if (!usable(p.corners)) throw Error('Check the corners.');
+  const img=await createImageBitmap(p.source,{imageOrientation:'from-image'});
+  const c=canvas(p.width,p.height);
+  try {
+    c.getContext('2d')!.drawImage(img,0,0); img.close();
+    const pts = p.corners.map((_,i)=>p.corners[(i+4-p.turns)%4]);
+    const out=await crop(pixels(c),pts,p.filter==='Clean',wasmUrl);
+    if (p.filter==='Sheet') evenPaper(out);
+    c.width=out.width; c.height=out.height;
+    c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(out.data),out.width,out.height),0,0);
+    return await jpeg(c,preview?0.74:0.91);
+  } finally { img.close(); c.width=0; }
+}
 
+export function Scanner(props:{onClose():void; onSaved(id:string,count:number,pdf:boolean):void}) {
+  const [pages,setPages]=useState<Page[]>([]);
+  const [index,select]=useState(-1);
+  const current=pages[index];
+  const [busy,setBusy]=useState('');
+  const [warning,warn]=useState('');
+  const [enlarged,enlarge]=useState(false);
+  const [preview,setPreview]=useState('');
+  const [about,setAbout]=useState('');
+  const [singlePdf,setSinglePdf]=useState(false);
+  const [camera,setCamera]=useState<'asking'|'live'|'none'>('asking');
+  const video=useRef<HTMLVideoElement>(null);
+  const stream=useRef<MediaStream|null>(null);
+  const picker=useRef<HTMLInputElement>(null);
+  const shoot=useRef<HTMLInputElement>(null);
   // The live camera, when the device offers one; otherwise the system camera through the photo button.
   useEffect(() => {
     let off = false;
@@ -51,89 +79,111 @@ export function Scanner(props: { onClose(): void; onSaved(ids: string[]): void }
   }, []);
   useEffect(() => { if (camera === "live" && video.current && !current) { video.current.srcObject = stream.current; void video.current.play().catch(() => {}); } }, [camera, current]);
 
-  const take = async (src: Blob | HTMLVideoElement) => {
-    setBusy("Finding the page…");
+  useEffect(()=>{
+    setPreview('');
+    if (!current || busy || !usable(current.corners)) return;
+    let live=true, url='';
+    const timer=setTimeout(()=>void flatten(current,true).then(blob=>{
+      if (live) setPreview(url=URL.createObjectURL(blob));
+    }).catch(()=>{if(live) warn('Preview unavailable. Try Full page or another photo.');}),180);
+    return ()=>{live=false;clearTimeout(timer);if(url) requestAnimationFrame(()=>URL.revokeObjectURL(url));};
+  },[current,busy]);
+
+  const add=async (sources:(File|HTMLVideoElement)[])=>{
+    if (!sources.length || busy) return;
+    warn('');
+    const added:Page[]=[];
+    let failed=0;
     try {
-      const photo = await toCanvas(src);
-      const found = await detect(pixels(photo), wasmUrl);
-      setCurrent({ photo, corners: found ?? wholePicture(photo.width, photo.height), found: !!found, clean: true });
-    } catch { setBusy("That picture could not be opened."); return; }
-    setBusy("");
+      for (const [i,src] of sources.entries()) {
+        setBusy(`Finding page ${i+1} of ${sources.length}…`);
+        try { added.push(await capture(src)); } catch { failed++; }
+      }
+      if (added.length) {setPages([...pages,...added]); select(pages.length);}
+      if (failed) warn(`${failed} photo(s) could not be opened. Check the page count and try again.`);
+    } finally {setBusy('');}
   };
-  const takeMany = async (files: FileList | null) => {
-    const list = [...(files ?? [])];
-    if (!list.length) return;
-    if (list.length === 1) return take(list[0]);
-    setBusy("Finding the pages…"); // several pictures at once: each becomes a page with the corners that were found
-    const more: Page[] = [];
-    for (const f of list) { const photo = await toCanvas(f); const found = await detect(pixels(photo), wasmUrl); more.push({ photo, corners: found ?? wholePicture(photo.width, photo.height), found: !!found, clean: true }); }
-    setPages((p) => [...p, ...more]); setBusy("");
+  const count=pages.length, pdf=scanAsPdf(count,singlePdf);
+  const update=(patch:Partial<Page>)=>{
+    warn(''); setPages(list=>list.map(p=>p.id===current.id ? {...p,...patch} : p));
   };
-
-  // the flattened page under the current corners, shown small beside the photo
-  useEffect(() => {
-    if (!current) { setPreview(null); return; }
-    let live = true;
-    const t = window.setTimeout(() => void flatten(current).then((c) => { if (live) setPreview(c.toDataURL("image/jpeg", 0.7)); }).catch(() => {}), 120);
-    return () => { live = false; window.clearTimeout(t); };
-  }, [current]);
-
-  const keep = () => { if (current) { setPages((p) => [...p, current]); setCurrent(null); } };
-  const save = async () => {
-    const all = current ? [...pages, current] : pages;
-    if (!all.length) return;
-    const ids: string[] = [];
-    for (let i = 0; i < all.length; i++) {
-      setBusy(`Reading page ${i + 1} of ${all.length}…`);
-      const page = await flatten(all[i]);
-      const blob = await new Promise<Blob>((ok) => page.toBlob((b) => ok(b!), "image/jpeg", 0.85));
-      ids.push(await bringScan(blob, i + 1, all.length, ids[0], about));
+  const move=(step:number)=>{
+    const list=pages.slice(); list.splice(index,1); list.splice(index+step,0,current);
+    setPages(list);select(index+step);
+  };
+  const remove=()=>{
+    setPages(pages.filter(p=>p!==current));select(Math.min(count-2,index));warn('');
+  };
+  const save=async()=>{
+    if (!count || busy) return;
+    const bad=pages.findIndex(p=>!usable(p.corners));
+    if (bad>=0) {select(bad);warn(`Check the corners on page ${bad+1}.`);return;}
+    warn('');
+    const images:Blob[]=[], reads:Awaited<ReturnType<typeof readPage>>[]=[];
+    try {
+      for (const [i,p] of pages.entries()) {
+        setBusy(`Reading page ${i+1} of ${count}…`);
+        const image=await flatten(p);
+        images.push(image); reads.push(await readPage(image));
+      }
+      setBusy(pdf?'Saving one PDF…':'Saving photo…');
+      const file=pdf ? await (await import('./scanner/document.ts')).documentPdf(images) : images[0];
+      const id=await bringScan(file,reads,about);
+      props.onSaved(id,count,pdf);
+    } catch {
+      setBusy('');warn('Could not finish saving. Your pages are still here. Check storage and try again.');
     }
-    props.onSaved(ids);
   };
-
-  const count = pages.length + (current ? 1 : 0);
-  return (
-    <div className="scanner">
-      <header>
-        <span className="title">Scan</span>
-        <span className="label">{busy || (current ? (current.found ? "Page found. Drag a corner if it is off." : "No page found: drag the corners onto it.") : count ? `${count} page${count === 1 ? "" : "s"} kept` : "Point at a page")}</span>
-        <button className="btn plain" onClick={props.onClose}>Close</button>
-      </header>
-      <main>
-        {current ? <CornerEditor page={current} onChange={(corners) => setCurrent({ ...current, corners })} /> : camera === "live" ? <video ref={video} playsInline muted /> : (
-          <div className="empty">{camera === "asking" ? "Opening the camera…" : "Take a photo of a page, or choose pictures you already have."}</div>
-        )}
-        {current && preview && <img className="flat" src={preview} alt="The flattened page" />}
-      </main>
+  useEffect(()=>{enlarge(false);},[current,busy]);
+  const choose=(e:React.ChangeEvent<HTMLInputElement>)=>{void add([...(e.target.files??[])]);e.target.value='';};
+  return <div className="scanner">
+    <header><span className="title">Scan</span>
+      <span role="status" className="label">{busy || warning || (current ? `Page ${index+1} of ${count} · `+(!usable(current.corners)?'Corners overlap or crop too small.':current.found?'Page found. Drag a corner to adjust.':'Check the edges. Drag corners to crop.') : count?`${count} kept · Add a page or save`:'Point at a page')}</span>
+      <button className="btn plain" disabled={!!busy} onClick={()=>{if(!count || confirm('Discard these unsaved scans?')) props.onClose();}}>Close</button>
+    </header>
+    <main className={enlarged?"reviewing":""} style={{pointerEvents:busy?'none':undefined}}>
+      {current ? <CornerEditor key={current.id} page={current} onChange={corners=>update({corners})}/> : camera==='live' ? <video ref={video} playsInline muted/> :
+        <div className="empty">{camera==='asking'?'Opening the camera…':'Take a photo or choose pictures. Multiple pages save as one PDF.'}</div>}
+      {enlarged && preview && <button className="scan-zoom" aria-label="Close preview" onClick={()=>enlarge(false)}><img src={preview} alt="Corrected page"/><span className="btn">Back to crop</span></button>}
+      {current && (preview ? <img className="flat" src={preview} alt="The flattened page"/> : <div className="flat" style={{visibility:"hidden"}}/> )}
+    </main>
+    <fieldset disabled={!!busy} className="scan-controls">
+      {count>0 && <div className="scan-strip">
+        <div className="scan-pages">{pages.map((p,i)=><button key={p.id} aria-label={`Page ${i+1}`} aria-pressed={index===i} className={'btn'+(index===i?' on':'')} onClick={()=>{select(i);warn('');}}>
+          <img src={p.thumb} alt="" style={{transform:`rotate(${p.turns*90}deg)`}}/>{i+1}{!usable(p.corners)||!p.found?' !':''}</button>)}</div>
+        {current && count>1 && <><button className="btn" aria-label="Move earlier" disabled={!index} onClick={()=>move(-1)}>←</button>
+          <button className="btn" aria-label="Move later" disabled={index===count-1} onClick={()=>move(1)}>→</button></>}
+        {current && <button className="btn" onClick={remove}>{count>1?'Remove':'Retake'}</button>}
+      </div>}
       <footer>
-        {current ? (
-          <>
-            <button className="btn" onClick={() => setCurrent(null)}>Retake</button>
-            <button className={"btn" + (current.clean ? " on" : "")} onClick={() => setCurrent({ ...current, clean: !current.clean })}>{current.clean ? "Clean" : "Original"}</button>
-            <button className="btn" onClick={keep} disabled={!!busy}>+ Another page</button>
-          </>
-        ) : (
-          <>
-            {camera === "live" && <button className="btn go shutter" disabled={!!busy} onClick={() => video.current && void take(video.current)}>Take</button>}
-            <button className={"btn" + (camera === "live" ? "" : " go")} disabled={!!busy} onClick={() => shoot.current?.click()}>{camera === "live" ? "System camera" : "Take a photo"}</button>
-            <button className="btn" disabled={!!busy} onClick={() => picker.current?.click()}>Choose pictures</button>
-          </>
-        )}
-        {count > 0 && <input className="field" value={about} onChange={(e) => setAbout(e.target.value)} placeholder="what is it? (optional)" autoComplete="off" aria-label="what it is" />}
-        <button className="btn go" onClick={() => void save()} disabled={!count || !!busy}>Save{count ? ` ${count} page${count === 1 ? "" : "s"}` : ""}</button>
+        {current ? <>
+          <button className="btn" disabled={!preview} onClick={()=>enlarge(true)}>Preview</button>
+          <select aria-label="Page filter" className="btn" value={current.filter} onChange={e=>update({filter:e.target.value as Filter})}>
+            <option>Sheet</option><option>Clean</option><option>Original</option>
+          </select>
+          <button className="btn" onClick={()=>update({turns:(current.turns+1)%4})}>Rotate</button>
+          <button className="btn" onClick={()=>update({corners:full(current.width,current.height),found:true})}>Full page</button>
+          <button className="btn" onClick={()=>{select(-1);warn('');}}>+ Another page</button>
+        </> : <>
+          {camera==='live' && <button className="btn go shutter" onClick={()=>video.current && void add([video.current])}>Take</button>}
+          <button className="btn" onClick={()=>shoot.current?.click()}>{camera==='live'?'System camera':'Take a photo'}</button>
+          <button className="btn" onClick={()=>picker.current?.click()}>Choose pictures</button>
+        </>}
+        {count>0 && <><input className="field" value={about} onChange={e=>setAbout(e.target.value)} placeholder="Document name (optional)" aria-label="what it is"/>
+          {count===1 && <select className="btn" aria-label="Save as" value={pdf?'PDF':'Photo'} onChange={e=>setSinglePdf(e.target.value==='PDF')}><option>Photo</option><option>PDF</option></select>}
+          <button className="btn go" onClick={save}>{pdf?`Save PDF · ${count}`:'Save photo'}</button></>}
       </footer>
-      <input ref={shoot} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void takeMany(e.target.files); e.target.value = ""; }} />
-      <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => { void takeMany(e.target.files); e.target.value = ""; }} />
-    </div>
-  );
+    </fieldset>
+    <input ref={shoot} type="file" accept="image/*" capture="environment" hidden onChange={choose}/>
+    <input ref={picker} type="file" accept="image/*" multiple hidden onChange={choose}/>
+  </div>;
 }
-
 /** The photo with the page's outline over it; each corner is a handle for a finger or the Pencil. */
 function CornerEditor(props: { page: Page; onChange(c: Corners): void }) {
-  const { photo, corners } = props.page;
+  const photo = props.page, { corners } = photo;
   const box = useRef<HTMLDivElement>(null);
-  const [url] = useState(() => photo.toDataURL("image/jpeg", 0.8));
+  const [url,setUrl] = useState<string>();
+  useEffect(()=>{const u=URL.createObjectURL(photo.source); setUrl(u); return ()=>URL.revokeObjectURL(u);},[photo.source]);
   const drag = (i: number) => (e: React.PointerEvent) => {
     const el = e.currentTarget as Element;
     el.setPointerCapture(e.pointerId);
@@ -147,7 +197,7 @@ function CornerEditor(props: { page: Page; onChange(c: Corners): void }) {
     el.addEventListener("pointermove", move as EventListener); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
   };
   return (
-    <div className="corners" ref={box} style={{ aspectRatio: `${photo.width} / ${photo.height}` }}>
+    <div className="corners" ref={box} style={{ aspectRatio: `${photo.width} / ${photo.height}`, "--photo-ratio": photo.width/photo.height } as React.CSSProperties}>
       <img src={url} alt="The photo" draggable={false} />
       <svg viewBox={`0 0 ${photo.width} ${photo.height}`} preserveAspectRatio="none">
         <polygon points={corners.map((c) => c.join(",")).join(" ")} />

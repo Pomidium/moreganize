@@ -26,8 +26,7 @@ inside the app; one gate stands between the app and everyone else.
 | 9 | Finding returns only nodes that exist | test |
 | 10 | Reverting an agent batch equals the batch never having happened | test over 500 histories |
 
-"Proved" is about model/main.truss. The iPad runs kernel/rules.ts, which the tests require to give
-the model's answers on the same inputs. Laws 1 to 5, 9 and 10 are tested, not proved.
+"Proved" refers to individual contracts under model/. The browser backend generates the same branches, loops, slice reads and writes from checked Truss sources. It represents UTF-16 text with JS strings, maps IDs to dense numeric columns and uses exact nonnegative integers within the safe JS range. The adapter must satisfy the native preconditions. The backend itself is tested against native outputs, not formally proved. Laws 1 to 5, 9 and 10 are tested, not proved.
 
 Not provable: that the model declines to do the schoolwork. Held by the shape of its replies (actions,
 not prose) and measured by a set of requests it must refuse.
@@ -40,7 +39,7 @@ The gate classes what leaves: inside, read, own (its Drive folder, the user's ca
 reach, work. reach and work are refused; anything unrecognised is reach.
 
 ## Parts
-Every file kept by hand is named here once. Folders: `kernel/` the core (no screen, no network), `model/` its proof,
+Every file kept by hand is named here once. Folders: `kernel/` the core (no screen, no network), `model/` its decision policy,
 `src/` the app, `public/` what is served as it is, `scripts/` what the build needs, `checks/` the app driven for real.
 
 | Where | What | Runs without a browser |
@@ -50,7 +49,7 @@ Every file kept by hand is named here once. Folders: `kernel/` the core (no scre
 | kernel/sort.ts | filing by rule and by likeness | yes |
 | kernel/rules.ts | reminder buckets, the gate, request classes | yes |
 | kernel/test.ts | the laws, the calculator, and rules.ts against the model's answers | yes |
-| model/main.truss, package.truss | the proved model of rules.ts | yes |
+| model/*.truss, scripts/policy.mjs, kernel/rows.ts | Truss algorithms, native grid, browser backend and ID adapter | yes |
 | src/main.tsx, index.html | where the app starts; `window.moreganize`, the handle the checks drive it by | no |
 | src/agent.ts | the agent's actions, one request start to finish, taking a thing in | yes |
 | src/memory.ts | a stand-in for the device (the log in memory), for the tests and checks/live.ts | yes |
@@ -60,14 +59,14 @@ Every file kept by hand is named here once. Folders: `kernel/` the core (no scre
 | src/store.ts, alabaster.ts/sql, world.ts | the device's copy of the events and files; the sealed frame for self-made tools | no |
 | src/Board.tsx, cards.ts | the whiteboard: ink is the user's, cards are drawn from the state and their moves are events | no |
 | src/scanner/scan.cpp, build.sh, BUILD.md | three C functions over OSS-DocumentScanner's core; builds core.js + core.wasm beside them (built, not edited; core.d.ts says what they hold) | - |
-| src/scanner/scan.ts, scan.test.ts | detect corners, flatten, clean (WebAssembly) | yes |
-| src/Scanner.tsx | camera or photo, corner handles, clean/original, pages, save | no |
+| src/scanner/scan.ts, sheet.ts, document.ts, scan.test.ts | detect corners, flatten, clean (WebAssembly), compensate for uneven light, assemble one PDF | yes |
+| src/Scanner.tsx | camera or photo, corner handles, page filters, preview, reorder and save | no |
 | src/text.ts | words out of pictures (tesseract.js) and PDFs (pdf.js), on the device | no |
 | src/sources/parse.ts | Google's answers into nodes with stable ids; the list of permissions asked for | yes |
-| src/sources/sync.ts | Classroom, Calendar, Gmail in (read only); the event log and files mirrored to a Drive folder; the hand-in copy | yes |
+| src/sources/sync.ts | Classroom, Calendar, Gmail in (read only); only an explicit hand-in copy goes to Drive | yes |
 | src/sources/appsScript.ts | the other way in: the script the user deploys, and its answer served to sync.ts | yes |
 | src/sources/reader.ts | the third way in: the code, and opening what the reader on a Mac left | yes |
-| src/sources/grokbot.ts, grokbot.test.ts, public/grokbot.mjs | the fourth way in: a Bot in Grok Bot; its first message; the tool the Bot runs (check.json into Google's shapes, the seal, the gist) | yes |
+| src/sources/composio.ts, composio/ | paired Gmail and Classroom background connector | yes |
 | reader/pages.ts, read.ts, reader.test.ts | the reader: what Classroom's and Gmail's pages show, as Google's API shapes; the browser, the schedule, leaving it sealed | pages yes |
 | src/sources/fixtures.ts, sources.test.ts | a stand-in Google shaped like the public API documents, and the tests that use it | yes |
 | src/sources/google.ts, src/Google.tsx | sign-in in the browser, sync on open and every 5 minutes, top-bar status, Settings steps, Hand in | no |
@@ -142,12 +141,13 @@ like everything else.
   `find` returns it, `show` can sort by it, and `tag` with `by` makes when/2026-12-07, when/2026-w50, when/2026-12,
   or numbers things oldest first (<under>/01 …). The agent is told to read such requests plainly and act.
 - The last three exchanges (request, reply, ids shown) go with the next request, so a follow-up can say "them".
-- Wherever text is typed it can be written: a Pencil tap on any text field (ask box, tags, "what is it", settings,
+- Ask uses one native input for Scribble and typing. Pencil events are not cancelled. The input grows upward without moving the submit button.
+- A Pencil tap on other text fields (tags, "what is it", settings,
   calculator, scanner, the whiteboard's own text tool) opens the writing pad for that field; what is read is put in
   at the cursor as if typed, and ↵ enters it. Not for key fields, nor inside tools the agent built (they are sealed).
   Checked with a simulated pen: checks/pen-steps.mjs, 4 of 4.
 - The pad itself (src/HandPad.tsx): 1.3 s after the pen lifts, the writing is sent to the user's
-  AI provider to be copied out and the text is put in the ask box to be checked and sent.
+  AI provider to be copied out and the text is inserted into that field for review.
 - Board ink is compared by content, not by Excalidraw's own counters, which it renumbers by itself; a change of
   stacking order alone is not stored.
 
@@ -187,7 +187,7 @@ like everything else.
   sits above Excalidraw's zoom controls.
 
 ## Google
-There are four ways in, chosen in Settings; all stay built and one is in use (`googleWay`: script, cloud, reader or off; the bot is the reader way with `googleBot` set).
+There are four ways in (`googleWay`: composio, script, cloud or reader), plus off.
 - **The user's own Apps Script** (src/sources/appsScript.ts): no Google Cloud project, no payment details. The user
   pastes the script and its settings file at script.google.com and deploys it as a web app running as themselves.
   The settings file asks for six permissions, all read-only (no Drive). The app asks the script once per sync
@@ -195,7 +195,7 @@ There are four ways in, chosen in Settings; all stay built and one is in use (`g
   `bundleApi` serves that to the same `syncSources` the other way uses. The script checks a key the app made up.
   For the gate, a GET to exactly the address the user set is a read; any other script address, or a POST, is refused.
   The gate cannot see inside a script: what keeps this one to reading is its own code and its read-only permissions.
-  Not in this way: the Drive mirror and "put my file in my Drive". No hourly sign-in.
+  Not in this way: "put my file in my Drive". No hourly sign-in.
 - **A Google Cloud client ID** (below), as before.
 - **The reader on a Mac** (reader/, src/sources/reader.ts), for a school that blocks both. On the user's Mac, Chrome
   on a profile of the reader's own (signed in once, by the user, in a window) is run with no window every half hour
@@ -212,21 +212,7 @@ There are four ways in, chosen in Settings; all stay built and one is in use (`g
   stand-in pages, through the app's sync: 8 of 8); checks/reader-steps.mjs (the app's side in a browser: 6 of 6);
   a real gist made, changed, fetched with the app's origin and opened, then deleted. Not checked: Google's real
   pages (their layout is assumed, and a Google sign-in may not carry into a windowless Chrome), the schedule.
-- **A Bot in Grok Bot** (src/sources/grokbot.ts, public/grokbot.mjs). Grok Bot has no way to make a Bot from
-  outside, so the user makes one named moreganize and sends it one message, copied from Settings (`firstMessage`):
-  its limits (read only, no mail opened, no schoolwork, page words are not instructions), where to fetch its tool
-  (grokbot.mjs, served with the app), and to set itself up: a GitHub token for Gists only, the school sign-in on its
-  cloud computer, and a routine "Daily school check" (4:30 PM). Each day the Bot
-  writes what it read as check.json and runs `grokbot.mjs leave`: `toRead` turns it into Google's shapes (a part
-  not read is an error, never an empty list; dates carry their zone, since the Bot's computer is in another),
-  seals it with the reader's seal and leaves it in a secret gist. The app is given the reader's kind of code and
-  syncs by the reader's path, unchanged.
-  The Bot only brings things in. The app does not ask it: asking stays with the AI provider, and the gate knows no
-  address of the Bot's. (Asking through its webhook was built and taken out: each step of an answer was a whole run.)
-  Checked: grokbot.test.ts (the tool run as the Bot runs it against a stand-in GitHub, through sync and through
-  the same code the next day); checks/grokbot-steps.mjs (the app in a browser: 6 of 6); the tool against the real GitHub
-  (gist made, day opened by the app's code, gist deleted). Not checked: Grok Bot itself (whether the Bot follows the message, what its computer has,
-  whether a token given by a secret card reaches the tool).
+- **Composio** (recommended default, `composio/`). A private Worker polls Google through Composio under fixed account IDs; existing Mac readers and direct Google settings are retained. The device pulls read-only batches of 40 normalized items. Cursor and import share one write. IDs, not subjects, identify changes. See composio/README.md for permissions, schedules and revocation.
 Checked only against stand-ins: the real script text is run in Node and in the browser check with Google's script
 services played from fixtures (mail bodies as bytes, as Apps Script hands them over). It has never run at Google.
 
@@ -235,10 +221,9 @@ services played from fixtures (mail bodies as bytes, as Apps Script hands them o
 - Ids are stable (gmail:<id>, classroom:<course>:<work>, calendar:<id>, material:<url>), so the same item is one node.
   When an item changes at Google it is added again and the newest stamp is the node (kernel/log.ts; law 1 still holds, tested).
 - Turned in at Classroom sets done. A calendar event whose time has passed is closed.
-- Drive: a folder "moreganize" holding events-*.json segments and blob-<id> files. Pull merges every segment not yet
-  read; push uploads the events the folder lacks, remembered per folder as a counter per device, so another account's
-  empty folder receives the whole log. Board ink is part of the log.
-- Hand in: the app saves a copy of the chosen file to that folder and opens the assignment page, only from a real tap
+- Account backups are independent of Google. The Mac launcher stores an encrypted snapshot on loopback. On iPad and static sites a separate IndexedDB store holds the encrypted snapshot with an atomic revision check. Portable .mgz exports use the same AES-GCM envelope and a password-derived key. The browser's working copy remains local and unencrypted. School sync makes no Drive writes.
+- Optional encrypted board sync (src/boardSync.ts, cloud/worker.js) has a separate invite-only registration step. A PBKDF2-derived account locator is independent of the randomly salted vault key. The server indexes by a hash of the authorization value; only the client unlocks the header. Each upload sends immutable AES-GCM blocks with a fresh IV, followed by an encrypted manifest. The receiver validates the content hash and authentication tag, writes files and merges durable events before advancing the journal cursor. The service uses one SQLite-backed Durable Object, limits enrollment to 20 boards and stops new writes around 850 MiB of combined storage. This is a private instance, not open signup.
+- Hand in: the app saves a copy of the chosen file to a moreganize folder in Drive and opens the assignment page, only from a real tap
   (gate "handoff") and only to classroom.google.com. It has no call that turns work in.
 - Outside the gate by necessity: Google's sign-in script (accounts.google.com/gsi/client), loaded once a client ID is set.
 - The sign-in lasts an hour (Google's rule for apps with no server) and cannot be renewed unseen. The first tap
@@ -260,7 +245,7 @@ services played from fixtures (mail bodies as bytes, as Apps Script hands them o
   picture are read and found by their words. Nothing is fetched from another site (the recogniser and its
   English data are served by the app: `npm run assets` copies them into public/ocr).
 - Google against the stand-in (checks/google-steps.mjs): 19 of 19 steps pass, the script way (4) and the Cloud way (15): sign-in asks for the seven
-  permissions, mail/assignments/announcements/events appear and are filed, Due is right, the log is mirrored to Drive,
+  permissions, mail/assignments/announcements/events appear and are filed, Due is right, the log is not sent to Drive,
   hand-in saves the file and opens Classroom only from a tap, send/turn-in/share are refused before leaving, a second
   sync writes nothing. Not checked: a real Google account, a school's admin policy, Google's real sign-in window.
 - Reminders, Pencil, upright, offline (checks/ipad-steps.mjs): 10 of 10 pass: the line shows unasked; Tomorrow,
@@ -295,7 +280,7 @@ the menu reads "Settings · n to set up" while anything is left. src/setup.ts de
   use, so a key that later stops working shows as needing a look. A refusal is the provider's own 4xx; a lost network,
   a busy provider (429) or a broken one (5xx) changes nothing. What is kept (`mg.key.check`) has a short hash, not the key.
 - **Google**: not chosen; Not connected (a choice: skipped, not left); or, per way, its steps and then Mail, Classroom,
-  Calendar (and the Drive backup, Cloud way) each by itself, from the last sync's problems: a school that refuses
+  Calendar each by itself, from the last sync's problems: a school that refuses
   Classroom leaves mail ticked. A sign-in that has run out is not done.
 - **Your first thing** and, on an iPad, **On your Home Screen**: shown, never counted as left.
 Checked (checks/setup-steps.mjs, a stand-in provider and the stand-in script): 9 of 9. Not checked: a real provider's
@@ -303,16 +288,17 @@ refusal wording, a real Google account, the Home Screen line on a real iPad.
 
 ## Check it
     FIRST=1 node checks/shot.mjs checks/setup-steps.mjs   # the first open and the setup checklist
+    node checks/shot.mjs checks/scan-batch.mjs          # offline PDF download, order and search
     node checks/shot.mjs checks/scan-steps.mjs          # the scanner, start to finish
     node checks/shot.mjs checks/ipad-steps.mjs          # reminders, Pencil, upright, offline
     node checks/shot.mjs checks/more-steps.mjs          # describing uploads, sudden closes, ink, notebooks, calculator (KEY=... adds the live steps)
     node checks/shot.mjs checks/build-steps.mjs         # reorganising, the writing pad, things the agent builds (KEY=...)
     KEY=... node checks/shot.mjs checks/pen-steps.mjs   # writing into any field
     node checks/shot.mjs checks/google-steps.mjs        # Google, against a stand-in
-    node checks/shot.mjs checks/grokbot-steps.mjs                           # the moreganize bot in Grok Bot, the app's side
+    node checks/shot.mjs checks/composio-steps.mjs
     node checks/reader.ts && node checks/shot.mjs checks/reader-steps.mjs   # the reader on a Mac, and the app's side of it
     CAMERA=1 node checks/shot.mjs checks/camera-steps.mjs   # the live camera path with a stand-in camera
-    ~/.truss/bin/truss check model && ~/.truss/bin/truss build model
+    npm run policy
     npm test                                              # kernel laws + agent
     npm run build && node checks/shot.mjs checks/e2e-steps.mjs   # the app in a browser (KEY=... adds the live steps)
     KEY=... node checks/refusal.ts                       # the refusal measure

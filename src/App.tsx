@@ -1,54 +1,92 @@
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
-import { find, titleOf } from "../kernel/find.ts";
-import { ask, type Turn, boardTitle, HOME, posField, CARD, pagesOf, pageNode, paperOf } from "./agent.ts";
+import { find, titleOf, words } from "../kernel/find.ts";
+import { ask, type Turn, boardTitle, HOME, placeNew, pagesOf, pageNode, boardPaper, stampSaved } from "./agent.ts";
 import { Calculator } from "./Calculator.tsx";
+import { Tools, CustomTool } from "./Tools.tsx";
 import { Widget } from "./Widget.tsx";
 import { HandPad, isTextField, typeInto, nameOf } from "./HandPad.tsx";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
 import { Detail, Due, SettingsSheet, useSetupLeft, dueNow, suggestions } from "./Panels.tsx";
+import { BookReader, PageHits, type Location } from "./BookReader.tsx";
+import { searchBooks } from "./books.ts";
+import { pageNumber, type Hit } from "./pages.ts";
 import { Scanner } from "./Scanner.tsx";
+import type { Tier } from "./providers.ts";
+import { useViewport } from "./viewport.ts";
+import { useAccount } from "./Account.tsx";
 import { GoogleStatus } from "./Google.tsx";
 import { commit, useStore, settings, field, now } from "./store.ts";
-import { world, bringFile, currentBoard, setUi } from "./world.ts";
+import { world, bringFile, setUi } from "./world.ts";
 
-type Status = { text: string; batch?: string; error?: boolean };
+type Status = { text: string; hits?: Hit[]; matches?: string[]; batch?: string; error?: boolean };
+
+const icons = {
+  Settings: "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z",
+  Account: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21c0-8 16-8 16 0",
+  "Just draw": "M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5M9 15l6-6",
+  Scan: "M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4M2 12h20",
+  Add: "M12 4v16M4 12h16",
+  Graph: "M10 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M3 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M6 16l5-8m2 0 5 8M7 18h10",
+  Due: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+  Tools: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 17h6m-3-3v6",
+};
+function Action({ name }: { name: keyof typeof icons }) {
+  return <><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg><span className="action-name">{name}</span></>;
+}
 
 export function App() {
   const { state, index, associations, neural } = useStore();
+
   const nextGroup = associations && [...associations.questions.values()].flat().filter(g=>g.ids.length>1).sort((a,b)=>b.ids.length-a.ids.length)[0];
   const board = field(state, "app", "board") || HOME;
   const [mode, setMode] = useState<"board" | "graph">("board");
+  const [drawing, setDrawing] = useState(false);
+  useEffect(() => {
+    if (!drawing) return;
+    const exit = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); setDrawing(false); }
+    };
+    window.addEventListener("keydown", exit, true);
+    return () => window.removeEventListener("keydown", exit, true);
+  }, [drawing]);
   const [picked, setPicked] = useState<Picked>({ ink: [] });
+  const [book, setBook] = useState<Location | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [due, setDue] = useState(false);
   const [first, setFirst] = useState(() => !localStorage.getItem("mg.setup.seen")); // the first open: Settings comes up by itself, as the welcome
   const [sheet, setSheet] = useState(first);
+  const account = useAccount();
   const closeSheet = () => { setSheet(false); setFirst(false); localStorage.setItem("mg.setup.seen", "1"); };
   const [scanning, setScanning] = useState(false);
+  const [tier,setTier] = useState<Tier>("strong");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [hushed, setHushed] = useState("");
+  const [tools, setTools] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [widget, setWidget] = useState<string | null>(null);
-  // Anywhere text can be typed, it can be written: tapping a field with the Pencil opens the writing pad for it.
+  // Ask is a native Scribble target. The optional transcription pad is for other fields only.
   const [penField, setPenField] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const askBox = useRef<HTMLInputElement>(null);
-  const lastPen = useRef(false);
   const [pencilRequest, setPencilRequest] = useState(false);
-  const writingRequest = !!penField && penField === askBox.current;
   useEffect(() => {
+    let lastPen = false;
     const down = (e: PointerEvent) => {
-      lastPen.current = e.pointerType === "pen";
-      if (lastPen.current && e.target === askBox.current) {
-        e.preventDefault(); // don't summon the software keyboard over the pad
-        setPencilRequest(true);
-        setPenField(askBox.current);
-      }
+      lastPen = e.pointerType === "pen";
+      // Never cancel a Pencil event on the input: Safari owns the strokes and caret.
+      setPencilRequest(lastPen && e.target === askBox.current);
+      if (e.target === askBox.current) setPenField(null);
     };
-    const up = (e: PointerEvent) => { if (e.pointerType === "pen" && isTextField(e.target)) setPenField(e.target); };
-    const focus = (e: FocusEvent) => { if (lastPen.current && isTextField(e.target)) setPenField(e.target); }; // e.g. the whiteboard's text tool, which makes its own field
+    const openPad = (target: EventTarget | null) => {
+      if (target !== askBox.current && isTextField(target)) setPenField(target);
+    };
+    const up = (e: PointerEvent) => { if (e.pointerType === "pen") openPad(e.target); };
+    const focus = (e: FocusEvent) => {
+      if (e.target === askBox.current) setPenField(null);
+      else if (lastPen) openPad(e.target);
+    };
     document.addEventListener("pointerdown", down, true); document.addEventListener("pointerup", up, true); document.addEventListener("focusin", focus);
     return () => { document.removeEventListener("pointerdown", down, true); document.removeEventListener("pointerup", up, true); document.removeEventListener("focusin", focus); };
   }, []);
@@ -56,6 +94,7 @@ export function App() {
   const [about, setAbout] = useState("");
   // what the agent can bring up
   useEffect(() => setUi((what, id) => {
+    setDrawing(false);
     if (what === "calculator") setCalcOpen(true);
     else if (what === "due") setDue(true);
     else if (what === "graph") setMode("graph");
@@ -64,8 +103,7 @@ export function App() {
     else if (what === "detail" && id) setOpen(id);
     else if (what === "widget" && id) setWidget(id);
   }), []);
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 1000);
-  useEffect(() => { const f = () => setNarrow(window.innerWidth < 1000); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
+  const { app, toolbar, narrow } = useViewport();
   const turns = useRef<Turn[]>([]); // the last few exchanges, so a follow-up can say "them"
   const handle = useRef<BoardHandle | null>(null);
   const files = useRef<HTMLInputElement>(null);
@@ -80,51 +118,83 @@ export function App() {
 
   useEffect(() => { if (picked.node) setOpen(picked.node); }, [picked.node]);
 
-  const showOnBoard = (id: string) => {
+  const focusCards = (ids: string[]) => {
     setMode("board");
-    if (!field(now().state, id, posField(currentBoard()))) {
-      const a = world.anchor();
-      commit("user", [{ op: "set", node: id, field: posField(currentBoard()), value: `${a.x - CARD.w / 2},${a.y - CARD.h / 2}` }]);
-    }
+    requestAnimationFrame(() => handle.current?.focus(ids));
+  };
+  const showOnBoard = (id: string) => {
+    const ops = placeNew(world, [id]);
+    if (ops.length) commit("user", ops);
+    if (innerWidth < 740) setDue(false);
     setOpen(id);
-    handle.current?.focus([id]);
+    focusCards([id]);
   };
 
   const submit = async (useInk: boolean) => {
     const q = text.trim();
     if (busy || (!q && !useInk)) return;
     setBusy(true); setStatus(null);
+    let hits: Hit[] = [];
     try {
-      if (!settings().key) {
-        // No key yet: asking is a plain search of what is stored.
+      const tag = !useInk && /^#[\w/-]+$/.test(q) ? q.slice(1).toLowerCase() : "";
+      const pages = !useInk && q && !tag ? await searchBooks(state,q) : {hits:[],unavailable:0,pending:0,count:0};
+      hits = pages.hits;
+      const missing = pages.unavailable ? ` ${pages.unavailable} PDF(s) unavailable.` : "";
+      const pending = pages.pending ? " Open the PDF to read remaining scanned pages." : "";
+      const byPage = pageNumber(q) || /\b(?:what|which) page|\b(?:in|inside) (?:my |the )?(?:pdf|textbook)\b/i.test(q);
+      if (pages.count && byPage) {
+        const message = hits.length ? "Matching PDF pages · tap to open" : "No matching PDF page.";
+        setStatus({text:message + missing + pending, hits});
+        setText(value => value.trim() === q ? "" : value);
+        return;
+      }
+      if (tag || !settings().key) {
+        // A standalone tag always searches locally.
         if (useInk) throw new Error("Reading handwriting needs an AI key: add one in Settings.");
-        const cards = find(state, index, { words: q, limit: 6 });
-        if (cards.length) {
-          const a = world.anchor();
-          commit("user", cards.map((c, i) => ({ op: "set" as const, node: c.id, field: posField(board), value: `${Math.round(a.x - (cards.length * (CARD.w + CARD.gap)) / 2 + i * (CARD.w + CARD.gap))},${a.y - CARD.h}` })));
-          handle.current?.focus(cards.map((c) => c.id));
-        }
-        setStatus({ text: cards.length ? `Found ${cards.length} by their words. Add an AI key in Settings to ask in full sentences.` : "Nothing matches those words." });
+        const cards = tag ? find(state, index, { all: [tag], limit: 6 })
+          : words(q).length ? find(state, index, { words: q, limit: 6 }) : [];
+        const matches = cards.map(c => c.id);
+        const ops = placeNew(world, matches);
+        const batch = ops.length ? crypto.randomUUID() : undefined;
+        if (ops.length) commit("user", ops, batch);
+        if (matches.length) focusCards(matches);
+        const message = hits.length ? "Matching PDF pages · tap to open" : matches.length ? "Select a match to see details."
+          : !state.nodes.size ? "No cards yet. Scan a page or use + Add to get started."
+          : !tag && !words(q).length ? "Enter a word with at least two letters or a #tag."
+          : "No matches. Try a shorter search or a #tag.";
+        // Collapse the editing field before showing results, not between a press and release on a match.
+        if (askBox.current?.value.trim() === q) askBox.current.blur();
+        setStatus({ hits, matches, batch, text: message + missing + pending });
       } else {
         const image = useInk ? await handle.current?.inkImage(picked.ink) : null;
-        const out = await ask(world, q, image ? { data: image, mime: "image/png" } : undefined, turns.current);
+        const out = await ask(world, q, image ? { data: image, mime: "image/png" } : undefined, turns.current, settings().fastModel ? tier : "strong");
+        setTier("strong");
         turns.current = [...turns.current.slice(-2), { q: q || "(a handwritten request)", a: out.status, ids: out.shown }];
-        setStatus({ text: out.status, batch: now().log.size && [...now().log.values()].some((e) => e.batch === out.batch) ? out.batch : undefined });
-        if (out.shown.length) { setMode("board"); handle.current?.focus(out.shown); }
-        setText("");
+        setStatus({ hits, text: out.status, batch: now().log.size && [...now().log.values()].some((e) => e.batch === out.batch) ? out.batch : undefined });
+        if (out.shown.length) focusCards(out.shown);
+        setText(value => value.trim() === q ? "" : value);
       }
-    } catch (e) { setStatus({ text: e instanceof Error ? e.message : String(e), error: true }); }
-    setBusy(false);
+    } catch (e) { setStatus({ hits, text: e instanceof Error ? e.message : String(e), error: true }); }
+    finally { setBusy(false); }
   };
 
   const addFiles = async (list: File[] | FileList | null, what = "") => {
-    if (!list?.length) return;
+    if (!list?.length || busy) return;
     setBusy(true); setMode("board");
-    const ids: string[] = [];
-    try { for (const f of [...list]) ids.push(await bringFile(f, what)); } catch (e) { setStatus({ text: e instanceof Error ? e.message : String(e), error: true }); }
+    const ids = new Set<string>(), failed: string[] = [];
+    for (const file of [...list]) {
+      setStatus({ text: "Adding " + file.name + "…" });
+      try {
+        ids.add(await bringFile(file, what, (done, total) =>
+          setStatus({ text: `Indexing ${file.name} · ${done} / ${total} pages` })));
+      } catch (e) {
+        failed.push(file.name + ": " + (e instanceof Error ? e.message : String(e)));
+      }
+    }
     setBusy(false);
-    if (ids.length) setStatus({ text: `Added ${ids.length} and sorted ${ids.length === 1 ? "it" : "them"}.` });
-    handle.current?.focus(ids);
+    if (ids.size) focusCards([...ids]);
+    const summary = ids.size ? `${ids.size} ${ids.size === 1 ? "card" : "cards"} on the board.` : "";
+    setStatus({ text: failed.length ? summary + " Could not add " + failed.join("; ") : summary, error: !!failed.length });
   };
 
   // notebooks: the page in front, its neighbours, a fresh page
@@ -134,19 +204,42 @@ export function App() {
   const pageAt = pages.indexOf(board);
   const turn = (to: string) => commit("user", [{ op: "set", node: nb!, field: "at", value: to }, { op: "set", node: "app", field: "board", value: to }]);
   const newPage = () => { const made = pageNode(nb!, titleOf(state, state.nodes.get(nb!)!), pages.length + 1); commit("user", [{ op: "add", node: made }]); turn(made.id); };
-  const openNotebook = (id: string) => { const ps = pagesOf(state, id); const to = state.fields.get(id)?.get("at") || ps[0]; if (to) commit("user", [{ op: "set", node: "app", field: "board", value: to }]); setMode("board"); };
+  const openNotebook = (id: string) => {
+    const snapshot = now().state;
+    const pages = pagesOf(snapshot,id);
+    const last = snapshot.fields.get(id)?.get("at");
+    const to = last && pages.includes(last) ? last : pages[0];
+    if (to) commit("user", [{ op: "set", node: "app", field: "board", value: to }]);
+    setOpen(null); setMode("board");
+  };
 
+  // A board can stay open overnight without a single edit.
+  const [, refreshTime] = useState(0);
+  useEffect(() => {
+    const tick = () => refreshTime(Date.now());
+    const timer = window.setInterval(tick, 60_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+  }, []);
   const r = dueNow(state);
   const dueCount = r.overdue.length + r.today.length;
-  const ownRow = narrow || (!!nb && mode === "board"); // a notebook's page turner needs the room: the app's buttons take their own row
   const nSugg = suggestions(state).length;
   const parts = [r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
   const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
   const toSetUp = useSetupLeft();
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
   const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
+  const ai = settings();
+  const hasKey = !!ai.key;
   const top = (
-    <div className={"top" + (ownRow ? " own" : "")}>
+    <div ref={toolbar} className="top own">
+      <nav className="dock setup-dock" aria-label="Settings and setup">
+        <button className="btn" title="Settings and setup" aria-label="Settings and setup" onClick={() => setSheet(true)}><Action name="Settings" />{toSetUp > 0 && <span className="count">{toSetUp}</span>}</button>
+        <button className="btn" title={"Account · " + account.status} aria-label="Account" onClick={account.open}><Action name="Account" /></button>
+        <GoogleStatus />
+        {mode === "board" && <button className="btn draw-trigger" title="Just draw" aria-label="Just draw" onClick={() => { handle.current?.draw(); setDrawing(true); }}><Action name="Just draw" /></button>}
+      </nav>
+      <div className="board-heading">
       <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board)}</span>
       {nb && mode === "board" && (
         <span className="pager">
@@ -156,11 +249,14 @@ export function App() {
           <button className="btn plain" onClick={newPage}>+ Page</button>
         </span>
       )}
-      <button className="btn" onClick={() => setScanning(true)}>Scan</button>
-      <button className="btn" onClick={() => files.current?.click()}>+ Add</button>
-      <button className={"btn" + (mode === "graph" ? " on" : "")} onClick={() => setMode(mode === "graph" ? "board" : "graph")}>Graph</button>
-      <button className={"btn" + (due ? " on" : "")} onClick={() => setDue(!due)}>Due{dueCount > 0 && <span className="count">{dueCount}</span>}</button>
-      <GoogleStatus />
+      </div>
+      <nav className="dock tool-dock" aria-label="Board tools">
+        <button className="btn" title="Scan" aria-label="Scan" onClick={() => setScanning(true)}><Action name="Scan" /></button>
+        <button className="btn" title="Add files" aria-label="Add files" disabled={busy} onClick={() => files.current?.click()}><Action name="Add" /></button>
+        <button className="btn" title="Graph" aria-label="Graph" aria-pressed={mode === "graph"} onClick={() => setMode(mode === "graph" ? "board" : "graph")}><Action name="Graph" /></button>
+        <button className="btn" title="Due" aria-label="Due" aria-pressed={due} onClick={() => { if (innerWidth < 740) setOpen(null); setDue(!due); }}><Action name="Due" />{dueCount > 0 && <span className="count">{dueCount}</span>}</button>
+        <button className="btn tools-trigger" title="Tools" aria-label="Tools" onClick={() => setTools(true)}><Action name="Tools" /></button>
+      </nav>
     </div>
   );
   const menu = (
@@ -170,25 +266,49 @@ export function App() {
       {boards.map((b) => <MainMenu.Item key={b.id} onSelect={() => commit("user", [{ op: "set", node: "app", field: "board", value: b.id }])}>Board: {b.title}</MainMenu.Item>)}
       {notebooks.map((n) => <MainMenu.Item key={n.id} onSelect={() => openNotebook(n.id)}>Notebook: {titleOf(state, n)}</MainMenu.Item>)}
       <MainMenu.Separator />
+      <MainMenu.Item onSelect={() => setTools(true)}>Tools & notebooks</MainMenu.Item>
       <MainMenu.Item onSelect={() => setCalcOpen(true)}>Calculator</MainMenu.Item>
       {[...state.nodes.values()].filter((n) => n.kind === "widget").map((n) => <MainMenu.Item key={n.id} onSelect={() => setWidget(n.id)}>{titleOf(state, n)}</MainMenu.Item>)}
+      <MainMenu.Item onSelect={account.open}>Account · {account.status}</MainMenu.Item>
       <MainMenu.Item onSelect={() => setSheet(true)}>Settings{toSetUp > 0 && ` · ${toSetUp} to set up`}</MainMenu.Item>
     </>
   );
 
   return (
-    <div className={"app" + (writingRequest && pencilRequest ? " pencil-request" : "") + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + (ownRow ? " tworow" : "")} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
+    <div ref={app} className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + " tworow" + (drawing ? " drawing-only" : "")} onDragOver={(e) => e.preventDefault()} onDropCapture={(e) => {
+      if (!e.dataTransfer.files.length) return;
+      e.preventDefault(); e.stopPropagation();
+      if (chosen) setChosen([...chosen, ...e.dataTransfer.files]);
+      else if (busy) { setChosen([...e.dataTransfer.files]); setAbout(""); }
+      else void addFiles(e.dataTransfer.files);
+    }}>
       <div className="stage">
         {mode === "board"
-          ? <Board board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} top={ownRow ? null : top} menu={menu} grid={!!nb && paperOf(state, nb) === "grid"} />
-          : <Graph key={neural === "ready" ? "semantic" : associations ? "reviewed" : "pending"} state={state} onPick={setOpen} top={ownRow ? null : top} />}
+          ? <Board key={board} board={board} state={state} onPick={setPicked} handle={(h) => { handle.current = h; }} menu={menu} paper={boardPaper(state,board)} />
+          : <Graph key={neural === "ready" ? "semantic" : associations ? "reviewed" : "pending"} state={state} onPick={setOpen} />}
       </div>
-      {ownRow && top}
-      {due && <Due state={state} onClose={() => setDue(false)} onShow={showOnBoard} />}
-      {open && state.nodes.has(open) && <Detail id={open} state={state} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
+      {top}
+      {drawing && <button className="btn show-controls" aria-label="Show controls" onClick={() => setDrawing(false)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /></svg></button>}
+      {due && <Due state={state} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
+      {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
+        onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
+      {tools && <Tools account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={id => {
+        setTools(false); setOpen(null); setMode("board"); setDue(false);
+        const node = now().state.nodes.get(id);
+        if (id === HOME) commit("user", [{ op: "set", node: "app", field: "board", value: HOME }]);
+        else if (node?.kind === "notebook") openNotebook(id);
+        else if (node?.kind === "widget") { setCalcOpen(false); setWidget(id); }
+        else if (node) {
+          const ops = stampSaved(world,node), batch = crypto.randomUUID();
+          if (ops.length) commit("user",ops,batch);
+          setStatus(ops.length ? { text: "Placed " + node.title, batch } : { text: "Nothing to place.", error:true });
+        }
+      }} />}
       {calcOpen && <Calculator onClose={() => setCalcOpen(false)} />}
-      {widget && state.nodes.has(widget) && <Widget key={widget} id={widget} state={state} onClose={() => setWidget(null)} />}
+      {widget && state.nodes.has(widget) && (state.nodes.get(widget)?.meta.parts
+        ? <CustomTool key={widget} id={widget} state={state} close={() => setWidget(null)} />
+        : <Widget key={widget} id={widget} state={state} onClose={() => setWidget(null)} />)}
       <div className="ask">
         {nudge && !due && hushed !== nudge && (
           <div className="nudge">
@@ -196,8 +316,15 @@ export function App() {
             <button className="btn plain" aria-label="hide" onClick={() => setHushed(nudge)}>×</button>
           </div>
         )}
+        {!!status?.matches?.length && <div className="matches" aria-label="Matching cards">
+          {status.matches.map(id => {
+            const node = state.nodes.get(id);
+            return node && <button className="btn" key={id} onClick={() => { showOnBoard(id); setStatus(null); }}>{titleOf(state, node) || "Untitled"}</button>;
+          })}
+        </div>}
+        {!!status?.hits?.length && <PageHits hits={status.hits} open={setBook}/>}
         {status && (
-          <div className={"status" + (status.error ? " err" : "")}>
+          <div role={status.error ? "alert" : "status"} className={"status" + (status.error ? " err" : "")}>
             <span>{status.text}</span>
             <span className="row">
               {status.batch && <button className="btn plain" onClick={() => { commit("user", [{ op: "revert", batch: status.batch! }]); setStatus({ text: "Undone." }); }}>Undo</button>}
@@ -207,39 +334,43 @@ export function App() {
         )}
 
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
-          <button type="button" className={"btn plain" + (penField && penField === askBox.current ? " on" : "")} aria-label="write by hand" title="Write your request by hand" onClick={(e) => { setPencilRequest(e.detail > 0 && lastPen.current); setPenField(penField ? null : askBox.current); }}>✎</button>
-          <input ref={askBox} type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask for anything you have, or say what to do with it" aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
+          <input ref={askBox} type="text" className={pencilRequest ? "writing" : undefined} value={text}
+            onBlur={() => setPencilRequest(false)}
+            onChange={(e) => { setPencilRequest(false); setText(e.target.value); if (status?.matches && !status.batch) setStatus(null); }} placeholder={hasKey ? "Ask for anything you have, or say what to do with it" : "Search by word or #tag"} aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
+          {hasKey && ai.fastModel && <select className="btn tier" aria-label="Model for this request" disabled={busy} value={tier} onChange={e=>setTier(e.target.value as Tier)}>
+            <option value="strong">Strong</option><option value="fast">Fast</option>
+          </select>}
           {picked.ink.length > 0 && <button type="button" className="btn" disabled={busy} onClick={() => void submit(true)}>Ask what I wrote</button>}
-          <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : "Ask"}</button>
+          <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : hasKey ? "Ask" : "Search"}</button>
         </form>
       </div>
       <input ref={files} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) { setChosen([...e.target.files]); setAbout(""); } e.target.value = ""; }} />
       {chosen && (
         <div className="sheet" onClick={() => setChosen(null)}>
-          <form className="box" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); const list = chosen; setChosen(null); void addFiles(list, about); }}>
+          <form className="box" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (busy) return; const list = chosen; setChosen(null); void addFiles(list, about); }}>
             <h2>{chosen.length === 1 ? chosen[0].name : `${chosen.length} files`}</h2>
             <div className="hint">Say what {chosen.length === 1 ? "it is" : "they are"}, typed or written with the Pencil. Or leave it empty: it is read and sorted either way.</div>
             <label><span className="label">What is it? (optional)</span>
               <input className="field" autoFocus value={about} onChange={(e) => setAbout(e.target.value)} placeholder="e.g. bio lab handout, chapter 6" autoComplete="off" /></label>
-            <div className="row" style={{ marginTop: 16, justifyContent: "flex-end" }}><button type="button" className="btn plain" onClick={() => setChosen(null)}>Cancel</button><button className="btn go">Add</button></div>
+            <div className="row" style={{ marginTop: 16, justifyContent: "flex-end" }}><button type="button" className="btn plain" onClick={() => setChosen(null)}>Cancel</button><button className="btn go" disabled={busy}>{busy ? "Please wait…" : "Add"}</button></div>
           </form>
         </div>
       )}
+      {book && <BookReader key={"reader:" + book.id} at={book} close={()=>setBook(null)}/>}
       {penField && (
-        <div className={"handpad-float" + (writingRequest ? " request-pad" : "")} onPointerUp={(e) => {
-          // If opened by finger, expand on the first Pencil lift, not underneath a moving tip.
-          if (writingRequest && e.pointerType === "pen" && (e.target as Element).matches(".surface")) setPencilRequest(true);
-        }}>
-          <HandPad label={nameOf(penField)} onClose={() => setPenField(null)}
-            onText={(t) => { if (!typeInto(penField, t) || penField === askBox.current) setPenField(null); }}
+        <div className="handpad-float">
+          <HandPad field={penField} label={nameOf(penField)} onClose={() => setPenField(null)}
+            onText={(t) => { if (!typeInto(penField, t)) setPenField(null); }}
             onEnter={() => { const f = penField; if (f.form) f.form.requestSubmit(); else f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); setPenField(null); }} />
         </div>
       )}
-      {sheet && <SettingsSheet first={first} onClose={closeSheet} onAdd={() => { closeSheet(); setStatus({ text: "Scan photographs a page; + Add takes any file. Both are at the top." }); }} />}
-      {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(ids) => {
+      {account.panel}
+      {sheet && <SettingsSheet onAccount={() => { closeSheet(); account.open(); }} first={first} onClose={closeSheet} onAdd={() => { closeSheet(); files.current?.click(); }} />}
+      {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(id, count, pdf) => {
         setScanning(false); setMode("board");
-        setStatus({ text: `Scanned ${ids.length} page${ids.length === 1 ? "" : "s"}, read ${ids.length === 1 ? "it" : "them"} and filed ${ids.length === 1 ? "it" : "them"}.` });
-        window.setTimeout(() => handle.current?.focus(ids), 200);
+        setStatus({ text: pdf ? `Saved ${count} page${count === 1 ? "" : "s"} as one PDF.` : "Scan saved and filed." });
+        focusCards([id]);
+        if (pdf) setOpen(id);
       }} />}
     </div>
   );

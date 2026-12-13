@@ -1,3 +1,4 @@
+import { confidence, proposal, Decision, resolveFamily, combined, voteWeight, historyScore, offerTag, moveTag } from "./policy.generated.ts";
 // Sorting: propose tags for a node from rules, facts, meaning, sender/teacher history, and nearest neighbors.
 // It only proposes; it never removes. Deterministic and bounded.
 import { pair, type State, type Node } from "./log.ts";
@@ -10,9 +11,6 @@ export type Related = { id: string; score: number; why: string }; // score: 0..1
 export type Move = { node: string; drop: string; add: string };
 
 const NEAR = 0.28; // likeness of the nearest thing at which similarity alone is trusted
-const SURE = 70; // at or above: tagged without asking. Below: kept as a question.
-const MIN_ASK = 40; // below this, do not even ask
-const MAX_GUESS_ONLY = 55; // agent-only evidence never reaches SURE (guesses cannot reinforce each other)
 const SEMANTIC_BOOST = 1.8; // semantic/entity features outweigh raw lexical tokens
 const TOP_K = 8; // nearest tagged neighbors that vote
 const MAX_TOKENS_PER_NODE = 120;
@@ -313,16 +311,7 @@ function combineSignals(signals: Signal[]): { sure: number; why: string } {
   }
   const hasCertain = signals.some((x) => x.certain);
   const sorted = [...signals].sort((a, b) => b.score - a.score || cmpStr(a.why, b.why));
-  let sure: number;
-  if (sorted.length === 1) {
-    sure = sorted[0].score;
-  } else {
-    // Noisy-OR combination across distinct agreeing signals
-    let miss = 1;
-    for (const sig of sorted) miss *= 1 - Math.min(0.95, sig.score / 100);
-    sure = Math.min(98, Math.round(100 * (1 - miss)));
-  }
-  if (!hasCertain) sure = Math.min(sure, MAX_GUESS_ONLY);
+  const sure = combined(sorted.map(s=>s.score),hasCertain,98);
   const why = sorted.length > 1 && sorted[1].score >= 35
     ? `${sorted[0].why}; ${sorted[1].why}`
     : sorted[0].why;
@@ -387,7 +376,7 @@ function similarityVotes(
   near.sort((a, b) => b.score - a.score || cmpStr(a.id, b.id));
   const top = near.slice(0, TOP_K);
 
-  const weightOf = (o: NodeInfo, t: string) => (o.certainTags.has(t) ? 1 : certainOnly ? 0 : 0.3);
+  const weightOf = (o: NodeInfo, t: string) => voteWeight(o.certainTags.has(t), certainOnly, false) / 100;
   const votes = new Map<string, number>();
   const certainVotes = new Map<string, number>();
   const bestNeighbor = new Map<string, string>();
@@ -427,7 +416,7 @@ function similarityVotes(
     if (!(total > 0)) continue;
     const hasCertain = (certainVotes.get(t) ?? 0) > 0;
     let score = Math.round(100 * (v / total) * Math.min(1, topScore / NEAR));
-    if (!hasCertain) score = Math.min(score, MAX_GUESS_ONLY);
+    score = confidence(score, hasCertain);
     if (score >= 30) {
       const refId = bestNeighbor.get(t) ?? top[0].id;
       const refNode = s.nodes.get(refId);
@@ -461,12 +450,12 @@ function groupHistoryVotes(
     const o = ix.nodes.get(oid)!;
     if (o.topicalTags.length === 0) continue;
     const hasAnyCertain = o.certainTags.size > 0;
-    const itemW = hasAnyCertain ? 1 : certainOnly ? 0 : 0.25;
+    const itemW = voteWeight(hasAnyCertain, certainOnly, true) / 100;
     if (!(itemW > 0)) continue;
     totalWeight += itemW;
     totalItems += 1;
     for (const t of o.topicalTags) {
-      const tw = o.certainTags.has(t) ? 1 : certainOnly ? 0 : 0.25;
+      const tw = voteWeight(o.certainTags.has(t), certainOnly, true) / 100;
       if (!(tw > 0)) continue;
       counts.set(t, (counts.get(t) ?? 0) + tw);
       if (o.certainTags.has(t)) certainCounts.set(t, (certainCounts.get(t) ?? 0) + 1);
@@ -476,15 +465,7 @@ function groupHistoryVotes(
 
   for (const [t, c] of counts) {
     const cc = certainCounts.get(t) ?? 0;
-    const ratio = c / totalWeight;
-    let score: number;
-    if (cc === 0) {
-      score = Math.min(MAX_GUESS_ONLY, Math.round(50 * ratio));
-    } else if (cc >= 2) {
-      score = Math.round(highCap * ratio);
-    } else {
-      score = Math.round(singleCap * ratio);
-    }
+    const score = historyScore(c*4,totalWeight*4,cc,singleCap,highCap);
     if (score >= 30) {
       const shownCount = cc > 0 ? cc : Math.round(c);
       out.set(t, { score, why: `${shownCount} of ${totalItems} ${label}`, certain: cc > 0 });
@@ -505,9 +486,8 @@ function sortWithIndex(
   const signalsByTag = new Map<string, Signal[]>();
 
   const addSignal = (tag: string, sig: Signal) => {
-    if (tag.startsWith("when/")) return;
-    if (tag.startsWith("course/") && [...have].some(t => t.startsWith("course/") && s.userTagged.has(pair(n.id, t)))) return;
-    if (!tag || have.has(tag) || s.userUntagged.has(pair(n.id, tag))) return;
+    const pinnedCourse = tag.startsWith("course/") && [...have].some(t => t.startsWith("course/") && s.userTagged.has(pair(n.id, t)));
+    if (!tag || !offerTag(have.has(tag), s.userUntagged.has(pair(n.id, tag)), pinnedCourse, tag.startsWith("when/"))) return;
     let list = signalsByTag.get(tag);
     if (!list) { list = []; signalsByTag.set(tag, list); }
     list.push(sig);
@@ -531,7 +511,7 @@ function sortWithIndex(
     if (courses.length === 0 && !hasNegation(info.description) && !s.fields.get(n.id)?.has("aboutOverride")) {
       const sim = similarityVotes(s, ix, info, true);
       for (const [t, v] of sim) {
-        if (v.certain && v.score >= SURE) {
+        if (v.certain && proposal(v.score) === Decision.Apply) {
           addSignal(t, { score: v.score, why: v.why, certain: true, source: "sim" });
         }
       }
@@ -639,7 +619,7 @@ function sortWithIndex(
     if (sigs.some((x) => x.source === "explicit")) hasExplicitFor.add(tag);
     const { sure, why } = combineSignals(sigs);
     if (tag.startsWith("course/") && !info.hasDescription && n.meta.course && tag !== "course/" + slug(n.meta.course)) continue;
-    if (sure >= MIN_ASK) proposals.push({ node: n.id, tag, sure, why });
+    if (proposal(sure) !== Decision.Ignore) proposals.push({ node: n.id, tag, sure, why });
   }
 
   // If two non-explicit rival tags in the same family both score close to each other, dampen below SURE to ask
@@ -654,25 +634,15 @@ function sortWithIndex(
   for (const group of byFam.values()) {
     if (group.length < 2) continue;
     group.sort((a, b) => b.sure - a.sure || cmpStr(a.tag, b.tag));
-    const [first, second] = group;
-    if (first.tag.startsWith("course/")) {
-      const stated = group.some(p => hasExplicitFor.has(p.tag));
-      for (const p of group) {
-        if (stated && !hasExplicitFor.has(p.tag)) p.sure = 0;
-        if (!stated && p !== first) p.sure = Math.min(p.sure, SURE - 1);
-      }
-      if (stated) continue;
-    }
-    if (!hasExplicitFor.has(first.tag) && second.sure >= 50 && first.sure - second.sure < 20) {
-      first.sure = Math.min(first.sure, SURE - 1);
-      second.sure = Math.min(second.sure, SURE - 1);
-    }
+    const scores = group.map(p=>p.sure);
+    resolveFamily(scores,group.map(p=>Number(hasExplicitFor.has(p.tag))),group[0].tag.startsWith('course/'));
+    group.forEach((p,i)=>{p.sure=scores[i];});
   }
 
   proposals.sort((a, b) => b.sure - a.sure || cmpStr(a.tag, b.tag));
   return {
-    apply: proposals.filter((p) => p.sure >= SURE),
-    ask: proposals.filter((p) => p.sure >= MIN_ASK && p.sure < SURE),
+    apply: proposals.filter((p) => proposal(p.sure) === Decision.Apply),
+    ask: proposals.filter((p) => proposal(p.sure) === Decision.Ask),
   };
 }
 
@@ -781,14 +751,7 @@ export function related(s: State): Map<string, Related[]> {
         const dt = Math.abs(Number(left.meta.date || left.meta.due) - Number(right.meta.date || right.meta.due));
         if (dt < 86400000) { parts.push(12); reasons.push("within a day"); }
       }
-      let score: number;
-      if (parts.length === 1) {
-        score = parts[0];
-      } else {
-        let miss = 1;
-        for (const p of parts) miss *= 1 - Math.min(0.95, p / 100);
-        score = Math.min(100, Math.round(100 * (1 - miss)));
-      }
+      const score = combined(parts,true,100);
       if (score >= MIN_RELATED_SCORE) {
         scored.push({ id: oid, score, why: reasons.join("; ") });
       }
@@ -848,7 +811,7 @@ export function reorganise(s: State, around: string): Move[] {
     if (!o || !tags) continue;
     const rivals = [...tags].filter((t) => {
       const w = want.get(family(t));
-      return !!w && w !== t && !t.startsWith("kind/") && !s.userTagged.has(pair(oid, t)) && !tags.has(w);
+      return moveTag(!!w, w !== t, t.startsWith("kind/"), s.userTagged.has(pair(oid, t)), !!w && tags.has(w));
     });
     if (rivals.length) near.push({ o, rivals, score: ov });
   }

@@ -66,15 +66,20 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .empty { color: var(--muted-foreground); font-size: var(--text-sm); }
 
 /* the ask bar: where the user talks to the agent */
-.app { --ask-base: 18px; --ask-bottom: calc(var(--ask-base) + env(safe-area-inset-bottom, 0px) + var(--pencil-lift, 0px)); }
+.app { --ask-base: 18px; --ask-bottom: calc(var(--ask-base) + env(safe-area-inset-bottom, 0px)); }
 .app.narrow { --ask-base: 76px; }
-.app.pencil-request { --pencil-lift: 24px; }
 .ask { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); bottom: var(--ask-bottom); width: min(680px, calc(100vw - 32px)); }
 .ask .status { font-size: var(--text-base); color: var(--foreground); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 8px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
 .ask .status.err { border-color: var(--error); }
 .ask .status .who { font-family: var(--font-ui); font-size: var(--text-xs); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); margin-right: 8px; }
-.ask form { display: flex; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.5); padding: 6px; align-items: center; }
+.ask form { display: flex; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.5); padding: 6px; align-items: flex-end; }
 .ask input[type="text"] { flex: 1; background: transparent; border: 0; outline: none; font-size: var(--text-lg); padding: 8px 10px; min-width: 0; }
+.ask input[type="text"] { height:44px; }
+/* Keep the same native element, bottom edge and send target while editing. */
+.app .ask input[type="text"]:is(.writing,:focus:not(:placeholder-shown)) {
+  height:clamp(68px,calc(var(--visible-height,100dvh) * .135),128px);
+  font-size:18px;
+}
 .ask input::placeholder { color: var(--muted-foreground); }
 .spin { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--foreground); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -161,9 +166,7 @@ label.row { min-height: 36px; }
 .item { min-height: 36px; }
 
 /* narrow screens (iPad upright): the app's buttons sit in their own row under the drawing tools */
-.top.own { position: absolute; z-index: 4; top: 68px; right: 16px; left: 16px; justify-content: flex-end; flex-wrap: wrap; pointer-events: none; }
-.top.own > * { pointer-events: auto; }
-.app.tworow .panel { top: 118px; max-height: calc(100% - 240px); }
+.app.tworow .panel { top: calc(78px + var(--bar-height, 44px)); max-height: calc(100% - 150px - var(--bar-height, 44px) - var(--ask-bottom)); }
 
 /* calculator */
 .panel.calc { top: auto; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 300px; max-height: none; z-index: 7; }
@@ -186,30 +189,209 @@ label.row { min-height: 36px; }
 .say-what { display: flex; gap: 8px; }
 .scanner footer .field { width: min(320px, 100%); height: 44px; }
 
-/* writing a request by hand; things the agent built */
+/* handwriting in other fields; things the agent built */
 .handpad { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: calc(var(--radius) * 1.5); margin-bottom: 8px; height: 132px; }
 .handpad canvas, .handpad .surface { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
 .handpad canvas { pointer-events: none; }
-.handpad .surface { touch-action: none; cursor: crosshair; }
+.handpad .surface { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; cursor: crosshair; }
 .handpad .note { position: absolute; left: 14px; top: 10px; pointer-events: none; color: var(--muted-foreground); font-size: var(--text-sm); }
 .handpad .row { position: absolute; right: 6px; top: 4px; gap: 0; }
-.panel.widget { top: auto; left: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 320px; max-height: none; z-index: 7; padding-bottom: 8px; }
+.panel.widget { top: auto; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 320px; max-height: none; z-index: 7; padding-bottom: 8px; }
 .panel.widget iframe { width: 100%; height: 300px; border: 0; border-radius: var(--radius); margin-top: 8px; background: var(--card); display: block; }
 .app.narrow .panel.widget { top: auto; bottom: calc(150px + env(safe-area-inset-bottom)); max-height: none; }
 .app.tworow .panel.widget { top: auto; max-height: none; }
-.ask form .btn.plain { min-width: 40px; justify-content: center; font-size: 16px; }
 
 /* the board's dots */
 .dots { background-color: var(--background); background-image: radial-gradient(circle, var(--border) 1.1px, transparent 1.7px); }
-.dots.off { background-image: none; }
 .dots .excalidraw, .dots .excalidraw .excalidraw__canvas-wrapper, .dots .excalidraw-container { background: transparent !important; }
 
-/* the writing pad, wherever text can be typed */
+/* optional handwriting pad outside Ask */
 .handpad-float { position: fixed; z-index: 40; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); width: min(680px, calc(100vw - 32px)); }
-.handpad-float.request-pad { bottom: calc(var(--ask-bottom) + 66px); }
-.pencil-request .request-pad { width: min(940px, calc(100vw - 48px)); }
-.pencil-request .request-pad .handpad { height: clamp(132px, 32dvh, 320px); }
 .handpad-float .handpad { margin: 0; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); }
 .handpad .note i { font-style: normal; opacity: 0.8; }
 .connect .ways { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
 .connect ol .btn { height: 36px; vertical-align: middle; margin-left: 4px; }
+
+/* The reader keeps a single page canvas in memory, even for a long textbook. */
+.book-reader { position: fixed; inset: 0; z-index: 32; background: var(--background); display: flex; flex-direction: column; gap: 8px; padding: calc(12px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom)); }
+.book-reader header, .book-reader form { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.book-reader header strong, .book-reader input[type=search] { flex: 1; min-width: 130px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.book-reader input[type=number] { width: 84px; }
+.book-reader input.field { font-size: 16px; }
+.book-paper { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.book-paper canvas { display: block; margin: auto; background: white; }
+.page-hits { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); max-height: 24dvh; overflow: auto; margin-bottom: 6px; }
+.page-hits button { display: block; width: 100%; text-align: left; padding: 9px 12px; background: transparent; border: none; border-bottom: 1px solid var(--border); cursor: pointer; }
+.page-hits button:hover { background: var(--accent); }
+.page-hits span { display: block; color: var(--muted-foreground); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Keep the board visible, even for long filenames and many matches. */
+.matches { display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow: auto; margin-bottom: 8px; }
+.matches .btn { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; text-transform: none; font: 600 14px var(--font-prose); letter-spacing: normal; }
+.ask .status > span:first-child { overflow-wrap: anywhere; max-height: 18dvh; overflow: auto; }
+.ask form:focus-within, .btn:focus-visible { outline: 2px solid var(--muted-foreground); outline-offset: 2px; }
+.panel, .sheet .box { overflow-wrap: anywhere; }
+.new-reminder { display: grid; gap: 10px; margin-top: 8px; }
+.new-reminder .field { min-width: 0; margin-top: 4px; }
+.ask .btn[aria-label] { min-width: 44px; justify-content: center; }
+@media (max-width: 600px) {
+  .sheet .box { padding: 16px; max-height: calc(100dvh - 24px); }
+  .field { font-size: 16px; }
+  .ask { width: calc(100vw - 16px); }
+  .ask form { gap: 2px; }
+}
+
+/* Paper follows the board's pan and zoom, without forcing handwriting to snap. */
+.dots.paper-plain { background-image: none; }
+.dots.paper-lined { background-image: linear-gradient(var(--border) 1px, transparent 1px); }
+.dots.paper-grid { background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px); }
+.tool-actions { margin: 18px 0; flex-wrap: wrap; }
+.tools .part { margin-bottom: 10px; }
+.tools .part select { width: 38%; }
+.tools .part input { flex: 1; min-width: 0; }
+.papers { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; margin: 8px 0 20px; }
+.papers button, .library-item { text-align: left; border: 1px solid var(--border); background: var(--background); border-radius: var(--radius); padding: 8px; cursor: pointer; }
+.papers button[aria-pressed=true] { border-color: var(--mark); color: var(--mark); }
+.papers span { display: block; height: 48px; background-size: 12px 12px; margin-bottom: 6px; }
+.library-item { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 6px; min-height: 42px; }
+.library-item span { color: var(--muted-foreground); white-space: nowrap; }
+.library-item:hover, .papers button:hover { background-color: var(--accent); }
+.app .panel.widget.custom-tool { display: grid; gap: 12px; max-height: calc(100dvh - 200px); padding-bottom: 16px; }
+@media (max-width: 560px) {
+  .papers { grid-template-columns: repeat(2,1fr); }
+}
+.account .btn.on { border-color: var(--mark); }
+.account .hint.problem { color: var(--mark); font-size: var(--text-base); }
+.account .field { margin: 4px 0 12px; }
+.account .row { flex-wrap: wrap; }
+
+/* Tablet, Split View and the Home Screen app. Keep room for the status bar and keyboard. */
+.app { --safe-top: env(safe-area-inset-top, 0px); top: var(--safe-top); left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px); }
+.sheet .box { max-height: calc(var(--visible-height, 100dvh) - var(--safe-top) - env(safe-area-inset-bottom,0px) - 28px); overscroll-behavior: contain; }
+.sheet .row:has(.field) { min-width: 0; }
+.sheet .field { min-width: 0; }
+.app.keyboard { --ask-base: 8px; }
+.app.keyboard :is(.sheet,.scanner,.book-reader) { top: var(--visible-top); bottom: var(--visible-bottom); }
+.app.keyboard .ask { bottom: calc(var(--visible-bottom) + 8px); }
+.app.keyboard:not(:has(.ask:focus-within)) .ask { visibility: hidden; }
+.app.keyboard .panel:focus-within { top: calc(var(--visible-top) + 6px); bottom: auto; max-height: calc(var(--visible-height) - 36px - var(--safe-top)); z-index: 8; }
+.app.keyboard .sheet .box { scroll-padding-block: 16px; }
+.app.keyboard .handpad-float { display: none; }
+@media (any-pointer: coarse) {
+  .app .btn, .app .library-item, .app .field, .app .chip button, .app .tick { min-height: 44px; }
+  .app .btn, .app .chip button, .app .tick { min-width: 44px; justify-content: center; touch-action: manipulation; }
+  .app .nudge .say { justify-content: flex-start; white-space: normal; }
+  .app .field, .app input:not([type=checkbox]), .app select { font-size: 16px; }
+  .app .pager .btn[aria-label] { font-size: 22px; }
+  .app .pager { background-color: var(--card); border-radius: var(--radius); }
+  .app .panel:is(.calc,.widget) { max-height: calc(100% - 180px); overscroll-behavior: contain; }
+  .app .ask form { padding: 4px; }
+  .app .chip { max-width: 100%; }
+  .app .sheet .box { padding: 18px; }
+  .app .book-reader .page-hits { flex-shrink: 0; }
+}
+@media (max-width: 740px) {
+  .app .panel.right, .app .panel.left { width: min(340px,calc(100vw - 16px)); }
+  .app .panel.right { right: 8px; }
+  .app .panel.left { left: 8px; }
+  .app .scanner .flat { display: none; }
+  .app .scanner footer { padding: 10px 8px calc(10px + env(safe-area-inset-bottom)); gap: 6px; }
+  .app .scanner footer .btn { padding-inline: 8px; }
+  .app .book-reader { padding-inline: 8px; }
+  .app .book-reader .btn { padding-inline: 7px; }
+  .app .book-reader input[type=number] { width: 64px; }
+}
+/* A wide tablet has room beside the zoom controls; don't waste a second footer row. */
+@media (min-width: 1160px) {
+  .app.narrow:not(.keyboard) { --ask-base: 18px; }
+}
+@media (any-pointer: coarse) {
+  .app .ask .status { padding-block: 2px; }
+  .app .panel:is(.calc,.widget):focus-within { scroll-padding-block: 12px; }
+  .app.keyboard .panel:is(.calc,.widget):focus-within { bottom: auto; max-height: calc(var(--visible-height) - 36px - var(--safe-top)); }
+}
+.sync-start { background: var(--background); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin: 12px 0; }
+.sync-start p { margin: 6px 0; }
+.model-actions { margin-top: 12px; flex-wrap: wrap; }
+.model-row { margin-top: 12px; padding: 12px; border-radius: var(--radius); border: 1px solid var(--border); }
+.model-row b { font-size: var(--text-lg); }
+.model-row > .field { margin-top: 8px; }
+.sheet .model-row label.effort { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.model-row .effort select { width: 54%; }
+.ask form .tier { max-width: 100px; padding: 0 6px; }
+@media(max-width:560px) {
+  .ask form:has(.tier):has(.btn:not(.plain,.go,.tier)) { flex-wrap: wrap; }
+  .ask form:has(.tier) input { min-width: 68px; }
+}
+.scanner { grid-template-rows: auto minmax(0,1fr) auto; }
+.scan-controls { border:0; margin:0; padding:0; min-width:0; max-height:48vh; overflow:auto; }
+.scan-strip, .scan-pages { display:flex; align-items:center; gap:6px; min-width:0; }
+.scan-strip { padding:6px 12px; background:var(--card); }
+.scan-pages { overflow-x:auto; flex:1; }
+.scan-strip .btn { flex:none; padding:0 9px; min-width:44px; height:48px; }
+.scan-pages img { width:32px; height:36px; object-fit:contain; }
+.scan-pages [aria-pressed=true] { border-color:var(--mark); }
+.scanner footer .btn { padding-inline:12px; }
+.scanner .flat { max-height:100%; }
+.scanner .corners { min-width:0; }
+.scanner { grid-template-columns:minmax(0,1fr); }
+.scanner main { min-width:0; padding:24px; container-type:size; }
+.scan-zoom { position:absolute; inset:0; background:var(--background); border:0; z-index:2; cursor:zoom-out; display:grid; grid-template-rows:minmax(0,1fr) auto; padding:10px; gap:8px; justify-items:center; }
+.scan-zoom img { width:100%; height:100%; object-fit:contain; }
+.scan-zoom .btn { min-height:44px; }
+.scanner .corners { width:min(calc(100cqw - 228px),100cqh * var(--photo-ratio)); height:auto; }
+@media(max-width:740px) {
+  .scanner .corners { width:min(100cqw,100cqh * var(--photo-ratio)); }
+
+}
+
+
+/* Keep the middle of the board clickable, including the gaps between docks. */
+.top.own { position: absolute; z-index: 4; inset: 70px 16px auto; justify-content: space-between; pointer-events: none; flex-wrap: wrap; }
+.dock, .board-heading, .pager { display: flex; align-items: center; }
+.dock, .pager { pointer-events: auto; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 3px; }
+.tool-dock { margin-left: auto; }
+.dock .btn { position: relative; border: none; padding-inline: 11px; font: 600 14px var(--font-prose); text-transform: none; letter-spacing: 0; justify-content: center; min-width: 44px; height: 44px; }
+.dock .btn[aria-pressed=true], .dock .draw-trigger { background: var(--accent); }
+.dock .draw-trigger:hover { background: var(--border); }
+.dock .sync { max-width: 110px; white-space: normal; line-height: 1.15; font-size: 12px; }
+.board-heading { justify-content: center; flex: 1 1 0; min-width: 0; gap: 8px; }
+.board-heading .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--background); border-radius: var(--radius); padding: 0 6px; }
+.sheet:has(.tools) { justify-items: end; padding-right: min(16px, 3vw); }
+.sheet.account, .sheet:has(.setup) { justify-items: start; padding-left: min(16px, 3vw); }
+@media (max-width: 1150px) {
+  .dock .btn { padding: 0; }
+  .dock .action-name { display: none; }
+  .dock :is(.draw-trigger,.tools-trigger) .action-name { display: inline; }
+  .dock .btn:has(.action-name) { padding-inline: 8px; }
+  .dock .count { position: absolute; top: 0; right: 2px; font-size: 11px; }
+}
+@media (max-width: 900px) {
+  .top.own { inset-inline: 8px; }
+  .board-heading:has(.pager) .title { display: none; }
+  .top:has(.pager) .dock :is(.draw-trigger,.tools-trigger) .action-name { display: none; }
+}
+@media (max-width: 760px) {
+  .dock :is(.draw-trigger,.tools-trigger) .action-name { display: none; }
+  .board-heading:has(.pager) { order: 3; flex-basis: 100%; }
+  .board-heading:not(:has(.pager)) { display: none; }
+}
+@media (max-width: 400px) {
+  .top.own { gap: 4px; inset-inline: 4px; }
+  .dock { padding: 1px; }
+}
+/* Preserve the canvas, its transform, and panel drafts while drawing. */
+.drawing-only > :is(.top,.ask,.panel,.handpad-float),
+.drawing-only .excalidraw :is(.layer-ui__wrapper,.App-top-bar,.App-bottom-bar) { display: none !important; }
+.show-controls { position: absolute; z-index: 7; right: 12px; top: 12px; height: 44px; animation: fade-controls 2.5s forwards; }
+.show-controls:focus-visible { animation: none; }
+@media (hover:hover) { .show-controls:hover { animation: none; } }
+@keyframes fade-controls { 0%,70% { opacity: 1; } 100% { opacity: 0; } }
+
+.app .excalidraw .App-menu__left {
+  margin-top: calc(var(--bar-height,52px) + 4px);
+  max-height: calc(100dvh - var(--safe-top) - var(--bar-height,52px) - var(--ask-bottom) - 160px) !important;
+}
+.app .excalidraw .mobile-misc-tools-container { margin-top: var(--bar-height,52px); }
+.app:has(.excalidraw .dropdown-menu) .top.own { visibility: hidden; }
+.show-controls::before { content: "Show controls · Esc"; position: absolute; right: 48px; background: var(--card); padding: 8px; border-radius: var(--radius); pointer-events: none; }

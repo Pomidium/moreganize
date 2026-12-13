@@ -1,0 +1,77 @@
+// Histogram of sampled paper luminance. The brightest 15% of a tile determine
+// its local white point; the lower bound limits gain on dark diagrams.
+function whitePoint(histogram: &Slice<UInt32>, samples: UInt64) -> UInt32
+    effects { read(histogram) }
+    requires histogram.len == 256 and samples <= 4294967295
+    ensures result >= 115 and result <= 255
+    terminates
+{
+    let mutable remaining = (samples * 15 + 99) / 100
+    let mutable level: UnsignedWord = 255
+    while level > 115
+        invariant level >= 115 and level <= 255
+        decreases to_natural(level)
+    {
+        let count = UInt64(histogram[level])
+        if count >= remaining { return UInt32(level) }
+        remaining = remaining - count
+        level = level - 1
+    }
+    115
+}
+
+// Exact integer bilinear interpolation. Weights use twice the image dimensions
+// as units, so half-tile offsets require no rounding. No floating point gain.
+function shade(first: UInt64, second: UInt64, offset: UInt64, span: UInt64) -> UInt64
+    requires first <= 2550000 and second <= 2550000 and offset <= span and span <= 10000
+    ensures result <= 51000000000
+    terminates
+{
+    first * (span - offset) + second * offset
+}
+
+function correctInk(value: UInt64, paper: UInt64, scale: UInt64) -> UInt64
+    requires value <= 255 and paper > 0 and paper <= 51000000000 and scale <= 100000000
+    ensures result <= 255
+    terminates
+{
+    let half = paper / 2
+    let normalized = (value * 305 * scale + half) / paper
+    if normalized <= 52 { return 0 }
+    if normalized >= 307 { return 255 }
+    normalized - 52
+}
+
+// Shade estimates are pre-interpolated horizontally for each grid row. Mix
+// vertically once for each pixel and apply identical gain to its three channels.
+function inkRow(pixels: &mutable Slice<UInt8>, above: &Slice<UInt32>, below: &Slice<UInt32>, dy: UInt64, spanY: UInt64, spanX: UInt64) -> UnsignedWord
+    effects { read(pixels), write(pixels), read(above), read(below) }
+    requires above.len == below.len and above.len <= 5000 and dy <= spanY and spanY <= 10000 and spanX <= 10000
+    ensures result <= above.len
+    terminates
+{
+    let mutable x: UnsignedWord = 0
+    while x < above.len
+        invariant x <= above.len
+        decreases to_natural(above.len) - to_natural(x)
+    {
+        let a = above[x]
+        let b = below[x]
+        if a > 2550000 or b > 2550000 { return x }
+        let light = shade(UInt64(a), UInt64(b), dy, spanY)
+        if light == 0 { return x }
+        let mutable k = x * 4
+        if k >= pixels.len { return x }
+        while k < x * 4 + 3 and k < pixels.len
+            invariant k <= pixels.len
+            decreases to_natural(pixels.len) - to_natural(k)
+        {
+            let original = pixels[k]
+            let corrected = correctInk(UInt64(original), light, spanX * spanY)
+            pixels[k] = UInt8(corrected)
+            k = k + 1
+        }
+        x = x + 1
+    }
+    x
+}

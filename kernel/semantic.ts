@@ -1,3 +1,4 @@
+import { allowLink, templateOverlap } from "./policy.generated.ts";
 // Neural similarity suggests a neighbour. It never creates a tag, event or evidence for filing.
 import { aboutOf } from "./find.ts";
 import { pair, type State } from "./log.ts";
@@ -59,8 +60,9 @@ export function enrich(items: Sample[], base: Map<string, Related[]>, vectors: F
     if (similarity <= best[i].similarity && similarity <= best[j].similarity) continue;
     const x = items[i],
       y = items[j];
-    if (x.dismissed.includes(y.id) || y.dismissed.includes(x.id)) continue;
-    if (x.courses.length && y.courses.length && !x.courses.some((t) => y.courses.includes(t))) continue;
+    const bothKnown = !!x.courses.length && !!y.courses.length;
+    if (!allowLink(x.dismissed.includes(y.id) || y.dismissed.includes(x.id), bothKnown,
+      bothKnown && x.courses.some(t => y.courses.includes(t)))) continue;
     if (similarity > best[i].similarity) best[i] = { index: j, similarity };
     if (similarity > best[j].similarity) best[j] = { index: i, similarity };
   }
@@ -76,7 +78,7 @@ export function enrich(items: Sample[], base: Map<string, Related[]>, vectors: F
     const a = words(items[i].text),
       b = words(items[j].text);
     const shared = [...a].filter((w) => b.has(w)).length;
-    if (shared >= 2 && shared / Math.max(a.size, b.size) >= 0.5) continue;
+    if (templateOverlap(shared, Math.max(a.size, b.size))) continue;
     const why = (old ? old.why + "; " : "") + "similar meaning · on device";
     const score = Math.max(old?.score ?? 0, Math.round(50 + 45 * similarity));
     out.set(

@@ -22,27 +22,49 @@ const readPicture = async (picture: Blob | HTMLCanvasElement) => (await readPict
 
 const tidy = (s: string) => s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 
-/** The text of a PDF: what it carries as text, and for pages that are only pictures, what can be read off them. */
-export async function readPdf(bytes: ArrayBuffer, maxPages = 30, maxPicturePages = 5): Promise<string> {
-  const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
-  const doc = await pdfjs.getDocument({ data: bytes, useSystemFonts: true }).promise;
-  const pages: string[] = [];
-  let pictures = 0;
-  for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-    let text = tidy(content.items.map((it) => ("str" in it ? it.str + (it.hasEOL ? "\n" : " ") : "")).join(""));
-    if (text.length < 20 && pictures < maxPicturePages) {
-      pictures++;
-      const view = page.getViewport({ scale: 2 });
-      const canvas = document.createElement("canvas");
-      canvas.width = view.width; canvas.height = view.height;
-      await page.render({ canvas, viewport: view }).promise;
-      text = await readPicture(canvas);
+export async function openPdf(bytes: ArrayBuffer) {
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  return pdfjs.getDocument({ data: bytes, useSystemFonts: true }).promise;
+}
+export type Pdf = Awaited<ReturnType<typeof openPdf>>;
+export async function scanPage(doc: Pdf, number: number) {
+  const page = await doc.getPage(number);
+  const base = page.getViewport({scale:1});
+  const view = page.getViewport({scale:Math.min(2, 2100 / Math.max(base.width,base.height))});
+  const canvas = document.createElement('canvas');
+  canvas.width = view.width; canvas.height = view.height;
+  try {
+    await page.render({canvas, viewport:view}).promise;
+    return await readPicture(canvas);
+  } finally { canvas.width = canvas.height = 0; page.cleanup(); }
+}
+
+// Keep physical offsets even for blank pages and damaged text layers. Only the
+// compact excerpt goes into the event log; this local cache can be rebuilt.
+export async function readPdf(bytes: ArrayBuffer, progress?: (done:number,total:number)=>void) {
+  const doc = await openPdf(bytes);
+  const pages: string[] = [], pending: number[] = [];
+  try {
+    const labels = await doc.getPageLabels().catch(() => null);
+    let scans = 0;
+    for (let i=1; i<=doc.numPages; i++) {
+      let text = '';
+      try {
+        const page = await doc.getPage(i);
+        const content = await page.getTextContent();
+        text = tidy(content.items.map(it => 'str' in it ? it.str + (it.hasEOL ? '\n' : ' ') : '').join(''));
+        page.cleanup();
+        if (text.length < 20) {
+          if (scans++ < 5) {
+            const ocr = await scanPage(doc,i);
+            if (ocr.length > text.length) text = ocr;
+          } else pending.push(i);
+        }
+      } catch { pending.push(i); }
+      pages.push(text);
+      if (i % 10 === 0 || i === doc.numPages) progress?.(i,doc.numPages);
     }
-    if (text) pages.push(text);
-  }
-  await doc.loadingTask.destroy();
-  return pages.join("\n\n");
+    return {pages, pending, labels};
+  } finally { await doc.loadingTask.destroy(); }
 }

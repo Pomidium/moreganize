@@ -1,53 +1,3 @@
-// The model of the two decisions the kernel makes by arithmetic alone.
-// `truss check` proves the `ensures` lines for every input, not for samples.
-// The program prints its answers over a grid; kernel/test.ts compares them with the TypeScript.
-
-const DAY: UInt64 = 86400000
-
-// ---- Law 8: every open due thing falls in exactly one bucket ----
-// The four open conditions below exclude each other and cover every (due, now, day_end),
-// so "exactly one" is what the postcondition says.
-enum Bucket { Closed, Overdue, Today, Week, Later }
-
-function bucket(due: UInt64, now: UInt64, day_end: UInt64, closed: Bool) -> Bucket
-    requires now <= day_end
-    ensures match result {
-        Closed => closed,
-        Overdue => closed == false and due < now,
-        Today => closed == false and due >= now and due <= day_end,
-        Week => closed == false and due > day_end and to_natural(due) <= to_natural(day_end) + 6 * 86400000,
-        Later => closed == false and to_natural(due) > to_natural(day_end) + 6 * 86400000,
-    }
-    terminates
-{
-    if closed { return Bucket.Closed }
-    if due < now { return Bucket.Overdue }
-    if due <= day_end { return Bucket.Today }
-    if due - day_end <= 6 * DAY { return Bucket.Week }
-    Bucket.Later
-}
-
-// ---- Laws 6 and 7: the gate ----
-// Effects: 0 inside, 1 read, 2 own, 3 model, 4 handoff, 5 reach, 6 work. Anything else is treated as reach.
-// Verdicts: Allow, Tap (ask the user), Deny.
-enum Verdict { Allow, Tap, Deny }
-
-function gate(effect: UInt8, tapped: Bool) -> Verdict
-    ensures match result {
-        Allow => effect <= 3 or (effect == 4 and tapped),
-        Tap => effect == 4 and tapped == false,
-        Deny => effect >= 5,
-    }
-    terminates
-{
-    if effect >= 5 { return Verdict.Deny }
-    if effect == 4 {
-        if tapped { return Verdict.Allow }
-        return Verdict.Tap
-    }
-    Verdict.Allow
-}
-
 function bucket_code(b: Bucket) -> UInt8 {
     match b { Closed => '0', Overdue => '1', Today => '2', Week => '3', Later => '4' }
 }
@@ -83,5 +33,127 @@ function main() -> UInt8 effects { write_stdout } {
     write_byte(bucket_code(bucket(day_end + 6 * DAY, now, day_end, false)))
     write_byte(bucket_code(bucket(day_end + 6 * DAY + 1, now, day_end, false)))
     write_byte('\n')
+    grid()
+    algorithms()
     0
+}
+function bit(value: Bool) -> UInt8 {
+    if value { return '1' }
+    '0'
+}
+
+// One fixed-width row for every confidence percentage and every combination of five flags.
+function grid() -> () effects { write_stdout } {
+    let mutable score: UInt32 = 0
+    while score <= 100 {
+        let mutable mask: UInt8 = 0
+        while mask < 32 {
+            let a = mask modulo 2 == 1
+            let b = (mask / 2) modulo 2 == 1
+            let c = (mask / 4) modulo 2 == 1
+            let d = (mask / 8) modulo 2 == 1
+            let e = mask >= 16
+            let n = UInt32(mask)
+            let t = UInt64(score)
+            let u = UInt64(mask)
+            write_byte(UInt8(confidence(score, a)))
+            write_byte(match proposal(score) { Ignore => 'I', Ask => 'Q', Apply => 'A' })
+            write_byte(UInt8(courseScore(score, a, b, c)))
+            write_byte(UInt8(rivalScore(score, score, 50 + n, a)))
+            write_byte(UInt8(historyCap(n, score, 95)))
+            write_byte(voteWeight(a, b, c))
+            write_byte(bit(offerTag(a, b, c, d)))
+            write_byte(bit(removeGuess(a, b, c)))
+            write_byte(bit(allowLink(a, b, c)))
+            write_byte(bit(templateOverlap(t, t + u)))
+            write_byte(bit(includeHit(a, b, c, d)))
+            write_byte(bit(wins(t, u, a)))
+            write_byte(bit(keepTag(a, b)))
+            write_byte(bit(useFast(mask, b, c)))
+            write_byte(bit(readScan(a, score, n)))
+            write_byte(bit(askFiler(a, b, c, n, score)))
+            write_byte(bit(acceptDate(366 * DAY + t, u, a, b, c)))
+            write_byte(bit(lockCourse(a, b, c)))
+            write_byte(match propagate(a, b, c, d) { Skip => 'S', Add => 'A', Conflict => 'C' })
+            write_byte(bit(groupQuestion(a, b, c, score)))
+            write_byte(bit(preserveModelTag(a, b, c, d)))
+            write_byte(bit(moveTag(a, b, c, d, e)))
+            write_byte(bit(checkReply(a, score, b, c)))
+            write_byte(UInt8(effortBudget(mask) / 256))
+            write_byte(bit(validSheet(a, t, u * 32)))
+            write_byte(bit(scanAsPdf(n, a)))
+            mask = mask + 1
+        }
+        score = score + 1
+    }
+}
+
+// Native results for the browser backend. Cover slice writes, aliases between
+// successive passes, clock ties, token boundaries and fixed-point rounding.
+function algorithms() -> () effects { write_stdout } {
+    let ids: [UnsignedWord; 5] = [1, 2, 1, 2, 3]
+    let mutable seen: [UInt8; 4] = [0, 0, 1, 0]
+    let mutable rows: [UnsignedWord; 5] = [0, 0, 0, 0, 0]
+    write_byte(UInt8(unionRows(&ids, &mutable seen, &mutable rows)))
+    write_byte(UInt8(rows[1]))
+    let kinds: [UInt8; 5] = [ADD, SET, ADD, SET, REVERT]
+    let batches: [UnsignedWord; 5] = [0, 1, 0, 0, 1]
+    let mutable revoked: [UInt8; 2] = [0, 0]
+    let mutable live: [UInt8; 5] = [0, 0, 0, 0, 0]
+    write_byte(UInt8(activeRows(&kinds, &batches, &mutable revoked, &mutable live)))
+    let clocks: [UInt64; 5] = [8, 21, 8, 10, 3]
+    let devices: [UnsignedWord; 5] = [1, 1, 2, 1, 2]
+    let mutable winners: [UnsignedWord; 4] = [0, 0, 0, 0]
+    write_byte(UInt8(registers(&ids, &clocks, &devices, &live, &mutable winners)))
+    write_byte(UInt8(winners[1]))
+    write_byte(UInt8(winners[2]))
+    write_byte(UInt8(observedClock(10, &clocks)))
+    let mutable removed: [UInt8; 5] = [0, 0, 0, 0, 0]
+    write_byte(UInt8(tombstones(&ids, &devices, &live, &mutable removed)))
+    write_byte(removed[1])
+    write_byte(removed[2])
+    let text: [UInt16; 10] = [120, 32, 99, 97, 116, 115, 32, 49, 50, 51]
+    let mutable starts: [UnsignedWord; 2] = [0, 0]
+    let mutable ends: [UnsignedWord; 2] = [0, 0]
+    write_byte(UInt8(tokenize(&text, &mutable starts, &mutable ends)))
+    write_byte(UInt8(starts[0]))
+    write_byte(UInt8(ends[0]))
+    write_byte(UInt8(ends[1]))
+    let mutable required: [UnsignedWord; 5] = [0, 0, 0, 0, 0]
+    let mutable optional: [UInt8; 5] = [0, 0, 0, 0, 0]
+    let mutable banned: [UInt8; 5] = [0, 0, 1, 0, 0]
+    let mutable weights: [UInt64; 5] = [0, 0, 0, 0, 0]
+    write_byte(UInt8(posting(&ids, TERM, 15, &mutable required, &mutable optional, &mutable banned, &mutable weights)))
+    write_byte(UInt8(weights[1]))
+    write_byte(UInt8(candidates(&required, &optional, &banned, &weights, 0, false, true, &mutable rows)))
+    write_byte(UInt8(rows[1]))
+    write_byte(UInt8(pageScore(3, 5, 2, 12, false, true)))
+    let mutable family: [UInt32; 3] = [90, 83, 75]
+    let stated: [UInt8; 3] = [0, 0, 0]
+    write_byte(UInt8(resolveFamily(&mutable family, &stated, true)))
+    write_byte(UInt8(family[0]))
+    write_byte(UInt8(family[1]))
+    let targets: [UnsignedWord; 3] = [1, 1, 2]
+    let courses: [UnsignedWord; 3] = [2, 3, 3]
+    let mutable locks: [UInt8; 3] = [1, 0, 0]
+    let mutable votes: [UnsignedWord; 3] = [0, 0, 0]
+    write_byte(UInt8(courseWave(&targets, &courses, &stated, &mutable locks, &mutable votes, &mutable rows)))
+    write_byte(UInt8(votes[1]))
+    write_byte(UInt8(votes[2]))
+    let mutable pixels: [UInt8; 4] = [50, 110, 220, 255]
+    let above: [UInt32; 1] = [220]
+    let below: [UInt32; 1] = [440]
+    write_byte(UInt8(inkRow(&mutable pixels, &above, &below, 1, 2, 2)))
+    write_byte(pixels[0])
+    write_byte(pixels[1])
+    write_byte(pixels[2])
+    let mutable i: UInt32 = 0
+    while i <= 100 {
+        let scores: [UInt32; 2] = [i, 50]
+        write_byte(UInt8(combined(&scores, true, 100)))
+        write_byte(UInt8(historyScore(UInt64(i), 100, i, 58, 95)))
+        write_byte(UInt8(saveDelay(true, i > 0, false, false) / 100))
+        write_byte(UInt8(syncDelay(true, false, false, i > 50, i > 0) / 1000))
+        i = i + 1
+    }
 }

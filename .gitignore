@@ -3,3 +3,8 @@ dist
 model/build
 .DS_Store
 public/ocr
+.wrangler
+.dev.vars
+
+public/Moreganize-Mac-Setup.zip
+model/tests/*/build/

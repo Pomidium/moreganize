@@ -2,6 +2,7 @@
 // Every line is read from what is so (the settings, the provider's last answer, Google's last sync), never from a tick.
 import { PRESETS, type Settings } from "./providers.ts";
 import { isScriptUrl } from "./sources/appsScript.ts";
+import { pairing, selectedWay } from "./sources/composio.ts";
 import { parseCode } from "./sources/reader.ts";
 
 /** done: it works. todo: not yet. trouble: tried, and it failed. skipped: the user chose not to. */
@@ -15,7 +16,7 @@ export type KeyCheck = { sig: string; ok: boolean; note: string };
 export const keySig = (s: Settings) => {
   let h = 5381;
   for (const c of s.key) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
-  return [s.provider, s.baseUrl, s.model, s.key.length, h.toString(36)].join("|");
+  return [s.provider, s.baseUrl, s.model, ...(s.thinking ? [s.thinking] : []), s.key.length, h.toString(36)].join("|");
 };
 
 export type Facts = {
@@ -28,17 +29,16 @@ export type Facts = {
 };
 
 const SERVICES: [title: string, named: RegExp][] = [["Mail", /gmail|mail/i], ["Classroom", /classroom/i], ["Calendar", /calendar/i]];
-const DRIVE: [string, RegExp] = ["Backup to your Drive", /drive/i];
 const worst = (parts: Part[]): Mark => (parts.some((p) => p.mark === "trouble") ? "trouble" : parts.some((p) => p.mark === "todo") ? "todo" : "done");
 
 function keyLine(f: Facts): Line {
   const s = f.s, base = { id: "key", title: "AI key", to: "key" } as const;
   if (!s.key) return { ...base, mark: "todo", say: "Not added. Until it is, asking is a plain word search and handwriting is not read." };
-  if (!s.model) return { ...base, mark: "todo", say: "Key added. Name a model: a small, fast one is enough." };
+  if (!s.model) return { ...base, mark: "todo", say: "Key added. Choose your Strong model." };
   const known = f.key && f.key.sig === keySig(s) ? f.key : null;
   if (!known) return { ...base, mark: "todo", say: "Key added, not tried yet.", act: "try" };
   if (!known.ok) return { ...base, mark: "trouble", say: "The provider refused it. " + known.note, act: "try" };
-  return { ...base, mark: "done", say: `Works: ${PRESETS[s.provider].label.split(" (")[0]}, ${s.model}.` };
+  return { ...base, mark: "done", say: `Strong works: ${PRESETS[s.provider].label.split(" (")[0]}, ${s.model}.` };
 }
 
 /** Each of Google's services stands by itself: a school may allow the calendar and refuse Classroom. */
@@ -56,12 +56,16 @@ function services(f: Facts, reached: boolean, list: [string, RegExp][]): { parts
 }
 
 function googleLine(f: Facts): Line {
-  const s = f.s, g = f.google, base = { id: "google", title: "Google: mail, Classroom, calendar", to: "google" } as const;
-  const way = s.googleWay ?? (s.googleClientId ? "cloud" : undefined);
-  if (!way) return { ...base, mark: "todo", say: "Not chosen yet. Connect it one of four ways, or choose Not connected." };
+  const s = f.s, g = f.google, base = { id: "google", title: "Automatically organize Gmail and Google Classroom", to: "google" } as const;
+  const way = selectedWay(s);
   if (way === "off") return { ...base, mark: "skipped", say: "Not connected, by your choice. Things come in by Scan and + Add." };
   const parts: Part[] = [];
-  if (way === "script") {
+  if (way === "composio") {
+    const code=s.composioCode ?? "", valid=!!pairing(code);
+    const sv=services(f,valid,SERVICES.slice(0,2));
+    const mark = !valid ? code ? "trouble" : "todo" : g.state==="trouble" && sv.rest.length ? "trouble" : g.state==="ok" || g.state==="trouble" ? "done" : "todo";
+    parts.push({title:"Composio pairing",mark,say:!valid ? code ? "Check the pairing code." : "Double-click Connect Composio.command on your Mac, then paste the private pairing code." : sv.rest[0] || (mark==="done"?"Paired.":"Tap Check and sync.")},...sv.parts);
+  } else if (way === "script") {
     const url = s.googleScript ?? "", valid = isScriptUrl(url);
     parts.push({ title: "Your script, deployed, and its address pasted here", mark: valid ? "done" : url ? "trouble" : "todo",
       say: valid ? "Pasted." : url ? "That is not a web app address." : "Follow the six steps below, then paste the address." });
@@ -70,22 +74,22 @@ function googleLine(f: Facts): Line {
       : g.state === "syncing" ? { mark: "todo", say: "Asking…" } : sv.rest.length ? { mark: "trouble", say: sv.rest[0] } : { mark: "done", say: "It answered." }) } as Part, ...sv.parts);
   } else if (way === "reader") {
     const code = s.googleReader ?? "", valid = !!parseCode(code);
-    parts.push({ title: s.googleBot ? "The Bot's code pasted here" : "The reader's code pasted here", mark: valid ? "done" : code ? "trouble" : "todo",
-      say: valid ? "Pasted." : code ? "That is not a whole code." : s.googleBot ? "Follow the steps below; the Bot tells you the code." : "On the Mac, double-click Connect school account, then paste the code it shows." });
+    parts.push({ title: "The reader's code pasted here", mark: valid ? "done" : code ? "trouble" : "todo",
+      say: valid ? "Pasted." : code ? "That is not a whole code." : "On the Mac, double-click Connect school account, then paste the code it shows." });
     const sv = services(f, valid, SERVICES.slice(0, 2)); // the reader does not read the calendar
-    parts.push({ title: s.googleBot ? "What the Bot left opens" : "What the reader left opens", ...(!valid || g.state === "off" ? { mark: "todo", say: valid ? "Not asked yet: tap Check and sync." : "Not asked yet." }
+    parts.push({ title: "What the reader left opens", ...(!valid || g.state === "off" ? { mark: "todo", say: valid ? "Not asked yet: tap Check and sync." : "Not asked yet." }
       : g.state === "syncing" ? { mark: "todo", say: "Asking…" } : sv.rest.length ? { mark: "trouble", say: sv.rest[0] } : { mark: "done", say: "It opened." }) } as Part, ...sv.parts);
   } else {
     const id = !!s.googleClientId, on = id && f.signedIn;
     parts.push({ title: "Client ID pasted here", mark: id ? "done" : "todo", say: id ? "Pasted." : "Follow the five steps below, then paste the ID." });
-    const sv = services(f, on, [...SERVICES, DRIVE]);
+    const sv = services(f, on, SERVICES);
     parts.push({ title: "Signed in to Google", ...(!id ? { mark: "todo", say: "Needs the client ID first." }
       : sv.rest.length && g.state === "trouble" ? { mark: "trouble", say: sv.rest[0] }
       : on ? { mark: "done", say: "Signed in. Google asks again each hour; your next tap renews it." } : { mark: "todo", say: "Not signed in: tap Connect." }) } as Part, ...sv.parts);
   }
   const mark = worst(parts), open = parts.find((p) => p.mark === mark)!;
   const n = parts.filter((p) => p.mark === "done").length;
-  return { ...base, mark, parts, say: mark === "done" ? `Connected, by ${way === "script" ? "your own script" : way === "reader" ? (s.googleBot ? "your moreganize Bot in Grok Bot" : "the reader on your Mac") : "your Google Cloud ID"}.` : mark === "trouble" ? `${n} of ${parts.length} working. Needs a look: ${open.title}.` : `${n} of ${parts.length} done. Next: ${open.title[0].toLowerCase() + open.title.slice(1)}.` };
+  return { ...base, ...(way === "composio" ? {title:"Google: mail and Classroom"} : {}), mark, parts, say: mark === "done" ? `Connected, by ${way === "script" ? "your own script" : way === "reader" ? "the reader on your Mac" : way === "composio" ? "Composio" : "your Google Cloud ID"}.` : mark === "trouble" ? `${n} of ${parts.length} working. Needs a look: ${open.title}.` : `${n} of ${parts.length} done. Next: ${open.title[0].toLowerCase() + open.title.slice(1)}.` };
 }
 
 /** The whole list, in the order it is worth doing. */

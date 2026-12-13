@@ -8,8 +8,7 @@ A whiteboard for school. Your scans, files, mail, Classroom assignments and cale
 cards. You ask for what you need, by typing or by writing with the Pencil, and an agent finds it, arranges it and
 reminds you. It reads and organises; it never sends anything for you and never does the schoolwork.
 
-It is a web app with no server: everything is kept on your device, and optionally mirrored to a folder in your own
-Google Drive.
+The whiteboard works locally with optional password-encrypted backups and private encrypted sync. Composio background sync uses a separate private Worker in your Cloudflare account.
 
 ## Open it
 
@@ -19,16 +18,30 @@ Google Drive.
 - **Put your own copy online:** double-click `Publish moreganize.command` (needs the GitHub CLI, signed in). It
   builds the app and publishes it to GitHub Pages.
 
+## Account & backup
+
+You can work locally without signing in. For a cloud account, open **Tools → Account & backup → Create account**. Use the private code from **Moreganize Sync Setup.command** on the owner’s Mac Desktop, a username and a password of at least 10 characters. Lost passwords cannot be recovered. Signup requires an internet connection and never falls back to a device-only account.
+
+- In **Settings**, select **Automatically organize Gmail and Google Classroom** to open Google setup. Complete authorization to start imports. Manage or stop imports on this device in Settings. A Mac-based collector needs the Mac awake to collect updates.
+- On iPad, use the same Home Screen app each time. Each device keeps a working copy and an encrypted backup. Wait for **Synced** before switching devices.
+- **Export .mgz** downloads an encrypted copy with your notebooks, cards, ink, tools, reminders, imported school content and files. Keep one on a separate device. Settings, sign-in details and API keys are excluded.
+- **Automatic sync:** new accounts sync automatically. For a legacy local backup, sign in on the original device. The owner can double-click **Moreganize Sync Setup.command** on the Mac Desktop and paste the private code under **Sync across devices → Enable sync**. Keep the code private. Wait for **Synced**. On another device choose **Sign in**, not Create account, with the same username and password. Only one account should be linked per browser profile. If two devices already have separate accounts, use a fresh browser profile rather than replacing one.
+- While signed in and open, changes are encrypted before upload to a separate Cloudflare Worker. It stores encrypted event batches and file chunks, not your password or API settings. This includes imported school content. Idle devices check about every 20 seconds and on return to the app. Wait for **Synced** before switching. After a full reload, sign in again. Local edits made offline merge after reconnecting. Signing out pauses sync; it does not delete either copy. Keep an independent export for recovery.
+- **Manual transfer:** on the other device, select **Account → Import file** and enter the password. Import merges changes into the browser, not the original file. You can register the imported board as a cloud account with your private setup code.
+- Use a private browser profile for each board. Signing out stops backups; it does not hide or encrypt the browser's existing local copy. If two windows edit the same account, sign out and back in to merge before saving.
+- Google school connections are optional and no longer mirror the board to Drive. Existing Drive copies are untouched.
+
 ## Set it up
 
-Everything is in the menu at the top left, under **Settings**. The first time you open the app it comes up by itself,
-with a checklist at the top: what is set up, what is not, and what needs a look. Tap a line to go to it.
+On first open, choose **Open board** or **Add a file**. No account is required. Tap a checklist item to configure it, or choose **All settings**. You can return later through the board menu → **Settings**.
 
-- **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. A small, fast model is enough. Without a key,
+- **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. Choose **Strong** for requests and entity creation and **Fast** for automatic filing, dates and scan transcription. Each has its own thinking level. Leave Fast blank to reuse Strong. The Ask bar can override the default for one AI request; the final content check still uses Strong. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.
+  **Thinking level** under Model controls reasoning effort for supported models. Higher levels can take longer and cost more. Use **Test** after changing it. **Model default** sends no effort override.
 - **Google** (mail, Classroom, calendar), four ways, all read-only; Settings walks through each:
+  - **Composio (recommended)**: double-click `Connect Composio.command` on the Mac. Use Composio For You and Cloudflare. The Mac checks Gmail and Classroom while awake. Your devices can get the latest copy even when the Mac is off. Includes no Calendar or Drive. See [setup and data handling](composio/README.md).
   - *Your own script*: paste a small script into script.google.com and deploy it. No Google Cloud, no payment details.
-  - *Google Cloud client ID*: also backs your data up to a `moreganize` folder in your Drive. Some accounts are asked
+  - *Google Cloud client ID*: for school imports and explicitly saving an attachment to your Drive. Some accounts are asked
     for payment details; someone else can make the ID for you.
   - *Reader on a Mac*: for a school that allows neither. Double-click `Connect school account.command`, sign in to
     the school account in the window it opens, and paste the code it shows into the app on each device. Every half
@@ -36,19 +49,13 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
     lines) with no window, and leaves it sealed for the app; other devices get what the Mac last read.
     `Disconnect school account.command` undoes all of it. It needs the GitHub CLI signed in (that is where the sealed
     text is left) and has not yet been run against a real school account.
-  - *Grok Bot*: a Bot named **moreganize** in [Grok Bot](https://grok.com/product/bot), which has a computer of its
-    own in the cloud, so no Mac has to stay on. In Grok Bot make a new Bot called moreganize, then in the app's
-    Settings → Google → Grok Bot copy its first message and send it to the Bot. It asks you for a GitHub token that
-    can only use Gists and for a sign-in to the school account on its computer, reads Classroom and the inbox list
-    once a day (4:30 PM), and tells you a code to paste into the app. It only brings mail and Classroom in: what
-    you ask in the app is still answered by your AI key, and you can talk to the Bot itself in Grok Bot. Checked
-    against a stand-in and the real GitHub; not yet run with a real Bot.
   - Or not connected: add things with Scan and + Add.
-- **Where keys live.** In this browser on this device only. They are never synced, and never in this repository.
+- **Where keys live.** The AI key and pairing code stay on this device. Personal sync keeps the Composio login on the Mac. Only the advanced all-cloud route uses a project key as a Worker secret.
 
 ## Using it
 
-- **Ask** in the bar at the bottom. Every request the agent carries out has an Undo.
+- **Search** in the bottom bar by word without an AI key, or **Ask** with a key. A tag on its own, like `#course/biology`, always searches locally. Tap a match for details. Local search leaves existing cards in place and offers **Undo** when it adds cards to the board.
+- **Due → + Reminder** lets you enter a title and local date and time without AI. Reminders appear inside the app. You can undo adding, completing, dismissing or rescheduling one.
 - **Draw and hold**: in Draw, make a line, rectangle, oval or triangle with the Pencil and keep the tip
   still at the end for half a second. Drag before lifting to aim the line or resize the shape. Lines snap
   near horizontal, vertical and 45° angles; near-squares and near-circles become exact. Lift right away
@@ -56,19 +63,20 @@ with a checklist at the top: what is set up, what is not, and what needs a look.
 - **Erase with the Pencil**: while drawing freehand, tap the board twice quickly in the same spot with the tip.
   This selects the eraser without leaving dots. Choose Draw to write again. Safari cannot read taps on the barrel.
 - **Write a request** on the board, select it, tap *Ask what I wrote*.
-- **Scan** photographs a page, finds its corners, flattens and cleans it, reads its words and files it.
+- **Scan** → take a photo, then **+ Another page**, or **Choose pictures** and select several. Tap a thumbnail to check the crop, rotate, move or remove it. **!** marks a page whose edges need checking. **Sheet** evens uneven lighting; **Clean** uses the existing white-paper filter; **Original** keeps the original colors. Tap **Preview** to inspect the result.
+- **Save PDF** puts all pages in one file and one library card. For one page, choose Photo or PDF. Use **Open PDF** to read or **Download original** to keep a copy in Files. Search by page inside Moreganize; the exported PDF contains the corrected images, not OCR guesses.
 - **+ Add** takes any file, pictures included. You can say what it is (typed, or written with the Pencil into the
-  field); pictures and PDFs are also read so they can be found by their words.
+  field); pictures and PDFs are also read so they can be found by their words. Open a file card and choose **Download original** to save a copy when it is available locally.
 - **Keep anything**: "remember that my locker code is 4412", "from now on show things in a grid". Facts are found
   again by asking; preferences are followed.
-- **Notebooks**: "make me a chemistry notebook with grid paper". Each page is its own sheet; turn pages at the top.
-- **Write instead of typing**: tap any text field with the Pencil (or the ✎ in the ask bar) and a strip opens to
-  write on; a moment after you stop, it becomes text in that field (needs an AI key).
+- **Tools → New notebook** creates a named notebook with graph, lined, blank or dotted paper. Turn pages or add a page at the top. Change the paper in **Tools** for the current board or whole notebook without losing your writing.
+- **Tools → Create entity** builds a reusable panel from checkboxes, counters and text fields, no AI needed. Give each field a label, then **Create & open**. Entries save automatically. Find your panels, notebooks, templates and stickers in **Tools → Library**.
+- **Write directly in Ask or Search** with Apple Pencil and iPad Scribble enabled. The field expands as you write or type. Tap Ask or Search, or press Return. Scribble itself needs no AI key. Other fields still offer the optional AI handwriting pad.
 - **Have it build things**: "make me a weekly planner template", "make a gold star sticker", "build me a checklist
   tool". Templates and stickers are drawn onto the page; tools open in their own panel.
 - **It reorganises**: when you refile something, things like it that the app had only guessed follow (with an Undo).
   "Put these in chronological order" and "tag them by month" work as said.
-- **Calculator**: "open the calculator", or from the menu. The agent opens it; it does not do the sum.
+- **Calculator**: **Tools → Calculator**, “open the calculator”, or from the menu. The agent opens it; it does not do the sum.
 - **Graph** shows tags as hubs. **Due** lists what is overdue, today, this week and later; a line above the ask bar
   says so without being asked. Things can be marked done, put off or dismissed.
 - A tag you remove from a card is never suggested for it again; dashed orange tags are questions, one tap to keep or drop.
@@ -86,6 +94,19 @@ Keep it private. For example, run `python3 alabaster.py --db moreganize-YYYY-MM-
 actual downloaded filename. The app doesn't open `.db` files: **Save a copy** and **Merge a copy** still use
 JSON events only. Neither download includes local settings or sign-in credentials.
 
+## Changing the rules
+
+Edit the Truss sources in **model/**, not kernel/policy.generated.ts. Run `npm run policy` on the Mac with Truss installed, then `npm test`. Builds reject stale generated code. The iPad runs these algorithms offline without a compiler or remote server.
+
+- **events.truss** — ID union, batch undo, observed removals and last-writer registers.
+- **search.truss** — word boundaries and stemming, posting accumulation, intersection, exclusions, PDF matching and scoring.
+- **filing.truss** — evidence combination, sender history, competing tags and conflict resolution across linked pages.
+- **sync.truss** — save and retry scheduling, backup status and observed clocks.
+- **sheet.truss** — paper estimation, interpolation and RGB correction.
+- **policy.truss** — model routing, reminders, gate and other shared rules.
+
+TypeScript handles browser APIs, string/Map adapters, library calls, UI, agent tool execution, graph traversal, remaining indexing and orchestration. Fractional vector math and calculator functions still use JavaScript math. The WebAssembly scanner handles perspective correction.
+
 ## How it is built
 
 One set of events is stored; everything shown is computed from it. `DESIGN.md` has the objects, the ten laws, which
@@ -94,7 +115,7 @@ are proved (in Truss, `model/`) and which are tested, what has been measured, an
 | Folder | What is in it |
 |---|---|
 | `kernel/` | the core: events, finding, filing, reminders, the gate's rules |
-| `model/` | the proof of those rules |
+| `model/` | Truss decision rules, contracts and native comparison grid |
 | `src/` | the app: screens (capitalised files), the agent, storage; `sources/` is Google, `scanner/` is the scanner |
 | `public/` | icons and fonts, served as they are |
 | `reader/` | the reader on a Mac: Classroom and the inbox read in a signed-in browser, for schools that block the other ways |
@@ -106,6 +127,7 @@ it refuses anything another person would receive, and anything it does not recog
     npm install
     npm test                 # the laws, the agent, the scanner core, the Google sources
     npm run build            # the app, in dist/
+    DEVICE=1 node checks/shot.mjs checks/tablet-steps.mjs  # tablet accounts, keyboard and layout
     node checks/shot.mjs checks/e2e-steps.mjs      # the app driven in Chrome (see DESIGN.md for the rest)
 
 ## Not yet
@@ -119,6 +141,7 @@ renews it on your next tap.
 - [Excalidraw](https://github.com/excalidraw/excalidraw) (MIT): the whiteboard.
 - [OSS-DocumentScanner](https://github.com/ossappscollective/OSS-DocumentScanner) (MIT): the page finding and cleanup,
   its C++ core compiled to WebAssembly unchanged.
+- [pdf-lib](https://pdf-lib.js.org/) (MIT): builds multi-page PDFs on the device.
 - [opencv-mobile](https://github.com/nihui/opencv-mobile) / OpenCV (Apache-2.0): under the scanner.
 - [tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0) and [pdf.js](https://github.com/mozilla/pdf.js)
   (Apache-2.0): reading words on the device.
@@ -127,3 +150,10 @@ renews it on your next tap.
 - JetBrains Mono, Source Sans 3 and CMU Serif (SIL Open Font License).
 
 MIT licensed.
+
+## Textbooks and filing corrections
+
+- Select an uploaded PDF card and choose **Open PDF**. Enter a PDF page number and press **Go**, or search the book and tap a matching excerpt. The reader remembers the last page on this device. If the PDF includes printed page labels they appear beside the controls.
+- In **Ask**, try “Which page covers aquifers?” or “Open page 47 of Earth Science”. Page matches are local, including on devices without an AI key. Ask uses printed number labels when the PDF supplies them; **Go** always counts from the first PDF page. Search is based on words, not a guarantee that a chapter answers a question.
+- The page index is a rebuildable device cache. Older uploads are indexed on first use. For image-only pages the first five are tried automatically; use **Read scanned pages** in the reader for the rest. Keep it open while it reads, or pause and resume. Text recognition may miss unclear print. A missing or locked PDF needs its original unlocked file.
+- Correct a course with **What is it?** or a `course/…` tag. Connected scan pages and downstream attachments are checked again, including through several links. Rejected tags, explicit descriptions, manually chosen courses and Classroom courses are protected. Inspect the reason below a tag or use **Undo** on the correction. Ordinary related-item links do not carry courses.

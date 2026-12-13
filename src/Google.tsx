@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Node } from "../kernel/log.ts";
 import { handoff } from "./gate.ts";
-import { prepare, connect, disconnect, syncNow, handIn, signedIn, useGoogle, way } from "./sources/google.ts";
+import { resetStatus, prepare, connect, disconnect, syncNow, handIn, signedIn, useGoogle, way } from "./sources/google.ts";
 import { scriptFor, MANIFEST, isScriptUrl } from "./sources/appsScript.ts";
 import { parseCode } from "./sources/reader.ts";
-import { firstMessage, codeIn, TOKEN, GET } from "./sources/grokbot.ts";
+import { pairing, type Way } from "./sources/composio.ts";
 import type { Settings } from "./providers.ts";
-declare const __PUBLISHED__: string; // where this copy of the app is on the web (vite.config.ts)
-
 /** The small status in the top bar. */
 export function GoogleStatus() {
   const g = useGoogle();
@@ -23,33 +21,52 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
   const { s, up } = props;
   const chosen = way();
   const origin = location.origin;
+  const [draft, setDraft] = useState<string | null>(null);
   const [copied, setCopied] = useState("");
   useEffect(prepare, [s.googleClientId, chosen]);
   // the script's key is made up here, once, and written into the script that is copied
   useEffect(() => { if (chosen === "script" && !s.googleSecret) up({ googleSecret: Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => "abcdefghijklmnopqrstuvwxyz0123456789"[n % 36]).join("") }); }, [chosen, s.googleSecret]);
   const copy = (what: string, text: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(what), () => setCopied("")); };
-  const pick = (w: "script" | "cloud" | "reader" | "off", googleBot = false) => { up({ googleWay: w, googleBot }); window.setTimeout(() => void syncNow(), 50); };
-  const byBot = chosen === "reader" && !!s.googleBot;
-  // The Bot fetches its tool from where the app is on the web. Opened on this Mac, that is where the app is published.
-  const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  const tool = local ? (__PUBLISHED__ ? __PUBLISHED__ + "grokbot.mjs" : "") : new URL("grokbot.mjs", location.href.split(/[?#]/)[0]).href;
-  // a whole code, however it was pasted, is kept clean and tried at once
-  const code = (pasted: string) => { const c = codeIn(pasted); up({ googleReader: c }); if (parseCode(c) && c !== s.googleReader) window.setTimeout(() => void syncNow(), 50); };
+  const pick = (w: Way) => { resetStatus(); up({googleWay:w}); window.setTimeout(() => void syncNow(),50); };
   return (
     <section className="connect">
       <label><span className="label">Google: mail, Classroom, calendar</span></label>
-      <div className="hint">Either way, moreganize only reads. It cannot send, reply, share or turn anything in.</div>
+      <div className="hint">Moreganize reads your school account. It cannot send, reply, share or turn anything in.</div>
       <div className="ways">
+        <button className={"btn" + (chosen === "composio" ? " on" : "")} onClick={() => pick("composio")}>Composio · Recommended</button>
         <button className={"btn" + (chosen === "script" ? " on" : "")} onClick={() => pick("script")}>Your own script</button>
         <button className={"btn" + (chosen === "cloud" ? " on" : "")} onClick={() => pick("cloud")}>Google Cloud ID</button>
-        <button className={"btn" + (chosen === "reader" && !byBot ? " on" : "")} onClick={() => pick("reader")}>Reader on a Mac</button>
-        <button className={"btn" + (byBot ? " on" : "")} onClick={() => pick("reader", true)}>Grok Bot</button>
+        <button className={"btn" + (chosen === "reader" ? " on" : "")} onClick={() => pick("reader")}>Reader on a Mac</button>
         <button className={"btn" + (chosen === "off" ? " on" : "")} onClick={() => pick("off")}>Not connected</button>
       </div>
 
+      {chosen === "composio" && (
+        <>
+          <div className="hint">School email and Classroom, without a developer key. Your Mac checks for updates while awake. Your devices can read the last delivery even when it sleeps.</div>
+          <details open={!pairing(s.composioCode)}>
+            <summary>Set up once on your Mac</summary>
+            <ol>
+              <li>On your Mac, <a href="./Moreganize-Mac-Setup.zip" download>download the setup folder</a> if you don’t already have it. Open the ZIP, then double-click <b>Connect Composio.command</b>. Leave the window open. If asked, install Node.js LTS and reopen the helper.</li>
+              <li>Use <b>Composio For You</b>. Check the school address and sample class, then sign in to Cloudflare. Only start sync if you’re allowed to store school data there.</li>
+              <li>When the first delivery arrives, choose <b>Copy private pairing code</b>. Paste it below and tap <b>Check and sync</b>. Never paste a password or API key.</li>
+              <li>New device or lost code? Reopen the same helper on the original Mac. Copy the code again instead of creating another setup.</li>
+            </ol>
+          </details>
+          <input className="field" type="password" autoComplete="off" aria-label="Composio pairing code" placeholder="cp1.…" value={draft??s.composioCode??""} onChange={e=>{const v=e.target.value.trim(); if(pairing(v)){setDraft(null); resetStatus(); up({composioCode:v});}else setDraft(v);}}/>
+          {draft!==null && (!!draft||!!s.composioCode) && <div className="hint problem">Paste the entire cp1. code from your Mac, not an API key. {s.composioCode && <button className="btn plain" onClick={()=>setDraft(null)}>Keep saved code</button>}</div>}
+          <div className="row" style={{marginTop:8}}>
+            <button className="btn" disabled={draft!==null||!pairing(s.composioCode)||g.state==="syncing"} onClick={()=>void syncNow()}>Check and sync</button>
+            {s.composioCode && <button className="btn plain" onClick={()=>{setDraft(null);resetStatus();up({composioCode:"",googleWay:"off"});}}>Unpair device</button>}
+            <span className="hint">{g.text}</span>
+          </div>
+          {g.schedule && <div className="hint">{g.schedule}</div>}
+          <div className="hint">Cloudflare stores message text and schoolwork. History arrives in batches. Unpairing only stops this device. To pause personal sync, reopen the Mac helper → Stuck or setting up again? → Pause checks. No Calendar or Drive backup.</div>
+        </>
+      )}
+
       {chosen === "script" && (
         <>
-          <div className="hint">No Google Cloud and no payment details. You paste a small script into your own Google account; it reads your mail, Classroom and calendar and hands them to this app. (Drive backup and "put my file in my Drive" need the Google Cloud way.)</div>
+          <div className="hint">No Google Cloud and no payment details. You paste a small script into your own Google account; it reads your mail, Classroom and calendar and hands them to this app. ("Put my file in my Drive" needs the Google Cloud way.)</div>
           <ol>
             <li>Open <b>script.google.com</b> signed in with the account to connect. <b>New project</b>; name it <b>moreganize</b>.</li>
             <li>Select everything in the editor and replace it with the script: <button className="btn" onClick={() => copy("script", scriptFor(s.googleSecret ?? ""))}>{copied === "script" ? "Copied" : "Copy the script"}</button></li>
@@ -72,7 +89,7 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
 
       {chosen === "cloud" && (
         <>
-          <div className="hint">The fullest way: also keeps a backup in a "moreganize" folder in your Drive. It needs a Google Cloud project, which for some accounts asks for payment details; a parent or anyone else can make the client ID for you and add your address as a test user.</div>
+          <div className="hint">School imports only. Your board is not backed up to Drive. This connector needs a Google Cloud project, which for some accounts asks for payment details; a parent or anyone else can make the client ID for you and add your address as a test user.</div>
           <details open={!s.googleClientId}>
             <summary className="label">How to get a client ID (once, about ten minutes)</summary>
             <ol>
@@ -94,28 +111,9 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
         </>
       )}
 
-      {byBot && (
+      {chosen === "reader" && (
         <>
-          <div className="hint">A Bot named <b>moreganize</b> in Grok Bot. It has a computer of its own in the cloud: you sign it in to the school account once, and every day it reads Classroom (assignments, due dates) and your inbox list (sender, subject, first lines), and leaves that, sealed, for this app. It needs no Mac left on. It only brings things in: what you ask in this app is still answered by your AI key. You can talk to the Bot itself in Grok Bot. It reads; it is told never to send, turn in or open a mail.</div>
-          <ol>
-            <li>Open Grok Bot (<a href={GET} target="_blank" rel="noreferrer">get it here</a> if you do not have it), choose <b>New Bot</b>, and name it <b>moreganize</b>.</li>
-            <li><button className="btn" disabled={!tool} onClick={() => copy("bot", firstMessage(tool, Intl.DateTimeFormat().resolvedOptions().timeZone))}>{copied === "bot" ? "Copied ✓" : "Copy its first message"}</button> {copied === "bot" ? <b>Now paste it into the Bot's chat and send it.</b> : "then paste it into the Bot's chat and send it."} {!tool && <span className="problem">This copy of the app has never been put online, and the Bot fetches its tool from there: double-click Publish moreganize first.</span>}</li>
-            <li>The Bot asks you for two things, one at a time. A <b>GitHub token</b>: it gives you a link (<a href={TOKEN} target="_blank" rel="noreferrer">this one</a>) to a form already filled in; press <b>Generate token</b> at the bottom and give the Bot what it shows. Then <b>signing in</b> to your <b>school</b> account on the Bot's computer, when it hands it to you.</li>
-            <li>It reads once (a few minutes) and gives you a <b>code</b>. Paste it below, here and on every device: it syncs as soon as it is whole.</li>
-          </ol>
-          <input className="field" value={s.googleReader ?? ""} onChange={(e) => code(e.target.value)} placeholder="mg1.…" autoCapitalize="none" autoCorrect="off" aria-label="bot code" />
-          {!!s.googleReader && !parseCode(s.googleReader) && <div className="hint problem">That is not a whole code: it starts with mg1. and has two more parts.</div>}
-          <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn" disabled={!parseCode(s.googleReader ?? "")} onClick={() => void syncNow()}>Check and sync</button>
-            <span className="hint" style={{ margin: 0 }}>{g.state === "ok" || g.state === "trouble" || g.state === "syncing" ? g.text : ""}</span>
-          </div>
-          <div className="hint">The code opens what the Bot left: keep it to yourself. This device gets what the Bot last read, once a day; ask the Bot in Grok Bot to check now when you want it sooner.</div>
-        </>
-      )}
-
-      {chosen === "reader" && !byBot && (
-        <>
-          <div className="hint">For a school that allows neither of the other ways. A small reader on your own Mac looks at Classroom and your inbox in a browser signed in to the school account, every half hour while the Mac is awake, and leaves what it read, sealed, for this app. Your login stays on the Mac. It reads assignments and their due dates, and each mail's sender, subject and first lines; not the calendar.</div>
+          <div className="hint">For an account where your school allows a local reader. A small reader on your own Mac looks at Classroom and your inbox in a browser signed in to the school account, every half hour while the Mac is awake, and leaves what it read, sealed, for this app. Your login stays on the Mac. It reads assignments and their due dates, and each mail's sender, subject and first lines; not the calendar.</div>
           <ol>
             <li>On the Mac, in the <b>moreganize</b> folder, double-click <b>Connect school account.command</b>. A browser window opens: sign in to the school account, then quit that browser.</li>
             <li>It reads once and shows a <b>code</b> (also copied). Paste it below, here and on every device that should get it.</li>

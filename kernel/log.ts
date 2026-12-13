@@ -1,3 +1,5 @@
+import { Slots, unseen } from './rows.ts';
+import * as core from "./policy.generated.ts";
 // The kernel's only stored thing: a set of events. Everything else is computed from it.
 // Nothing here touches the screen or the network.
 
@@ -40,59 +42,73 @@ export type State = {
 export const pair = (node: string, tag: string) => node + "\0" + tag;
 
 export function newer(a: Stamp, b: Stamp): boolean {
-  return a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1];
+  return core.wins(a[0], b[0], a[1] > b[1]);
 }
 
 /** Merge is set union: commutative, associative, idempotent (law 1). */
 export function merge(a: Log, b: Log): Log {
   const out = new Map(a);
-  for (const [id, e] of b) if (!out.has(id)) out.set(id, e);
+  for (const [id,e] of unseen([...b],row=>row[0],a)) out.set(id,e);
   return out;
+}
+
+const kind = {add:core.ADD,set:core.SET,tag:core.TAG,untag:core.UNTAG,link:core.LINK,unlink:core.UNLINK,revert:core.REVERT};
+
+// Encode only the keys and stamps. Text, images, and payloads stay in their
+// original objects. Rebuild columns for each snapshot, never persist row IDs.
+function reduceEvents(log:Log) {
+  const events = [...log.values()], n = events.length;
+  const batches = new Slots(), keys = new Slots();
+  const kinds = new Uint8Array(n), batch = new Uint32Array(n), active = new Uint8Array(n);
+  const slots = new Uint32Array(n), clocks = new Float64Array(n), devices = new Uint32Array(n);
+  const ranks = new Map([...new Set(events.map(e=>e.stamp[1]))].sort().map((id,i)=>[id,i]));
+  const positions = new Map(events.map((e,i)=>[e.id,i]));
+  const owners:number[] = [], targets:number[] = [];
+  for (const [i,e] of events.entries()) {
+    kinds[i] = kind[e.op];
+    if (e.batch) batch[i] = batches.id(e.batch);
+    if (e.op === 'untag' || e.op === 'unlink') for (const id of e.removes) {
+      owners.push(i); targets.push(positions.get(id) ?? n);
+    }
+  }
+  core.activeRows(kinds,batch,new Uint8Array(batches.size),active);
+  const removed = new Uint8Array(n);
+  core.tombstones(owners,targets,active,removed);
+  const live:Event[] = [];
+  for (const [i,e] of events.entries()) {
+    if (!active[i]) continue;
+    if (e.op === 'add' || e.op === 'set') {
+      slots[i] = keys.id(e.op === 'add' ? 'n'+e.node.id : 'f'+pair(e.node,e.field));
+      clocks[i] = e.stamp[0]; devices[i] = ranks.get(e.stamp[1])!;
+    } else if (!removed[i] || (e.op !== 'tag' && e.op !== 'link')) live.push(e);
+  }
+  const winners = new Uint32Array(keys.size);
+  core.registers(slots,clocks,devices,active,winners);
+  return {live, values:Array.from(winners.subarray(1),row=>events[row-1])};
 }
 
 /** The state is a function of the SET of events: no step depends on their order. */
 export function materialize(log: Log): State {
-  const reverted = new Set<string>();
-  for (const e of log.values()) if (e.op === "revert") reverted.add(e.batch);
-  const live: Event[] = [];
-  for (const e of log.values()) if (!(e.batch && reverted.has(e.batch))) live.push(e);
-
-  const removed = new Set<string>();
-  for (const e of live) if (e.op === "untag" || e.op === "unlink") for (const r of e.removes) removed.add(r);
-
+  const {live,values} = reduceEvents(log);
   const s: State = {
     nodes: new Map(), tags: new Map(), byTag: new Map(), edges: [],
     fields: new Map(), modelTags: new Set(), automatic: new Map(), userTagged: new Set(), userUntagged: new Set(),
   };
-  // The same id added more than once (a mail or an assignment that changed at its source): the newest stamp is the node.
-  const added = new Map<string, Stamp>();
-  for (const e of live) {
-    if (e.op !== "add") continue;
-    const seen = added.get(e.node.id);
-    if (!seen || newer(e.stamp, seen)) { added.set(e.node.id, e.stamp); s.nodes.set(e.node.id, e.node); }
-  }
-
-  const edgeKeys = new Set<string>();
-  const stamps = new Map<string, Stamp>();
-  // Resolve descriptions and rejections before tags, even for out-of-order sync.
-  for (const e of live) {
-    if (e.op === "untag" && e.actor === "user") s.userUntagged.add(pair(e.node, e.tag));
-    if (e.op === "set") {
-      const k = pair(e.node, e.field);
-      const seen = stamps.get(k);
-      if (!seen || newer(e.stamp, seen)) {
-        stamps.set(k, e.stamp);
-        if (!s.fields.has(e.node)) s.fields.set(e.node, new Map());
-        s.fields.get(e.node)!.set(e.field, e.value);
-      }
+  for (const e of values) {
+    if (e.op === 'add') s.nodes.set(e.node.id,e.node);
+    if (e.op === 'set') {
+      if (!s.fields.has(e.node)) s.fields.set(e.node,new Map());
+      s.fields.get(e.node)!.set(e.field,e.value);
     }
   }
+  for (const e of live) if (e.op === 'untag' && e.actor === 'user') s.userUntagged.add(pair(e.node,e.tag));
+  const edgeKeys = new Set<string>();
   for (const e of live) {
-    if (e.op === "tag" && !removed.has(e.id) && s.nodes.has(e.node)) {
+    if (e.op === "tag" && s.nodes.has(e.node)) {
       if (e.actor === "agent" && !/^(kind|when)\//.test(e.tag)) {
         const key = pair(e.node, e.tag);
         const about = s.fields.get(e.node)?.get("about") ?? s.nodes.get(e.node)?.meta.about ?? "";
-        if (s.userUntagged.has(key) || (e.context ?? "") !== about) continue;
+        if (!core.keepTag(s.userUntagged.has(key), (e.context ?? "") === about)) continue;
         if (e.model) s.modelTags.add(key);
         if (e.model || (e.inferred || /^(sort|learn|reorg):/.test(e.batch ?? ""))) {
           const ids = s.automatic.get(key) ?? [];
@@ -105,7 +121,7 @@ export function materialize(log: Log): State {
       if (!s.byTag.has(e.tag)) s.byTag.set(e.tag, new Set());
       s.byTag.get(e.tag)!.add(e.node);
       if (e.actor === "user") s.userTagged.add(pair(e.node, e.tag));
-    } else if (e.op === "link" && !removed.has(e.id)) {
+    } else if (e.op === "link") {
       const k = e.from + "\0" + e.label + "\0" + e.to;
       if (!edgeKeys.has(k)) { edgeKeys.add(k); s.edges.push({ from: e.from, label: e.label, to: e.to }); }
     }

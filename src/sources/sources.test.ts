@@ -173,3 +173,28 @@ test("the other way in, the user's own script: the same things arrive, filed the
   assert.deepEqual([kinds.filter((k) => k === "email").length, kinds.filter((k) => k === "event").length, kinds.filter((k) => k === "assignment").length], [3, 2, 0]);
   assert.equal((await bundleApi(school)("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST" })).status, 403);
 });
+
+test("Drive refuses to report success on a missing download and retries it", async () => {
+  const cloud = fakeGoogle(), a = device('one'), b = device('two');
+  a.blobs.set('notes',new Blob(['original']));
+  await syncDrive(cloud.api,a.local);
+  const broken = (url:string,init?:RequestInit) => url.includes('?alt=media')
+    ? Promise.resolve(new Response('',{status:503})) : cloud.api(url,init);
+  await assert.rejects(syncDrive(broken,b.local),/Drive file download.*503/);
+  assert.equal((await syncDrive(cloud.api,b.local)).files,1);
+  assert.equal(await (b.blobs.get('notes') as Blob).text(),'original');
+});
+
+test("Drive rebuilds a removed segment even if a later counter is already backed up", async () => {
+  const cloud = fakeGoogle(), a = device('one'), b = device('two');
+  for (const field of ['first','second']) {
+    a.w.commit('user',[{op:'set',node:'app',field,value:field}]);
+    await syncDrive(cloud.api,a.local);
+  }
+  const removed = [...cloud.files.values()].find(f=>f.name.startsWith('events-'))!;
+  cloud.files.delete(removed.id);
+  await syncDrive(cloud.api,a.local);
+  await syncDrive(cloud.api,b.local);
+  assert.equal(b.w.log().size,2);
+  assert.equal((await syncDrive(cloud.api,a.local)).pushed,0);
+});

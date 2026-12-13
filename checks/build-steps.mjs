@@ -1,4 +1,4 @@
-// Reorganising after a correction, writing a request by hand, and the agent building new things.
+// Reorganising after a correction, and the agent building new things.
 // KEY=... node checks/shot.mjs checks/build-steps.mjs      (most steps need the real model)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export default async function (page, shot) {
@@ -42,22 +42,7 @@ export default async function (page, shot) {
     return status();
   };
 
-  // ---- a request written by hand ----
-  await page.click('.ask button[aria-label="write by hand"]'); await wait(300);
-  const pad = await mg(() => { const r = document.querySelector(".handpad canvas").getBoundingClientRect(); return { x: r.left, y: r.top }; });
-  const cdp = await page.createCDPSession();
-  const pen = (type, x, y) => cdp.send("Input.dispatchMouseEvent", { type, x: pad.x + x, y: pad.y + y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen", force: 0.6 });
-  const line = async (pts) => { await pen("mousePressed", ...pts[0]); for (let i = 1; i < pts.length; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i]; for (let k = 1; k <= 6; k++) await pen("mouseMoved", ax + ((bx - ax) * k) / 6, ay + ((by - ay) * k) / 6); } await pen("mouseReleased", ...pts[pts.length - 1]); };
-  const T = 36, B = 104; // block capitals: M A T H
-  await line([[60, B], [60, T], [85, 70], [110, T], [110, B]]);
-  await line([[140, B], [165, T], [190, B]]); await line([[150, 78], [180, 78]]);
-  await line([[215, T], [265, T]]); await line([[240, T], [240, B]]);
-  await line([[295, T], [295, B]]); await line([[345, T], [345, B]]); await line([[295, 70], [345, 70]]);
-  await shot("b2-handwritten");
-  await page.waitForFunction(() => !document.querySelector(".handpad") && document.querySelector(".ask input[type=text]").value, { timeout: 30000 }).catch(() => {});
-  const written = await mg(() => ({ value: document.querySelector(".ask input[type=text]").value, pad: !!document.querySelector(".handpad"), note: document.querySelector(".handpad .note")?.textContent }));
-  check("writing in the ask bar with the Pencil is turned into text there", /^math$/i.test(written.value.trim()) && !written.pad, JSON.stringify(written));
-
+  // Native Ask input is covered separately in ask-pad-steps.mjs.
   // ---- the agent builds things ----
   await mg(() => window.moreganize.canvas.updateScene({ appState: { scrollX: 3000, scrollY: 3000 } })); // an empty part of the board
   const s1 = await ask("make me a weekly planner template, monday to friday, and put it here");

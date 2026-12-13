@@ -1,0 +1,267 @@
+const DAY: UInt64 = 86400000
+
+// ---- Law 8: every open due thing falls in exactly one bucket ----
+// The four open conditions below exclude each other and cover every (due, now, day_end),
+// so "exactly one" is what the postcondition says.
+enum Bucket { Closed, Overdue, Today, Week, Later }
+
+function bucket(due: UInt64, now: UInt64, day_end: UInt64, closed: Bool) -> Bucket
+    requires now <= day_end
+    ensures match result {
+        Closed => closed,
+        Overdue => closed == false and due < now,
+        Today => closed == false and due >= now and due <= day_end,
+        Week => closed == false and due > day_end and to_natural(due) <= to_natural(day_end) + 6 * 86400000,
+        Later => closed == false and to_natural(due) > to_natural(day_end) + 6 * 86400000,
+    }
+    terminates
+{
+    if closed { return Bucket.Closed }
+    if due < now { return Bucket.Overdue }
+    if due <= day_end { return Bucket.Today }
+    if due - day_end <= 6 * DAY { return Bucket.Week }
+    Bucket.Later
+}
+
+// ---- Laws 6 and 7: the gate ----
+// Effects: 0 inside, 1 read, 2 own, 3 model, 4 handoff, 5 reach, 6 work. Anything else is treated as reach.
+// Verdicts: Allow, Tap (ask the user), Deny.
+enum Verdict { Allow, Tap, Deny }
+
+function gate(effect: UInt8, tapped: Bool) -> Verdict
+    ensures match result {
+        Allow => effect <= 3 or (effect == 4 and tapped),
+        Tap => effect == 4 and tapped == false,
+        Deny => effect >= 5,
+    }
+    terminates
+{
+    if effect >= 5 { return Verdict.Deny }
+    if effect == 4 and tapped == false { return Verdict.Tap }
+    Verdict.Allow
+}
+
+// Numeric scores are whole percentage points. Guesses cannot reinforce each other into a filing.
+function confidence(score: UInt32, certain: Bool) -> UInt32
+    ensures (result <= score) and (certain or result <= 55) and (certain == false or result == score)
+    terminates
+{
+    if certain == false and score > 55 { return 55 }
+    score
+}
+
+enum Decision { Ignore, Ask, Apply }
+function proposal(score: UInt32) -> Decision
+    ensures match result {
+        Ignore => score < 40,
+        Ask => score >= 40 and score < 70,
+        Apply => score >= 70,
+    }
+    terminates
+{
+    if score < 40 { return Decision.Ignore }
+    if score < 70 { return Decision.Ask }
+    Decision.Apply
+}
+
+function courseScore(score: UInt32, stated: Bool, explicit: Bool, first: Bool) -> UInt32
+    ensures (result <= score) and (stated == false or explicit or result == 0) and (first or stated or result < 70)
+    terminates
+{
+    if stated and explicit == false { return 0 }
+    if stated == false and first == false and score >= 70 { return 69 }
+    score
+}
+
+function rivalScore(score: UInt32, top: UInt32, second: UInt32, stated: Bool) -> UInt32
+    ensures (result <= score) and (result == score or result == 69) and (stated == false or result == score)
+    terminates
+{
+    if stated or second < 50 or top < second { return score }
+    if top - second < 20 and score >= 70 { return 69 }
+    score
+}
+
+function historyCap(count: UInt32, single: UInt32, many: UInt32) -> UInt32
+    ensures (count != 0 or result == 50) and (count != 1 or result == single) and (count < 2 or result == many)
+    terminates
+{
+    if count == 0 { return 50 }
+    if count == 1 { return single }
+    many
+}
+
+function voteWeight(certain: Bool, strict: Bool, history: Bool) -> UInt8
+    ensures (result <= 100) and (certain or result <= 30) and (certain or strict == false or result == 0)
+    terminates
+{
+    if certain { return 100 }
+    if strict { return 0 }
+    if history { return 25 }
+    30
+}
+
+function offerTag(present: Bool, rejected: Bool, pinnedCourse: Bool, calendar: Bool) -> Bool
+    ensures result == ((present or rejected or pinnedCourse or calendar) == false)
+    terminates
+{
+    (present or rejected or pinnedCourse or calendar) == false
+}
+
+function removeGuess(automatic: Bool, pinned: Bool, supported: Bool) -> Bool
+    ensures result == (automatic and pinned == false and supported == false)
+    terminates
+{
+    automatic and pinned == false and supported == false
+}
+
+function allowLink(dismissed: Bool, bothKnown: Bool, sameCourse: Bool) -> Bool
+    ensures result == (dismissed == false and (bothKnown == false or sameCourse))
+    terminates
+{
+    dismissed == false and (bothKnown == false or sameCourse)
+}
+
+function templateOverlap(shared: UInt64, longest: UInt64) -> Bool
+    requires shared <= longest
+    ensures result == (shared >= 2 and shared >= longest - shared)
+    terminates
+{
+    shared >= 2 and shared >= longest - shared
+}
+
+function includeHit(exists: Bool, banned: Bool, filtered: Bool, matches: Bool) -> Bool
+    ensures result == (exists and banned == false and (filtered == false or matches))
+    terminates
+{
+    exists and banned == false and (filtered == false or matches)
+}
+
+function wins(clock: UInt64, previous: UInt64, deviceAfter: Bool) -> Bool
+    ensures result == (clock > previous or (clock == previous and deviceAfter))
+    terminates
+{
+    clock > previous or (clock == previous and deviceAfter)
+}
+
+function keepTag(rejected: Bool, contextMatches: Bool) -> Bool
+    ensures result == (rejected == false and contextMatches)
+    terminates
+{
+    rejected == false and contextMatches
+}
+
+const REQUEST: UInt8 = 0
+const GUARD: UInt8 = 1
+const HANDWRITING: UInt8 = 2
+const SCAN: UInt8 = 3
+const FILING: UInt8 = 4
+const REMINDER: UInt8 = 5
+function useFast(job: UInt8, overrideFast: Bool, available: Bool) -> Bool
+    ensures result == (available and ((job == 0 and overrideFast) or (job >= 3 and job <= 5)))
+    terminates
+{
+    if available == false { return false }
+    if job == REQUEST { return overrideFast }
+    job == SCAN or job == FILING or job == REMINDER
+}
+
+function readScan(key: Bool, certainty: UInt32, words: UInt32) -> Bool
+    ensures result == (key and (certainty < 85 or words < 6))
+    terminates
+{
+    key and (certainty < 85 or words < 6)
+}
+
+function askFiler(enabled: Bool, described: Bool, topical: Bool, tags: UInt32, length: UInt32) -> Bool
+    ensures result == (enabled and described == false and topical == false and tags > 0 and length > 12)
+    terminates
+{
+    enabled and described == false and topical == false and tags > 0 and length > 12
+}
+
+function acceptDate(due: UInt64, now: UInt64, titled: Bool, quoted: Bool, dated: Bool) -> Bool
+    ensures result == (titled and quoted and dated and due > now and to_natural(due) <= to_natural(now) + 366 * 86400000)
+    terminates
+{
+    if due <= now { return false }
+    titled and quoted and dated and due - now <= 366 * DAY
+}
+
+function lockCourse(pinned: Bool, description: Bool, assigned: Bool) -> Bool
+    ensures result == (pinned or description or assigned)
+    terminates
+{
+    pinned or description or assigned
+}
+
+enum Vote { Skip, Add, Conflict }
+function propagate(locked: Bool, rejected: Bool, seen: Bool, agrees: Bool) -> Vote
+    ensures match result {
+        Add => locked == false and rejected == false and seen == false,
+        Conflict => locked == false and rejected == false and seen and agrees == false,
+        Skip => locked or rejected or (seen and agrees),
+    }
+    terminates
+{
+    if locked or rejected { return Vote.Skip }
+    if seen == false { return Vote.Add }
+    if agrees { return Vote.Skip }
+    Vote.Conflict
+}
+
+function groupQuestion(sender: Bool, described: Bool, course: Bool, candidates: UInt32) -> Bool
+    ensures result == (sender and described == false and course and candidates == 1)
+    terminates
+{
+    sender and described == false and course and candidates == 1
+}
+
+function preserveModelTag(model: Bool, supported: Bool, course: Bool, replaced: Bool) -> Bool
+    ensures result == (model and supported == false and (course == false or replaced == false))
+    terminates
+{
+    model and supported == false and (course == false or replaced == false)
+}
+
+function moveTag(wanted: Bool, different: Bool, kind: Bool, pinned: Bool, present: Bool) -> Bool
+    ensures result == (wanted and different and kind == false and pinned == false and present == false)
+    terminates
+{
+    wanted and different and kind == false and pinned == false and present == false
+}
+
+function checkReply(hasText: Bool, calls: UInt32, calculator: Bool, stored: Bool) -> Bool
+    ensures result == (stored or (hasText and (calls == 0 or calculator)))
+    terminates
+{
+    stored or (hasText and (calls == 0 or calculator))
+}
+
+function effortBudget(level: UInt8) -> UInt32
+    ensures (result <= 32768) and (level != 0 or result == 0) and (level != 6 or result == 32768)
+    terminates
+{
+    if level == 1 { return 512 }
+    if level == 2 { return 1024 }
+    if level == 3 { return 4096 }
+    if level == 4 { return 8192 }
+    if level == 5 { return 16384 }
+    if level == 6 { return 32768 }
+    0
+}
+
+// Only an ordered convex crop is safe to send to the perspective transform.
+function validSheet(clockwise: Bool, shortestSquared: UInt64, twiceArea: UInt64) -> Bool
+    ensures result == (clockwise and shortestSquared >= 64 and twiceArea >= 512)
+    terminates
+{
+    clockwise and shortestSquared >= 64 and twiceArea >= 512
+}
+
+function scanAsPdf(pages: UInt32, requested: Bool) -> Bool
+    ensures result == (pages > 1 or (pages == 1 and requested))
+    terminates
+{
+    pages > 1 or (pages == 1 and requested)
+}

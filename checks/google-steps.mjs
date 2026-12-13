@@ -44,7 +44,7 @@ export default async function (page, shot) {
   page.__scriptKey = copiedScript.match(/var KEY = "([a-z0-9]+)";/)?.[1];
   await page.evaluate(() => [...document.querySelectorAll(".connect ol button")].find((b) => b.textContent === "Copy the settings file").click()); await wait(200);
   const copiedManifest = await page.evaluate(() => window.__clip.last);
-  check("Settings offers the ways side by side; the script way hands over a script with its own key, and a read-only settings file", ways.join("|") === "Your own script|Google Cloud ID|Reader on a Mac|Grok Bot|Not connected*" && (page.__scriptKey ?? "").length >= 16 && JSON.parse(copiedManifest).oauthScopes.every((x) => x.endsWith(".readonly")), ways.join(" | ") + " | key " + (page.__scriptKey ?? "").length + " characters");
+  check("Settings offers the ways side by side; the script way hands over a script with its own key, and a read-only settings file", ways.join("|") === "Composio · Recommended*|Your own script|Google Cloud ID|Reader on a Mac|Not connected" && (page.__scriptKey ?? "").length >= 16 && JSON.parse(copiedManifest).oauthScopes.every((x) => x.endsWith(".readonly")), ways.join(" | ") + " | key " + (page.__scriptKey ?? "").length + " characters");
   await page.type('.connect input[aria-label="script address"]', "https://script.google.com/home"); await wait(200);
   const wrongUrl = await page.evaluate(() => document.querySelector(".connect .problem")?.textContent ?? "");
   await page.evaluate(() => document.querySelector('.connect input[aria-label="script address"]').select()); await page.keyboard.press("Backspace");
@@ -81,10 +81,10 @@ export default async function (page, shot) {
   check("mail, assignments, announcements and events appear", st.kinds.email === 3 && st.kinds.assignment === 4 && st.kinds.announcement === 1 && st.kinds.event === 2, JSON.stringify(st.kinds));
   check("they are filed with no input", st.w1.includes("course/biology-p3") && st.m1.includes("kind/email"), `lab report: ${st.w1.join(", ")} | microscope mail: ${st.m1.join(", ")} | essay mail: ${st.m2.join(", ")}`);
   check("turned in at Classroom shows as done; the top bar says when it synced", st.done === "1" && /Synced/.test(st.top ?? ""), st.top);
-  check("every call carried the pass and was a read or a write to its own Drive", asked.length > 10 && asked.every((a) => a.endsWith("auth:Bearer fake-pass") && (a.startsWith("GET ") || /^POST www\.googleapis\.com\/(upload\/)?drive\/v3\/files /.test(a))), `${asked.length} calls, ${asked.filter((a) => a.startsWith("POST")).length} Drive writes`);
+  check("every call carried the pass and was a read or a write to its own Drive", asked.length > 0 && asked.every((a) => a.endsWith("auth:Bearer fake-pass") && (a.startsWith("GET ") || /^POST www\.googleapis\.com\/(upload\/)?drive\/v3\/files /.test(a))), `${asked.length} calls, ${asked.filter((a) => a.startsWith("POST")).length} Drive writes`);
   const drive = [...g.files.values()].map((f) => f.name.replace(/-[a-z0-9]+-[a-z0-9]+\.json$/, "-*.json"));
   const seg = [...g.files.values()].find((f) => f.name.startsWith("events-"));
-  check("the event log is mirrored to a moreganize folder in Drive", drive.includes("moreganize") && !!seg && JSON.parse(seg.body).length > 20, drive.join(", ") + (seg ? `; ${JSON.parse(seg.body).length} events` : ""));
+  check("school sync does not upload a board to Drive", !seg && !drive.length, drive.join(", "));
   // Due
   await click("due"); await wait(400);
   const due = await page.evaluate(() => document.querySelector(".panel.left").innerText.replace(/\n+/g, " | "));

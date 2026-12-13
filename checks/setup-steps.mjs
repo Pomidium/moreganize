@@ -54,7 +54,7 @@ export default async function (page, shot) {
   // 2. the AI key: typed is not working
   await openSettings();
   await page.select(".sheet select.field", "openai");
-  await fill('.sheet input[placeholder="a small, fast model is enough"]', "small-model");
+  await fill('.sheet input[aria-label="Strong model"]', "small-model");
   await page.evaluate(() => { const m = window.moreganize; m.saveSettings({ ...m.settings(), baseUrl: "https://ai.test/v1" }); }); // the stand-in's address
   await press(".sheet button", "Close"); await openSettings();
   const noKey = await list();

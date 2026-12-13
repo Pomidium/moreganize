@@ -1,0 +1,66 @@
+// Timers are milliseconds. Zero means do not schedule anything. A failed
+// remote exchange slows retries but must never disable the local save timer.
+function saveDelay(writable: Bool, dirty: Bool, busy: Bool, failed: Bool) -> UInt32
+    ensures (result == 0 or result == 2500) and ((result > 0) == (writable and dirty and busy == false and failed == false))
+    terminates
+{
+    if writable and dirty and busy == false and failed == false { return 2500 }
+    0
+}
+
+function syncDelay(linked: Bool, busy: Bool, failed: Bool, retry: Bool, dirty: Bool) -> UInt32
+    ensures (result <= 30000) and ((result == 0) == (linked == false or busy or failed)) and (retry == false or result == 0 or result == 30000)
+    terminates
+{
+    if linked == false or busy or failed { return 0 }
+    if retry { return 30000 }
+    if dirty { return 3200 }
+    20000
+}
+
+enum Backup { Working, Failure, Browser, Portable, Pending, Local, Paused, Synced, Sending }
+function backupState(busy: Bool, failed: Bool, account: Bool, writable: Bool, dirty: Bool, linked: Bool, retry: Bool, current: Bool) -> Backup
+    ensures match result {
+        Working => busy,
+        Failure => busy == false and failed,
+        Browser => account == false,
+        Portable => account and writable == false,
+        Pending => writable and dirty,
+        Local => dirty == false and linked == false,
+        Paused => linked and retry,
+        Synced => account and writable and dirty == false and linked and retry == false and current and failed == false and busy == false,
+        Sending => linked and current == false,
+    }
+    terminates
+{
+    if busy { return Backup.Working }
+    if failed { return Backup.Failure }
+    if account == false { return Backup.Browser }
+    if writable == false { return Backup.Portable }
+    if dirty { return Backup.Pending }
+    if linked == false { return Backup.Local }
+    if retry { return Backup.Paused }
+    if current { return Backup.Synced }
+    Backup.Sending
+}
+
+// Choose a clock above everything received before allocating the next local ID.
+function observedClock(initial: UInt64, incoming: &Slice<UInt64>) -> UInt64
+    effects { read(incoming) }
+    ensures result >= initial
+    terminates
+{
+    let mutable latest = initial
+    let mutable i: UnsignedWord = 0
+    while i < incoming.len
+        invariant i <= incoming.len and latest >= initial
+        decreases to_natural(incoming.len) - to_natural(i)
+    {
+        let stamp = incoming[i]
+        if stamp > latest {
+            latest = stamp
+        }
+        i = i + 1
+    }
+    latest
+}

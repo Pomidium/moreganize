@@ -1,6 +1,6 @@
 // The whiteboard. Cards are drawn from the state and their moves are written back as events.
 // Ink is events too: each stroke or shape is a field `ink:<its id>` on the board, so drawings sync and merge like everything else.
-import { useEffect, useRef, useState, type ReactNode, type ReactElement } from "react";
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from "react";
 import { Excalidraw, exportToBlob, CaptureUpdateAction, MainMenu } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import "@excalidraw/excalidraw/index.css";
@@ -25,7 +25,7 @@ function toBlob(dataURL: string): Blob {
 }
 const toDataURL = (b: Blob) => new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsDataURL(b); });
 export type Picked = { node?: string; ink: string[] };
-export type BoardHandle = { focus(ids: string[]): void; inkImage(ids: string[]): Promise<string | null> };
+export type BoardHandle = { draw(): void; focus(ids: string[]): void; inkImage(ids: string[]): Promise<string | null> };
 
 const mine = (e: El) => !!(e.customData?.node || e.customData?.heading);
 
@@ -41,7 +41,7 @@ function dots(el: HTMLElement | null, scrollX: number, scrollY: number, zoom: nu
   el.style.backgroundPosition = `${scrollX * zoom - gap / 2}px ${scrollY * zoom - gap / 2}px`;
 }
 
-export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; top: ReactElement | null; menu: ReactNode; grid?: boolean }) {
+export function Board(props: { board: string; state: State; onPick(p: Picked): void; handle(h: BoardHandle): void; menu: ReactNode; paper: import("./agent.ts").Paper }) {
   const { board, state } = props;
   const [ink, setInk] = useState<{ board: string; elements: unknown[]; files: Record<string, unknown> } | null>(null);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
@@ -67,11 +67,12 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       if (typeof old === "string") {
         try {
           const saved = JSON.parse(old) as { elements?: El[]; files?: Record<string, { dataURL: string }> };
-          const ops = (saved.elements ?? []).filter((e) => !e.isDeleted).map((e) => ({ op: "set" as const, node: board, field: INK + e.id, value: JSON.stringify(e) }));
+          if (!Array.isArray(saved.elements)) throw Error("Missing drawing elements");
+          const ops = saved.elements.filter((e) => !e.isDeleted).map((e) => ({ op: "set" as const, node: board, field: INK + e.id, value: JSON.stringify(e) }));
           for (const [id, f] of Object.entries(saved.files ?? {})) await putBlob("inkfile:" + id, toBlob(f.dataURL));
-          if (ops.length) commit("user", ops);
-        } catch { /* a broken save is dropped */ }
-        await dropBlob(INK + board);
+          const replacements = ops.length ? commit("user", ops) : [];
+          await dropBlob(INK + board, replacements);
+        } catch (error) { console.error("Could not migrate the original drawing", error); }
       }
       if (!live) return;
       const elements: El[] = [];
@@ -151,7 +152,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       if (inkSig.current.get(e.id) === sigOf(e)) continue;
       const body = bodyOf(e);
       inkSig.current.set(e.id, sigOf(e));
-      if (inkBody.current.get(e.id) === body) continue; // only renumbered by the canvas: nothing the user did
+      if (inkRaw.current.get(e.id) && inkBody.current.get(e.id) === body) continue; // only renumbered by the canvas: nothing the user did
       inkBody.current.set(e.id, body);
       const value = JSON.stringify(e);
       inkSig.current.set(e.id, sigOf(e)); inkRaw.current.set(e.id, value);
@@ -165,6 +166,13 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
     if (alive) for (const [id, sig] of inkSig.current) if (sig && !seen.has(id)) { inkSig.current.set(id, ""); inkRaw.current.set(id, ""); ops.push({ op: "set", node: board, field: INK + id, value: "" }); }
     if (ops.length) commit("user", ops);
   };
+  // Board is keyed by page. Flush the outgoing scene while its canvas still exists,
+  // even when a page turn or Graph wins the race with the pointer-up timer.
+  useLayoutEffect(() => () => {
+    window.clearTimeout(timer.current);
+    settle();
+    api.current = null;
+  }, [ink]);
   // leaving the page (closing, switching apps, turning the iPad off): write what is on the board now, not in half a second
   const settleRef = useRef(settle);
   settleRef.current = settle;
@@ -220,11 +228,11 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 
   if (!ink || ink.board !== board) return null;
   return (
-    <div ref={wrap} className={"dots" + (props.grid ? " off" : "")} style={{ height: "100%" }}>
+    <div ref={wrap} className={"dots paper-" + props.paper} style={{ height: "100%" }}>
     <Excalidraw
       key={board}
       theme="dark"
-      gridModeEnabled={props.grid ? true : undefined}
+      gridModeEnabled={false}
       excalidrawAPI={(a) => {
         api.current = a;
         window.setTimeout(() => { const st = a.getAppState(); dots(wrap.current, st.scrollX, st.scrollY, st.zoom.value); }, 0);
@@ -234,6 +242,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
           return { x: Math.round(-s.scrollX + s.width / 2 / s.zoom.value), y: Math.round(-s.scrollY + s.height / 2 / s.zoom.value) };
         });
         props.handle({
+          draw() { a.setActiveTool({ type: "freedraw" }); },
           focus(ids) {
             window.setTimeout(() => {
               const els = a.getSceneElements().filter((e) => ids.includes((e as unknown as El).customData?.node ?? ""));
@@ -262,7 +271,6 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
       onChange={onChange as never}
       onScrollChange={(x, y, zoom) => dots(wrap.current, x, y, zoom.value)}
       UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false, toggleTheme: false, changeViewBackgroundColor: false, saveAsImage: true, clearCanvas: false } }}
-      renderTopRightUI={() => props.top}
     >
       <MainMenu>{props.menu}<MainMenu.Separator /><MainMenu.DefaultItems.SaveAsImage /><MainMenu.DefaultItems.Help /></MainMenu>
     </Excalidraw>
@@ -271,7 +279,7 @@ export function Board(props: { board: string; state: State; onPick(p: Picked): v
 }
 
 /** The graph of tags: read-only, drawn fresh from the state each time it is opened. */
-export function Graph(props: { state: State; onPick(node: string): void; top: ReactElement | null }) {
+export function Graph(props: { state: State; onPick(node: string): void }) {
   const [elements] = useState(() => build(graph(props.state,now().associations?.matches)));
   const wrap = useRef<HTMLDivElement>(null);
   return (
@@ -286,7 +294,6 @@ export function Graph(props: { state: State; onPick(node: string): void; top: Re
         const node = els.find((e) => e.id === id)?.customData?.node;
         if (node) props.onPick(node);
       }) as never}
-      renderTopRightUI={() => props.top}
     />
     </div>
   );

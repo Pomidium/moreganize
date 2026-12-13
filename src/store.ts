@@ -1,12 +1,15 @@
+import { unseen } from '../kernel/rows.ts';
+import { observedClock } from '../kernel/policy.generated.ts';
+import { migrate, pairing, selectedWay } from "./sources/composio.ts";
 import type { Sample } from "../kernel/semantic.ts";
 import type { Associations, Review } from "../kernel/learn.ts";
 // The one place the event set lives while the app runs, and where it is kept on the device.
-import { appendEvents, recover } from "./alabaster.ts";
+import { appendEvents, recover, mergeDatabase } from "./alabaster.ts";
 export { putBlob, getBlob, blobKeys, dropBlob, exportDatabase } from "./alabaster.ts";
 import { useSyncExternalStore } from "react";
 import { materialize, type Actor, type Event, type Log, type Op, type State } from "../kernel/log.ts";
 import { buildIndex, type Index } from "../kernel/find.ts";
-import type { Settings } from "./providers.ts";
+import { modelFor, type Settings, type Tier } from "./providers.ts";
 import { request as gated } from "./gate.ts";
 import { address } from "./sources/reader.ts";
 import { keySig, type KeyCheck } from "./setup.ts";
@@ -91,7 +94,7 @@ function schedule() {
     };
     const s = snapshot.state;
     const fields = new Map([...s.fields].map(([id,f]) => [id,new Map([...f].filter(([k]) => k.startsWith('dismiss:') || ['about','aboutOverride','title','modelAsk','ask'].includes(k)))]));
-    worker.postMessage({state:{...s,fields,edges:[]},semantic:semanticEnabled()});
+    worker.postMessage({state:{...s,fields,edges:s.edges.filter(e=>e.label==='page-of' || e.label==='attached-to')},semantic:semanticEnabled()});
   }, 350);
 }
 // Do not announce sync completion or mirror the log halfway through a filing pass.
@@ -115,7 +118,7 @@ function changed(events?: Event[]) {
   if (!events || events.some(e => {
     if (e.batch?.startsWith('learn:')) return false;
     if (e.op === 'set') return e.field.startsWith('dismiss:') || ['title','about','modelAsk'].includes(e.field);
-    return ['add','tag','untag','revert'].includes(e.op);
+    return ['add','tag','untag','link','unlink','revert'].includes(e.op);
   })) schedule();
   snapshot = fresh(snapshot.version + 1);
   for (const l of listeners) l();
@@ -147,7 +150,7 @@ export async function load(): Promise<void> {
   const all = await recover(pending);
   for (const [key, text] of journal) if (localStorage.getItem(key) === text) localStorage.removeItem(key);
   log = new Map(all.map((e) => [e.id, e]));
-  for (const e of log.values()) if (e.stamp[0] > counter) counter = e.stamp[0];
+  counter = observedClock(counter,all.map(e=>e.stamp[0]));
   changed();
 }
 
@@ -165,12 +168,15 @@ export function commit(actor: Actor, ops: Op[], batch?: string): Event[] {
 }
 
 /** Take in events from another device or account (law 1: union). Returns how many were new. */
-export function mergeIn(events: Event[]): number {
-  const add = events.filter((e) => !log.has(e.id));
+export function mergeIn(events: Event[]): number { return accept(events, true); }
+export async function restoreAccount(bytes: Uint8Array) { return accept(await mergeDatabase(bytes), false); }
+function accept(events: Event[], persist: boolean): number {
+  const add = unseen(events,e=>e.id,log);
   if (!add.length) return 0;
   log = new Map(log);
-  for (const e of add) { log.set(e.id, e); if (e.stamp[0] > counter) counter = e.stamp[0]; }
-  keep(add);
+  for (const e of add) log.set(e.id,e);
+  counter = observedClock(counter,add.map(e=>e.stamp[0]));
+  if (persist) keep(add);
   changed();
   return add.length;
 }
@@ -183,18 +189,24 @@ export function useStore() {
 // Settings stay on this device and are never synced: they hold the key.
 const DEFAULTS: Settings = { provider: "radius", baseUrl: "https://radius.pi.dev/v1", key: "", model: "claude-haiku-5-5", googleClientId: "" };
 export function settings(): Settings {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("mg.settings") ?? "{}") }; } catch { return DEFAULTS; }
+  try { return migrate({ ...DEFAULTS, ...JSON.parse(localStorage.getItem("mg.settings") ?? "{}") }); } catch { return DEFAULTS; }
 }
 export function saveSettings(s: Settings) { localStorage.setItem("mg.settings", JSON.stringify(s)); }
 /** The app's way out: every module asks through this. */
-export const request = (url: string, init?: RequestInit) => gated(modelHost(), url, init, settings().googleWay === "reader" ? address(settings().googleReader ?? "") : settings().googleScript ?? "");
+export const request = (url: string, init?: RequestInit) => {
+  const s=settings(), mode=selectedWay(s);
+  const target=mode==="composio" ? pairing(s.composioCode)?.url : mode==="reader" ? address(s.googleReader??"") : s.googleScript;
+  return gated(modelHost(),url,init,target??"");
+};
 export const modelHost = () => { try { return new URL(settings().baseUrl).host; } catch { return ""; } };
 
 // What the AI provider last said to the key, for the setup checklist. An answer ticks it; a refusal (the provider's own
 // 4xx, not a busy or broken provider, and not a lost network) marks it. Kept with the settings asked with, never the key.
-export const keyCheck = (): KeyCheck | null => { try { return JSON.parse(localStorage.getItem("mg.key.check") ?? "null"); } catch { return null; } };
-export async function tried<T>(s: Settings, asking: Promise<T>): Promise<T> {
-  const keep = (ok: boolean, note: string) => { const was = keyCheck(), sig = keySig(s); if (!was || was.sig !== sig || was.ok !== ok || was.note !== note) localStorage.setItem("mg.key.check", JSON.stringify({ sig, ok, note })); };
+const checkName = (tier: Tier) => tier === "fast" ? "mg.fast.check" : "mg.key.check";
+export const keyCheck = (tier: Tier = "strong"): KeyCheck | null => { try { return JSON.parse(localStorage.getItem(checkName(tier)) ?? "null"); } catch { return null; } };
+export async function tried<T>(s: Settings, asking: Promise<T>, requested: Tier = "strong"): Promise<T> {
+  const tier = requested === "fast" && s.fastModel ? "fast" : "strong";
+  const keep = (ok: boolean, note: string) => { const was = keyCheck(tier), sig = keySig(modelFor(s,tier)); if (!was || was.sig !== sig || was.ok !== ok || was.note !== note) localStorage.setItem(checkName(tier), JSON.stringify({ sig, ok, note })); };
   try { const r = await asking; keep(true, ""); return r; }
   catch (e) {
     const m = /^The AI provider answered (4\d\d): ([\s\S]*)/.exec(e instanceof Error ? e.message : "");
@@ -208,3 +220,11 @@ export async function tried<T>(s: Settings, asking: Promise<T>): Promise<T> {
 }
 
 export const field = (s: State, node: string, name: string) => s.fields.get(node)?.get(name);
+
+/** A sync cursor must never move ahead of the actual persisted board. */
+export async function receiveEvents(events: Event[]) {
+  const fresh = unseen(events,e=>e.id,log);
+  if (!fresh.length) return 0;
+  await appendEvents(fresh);
+  return accept(fresh, false);
+}

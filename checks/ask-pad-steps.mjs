@@ -1,38 +1,47 @@
+// Chrome can generate Pencil events and insert native text, not run iPadOS Scribble.
 import assert from 'node:assert/strict';
 export default async function(page) {
-  const cdp = await page.createCDPSession();
-  const pen = (type,x,y) => cdp.send('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1,pointerType:'pen',force:0.6});
-  const rect = sel => page.$eval(sel, e => e.getBoundingClientRect().toJSON());
-  const wait = () => new Promise(resolve => setTimeout(resolve,160));
-  const button = '[aria-label="write by hand"]';
-  const tap = async sel => {
-    const r = await rect(sel);
-    for (const action of ['mousePressed','mouseReleased']) await pen(action,r.x+r.width/2,r.y+r.height/2);
-    await wait();
-  };
-  const close = async () => { await page.click('.handpad button:last-child'); await wait(); };
-  const check = async (base) => {
-    const bar = await rect('.ask form'), pad = await rect('.handpad');
-    console.log('Ask bar lift',base.bottom-bar.bottom,'pad',pad.width,pad.height,'gap',bar.top-pad.bottom);
-    assert.equal(base.bottom-bar.bottom,24);
-    assert.ok(pad.bottom < bar.top && pad.top > 100 && pad.height > 230 && pad.width > 680);
-    await page.$eval('.handpad canvas', c => {
-      if (Math.abs(c.width-c.clientWidth*devicePixelRatio)>1 || Math.abs(c.height-c.clientHeight*devicePixelRatio)>1) throw Error('canvas resolution');
-    });
-  };
-  for (const [width,height] of [[1180,820],[820,1180]]) {
-    await page.setViewport({width,height,deviceScaleFactor:2,hasTouch:true}); await wait();
-    const base = await rect('.ask form');
-    await tap('[aria-label="your request"]'); await check(base); await close();
-    assert.equal((await rect('.ask form')).bottom,base.bottom);
-    await tap(button); await check(base); await close();
-    await page.tap(button); await wait();
-    const pad = await rect('.handpad'); assert.equal(pad.height,132);
-    await pen('mousePressed',pad.x+125,pad.y+55);
-    await pen('mouseMoved',pad.x+175,pad.y+85);
-    await pen('mouseReleased',pad.x+175,pad.y+85); await wait();
-    await check(base);
-    assert.ok(await page.$eval('.handpad canvas', c => c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v>0)));
-    await close();
+  page.setDefaultTimeout(5000);
+  const cdp=await page.createCDPSession();
+  const input='.ask input[aria-label="your request"]';
+  const rect=sel=>page.$eval(sel,e=>e.getBoundingClientRect().toJSON());
+  const pause=()=>new Promise(r=>setTimeout(r,160));
+  const clear=()=>page.$eval(input,el=>{el.focus();el.select();document.execCommand('delete');el.blur();});
+  await page.evaluate(()=>{
+    window.cancelled=false;
+    document.addEventListener('pointerdown',e=>{if(e.target.closest('.ask input')) window.cancelled ||= e.defaultPrevented;});
+  });
+  for (const [width,height] of [[1180,820],[820,1180],[507,820],[375,820]]) {
+    await page.setViewport({width,height,deviceScaleFactor:2,hasTouch:true});await pause();
+    const original=await rect(input), button=await rect('.ask .go');
+    assert.equal(original.height,44);
+    await page.$eval(input,el=>{window.original=el;});
+    for(const type of ['mousePressed','mouseReleased']) await cdp.send('Input.dispatchMouseEvent',{
+      type, x:original.left+42,y:original.top+22,button:'left',buttons:type==='mousePressed'?1:0,clickCount:1,pointerType:'pen',force:0.6});
+    await pause();
+    const grown=await rect(input);
+    assert.ok(grown.height>=90 && grown.bottom===original.bottom,JSON.stringify(grown));
+    assert.equal(await page.$('.handpad,[aria-label="write by hand"]'),null);
+    assert.ok(await page.$eval(input,el=>!window.cancelled && document.activeElement===el && el===window.original && el.type==='text'));
+    await cdp.send('Input.insertText',{text:'biology'});
+    assert.equal(await page.$eval(input,e=>e.value),'biology');
+    assert.equal((await rect('.ask .go')).top,button.top);
+    assert.ok(await page.$eval('.ask form',el=>el.scrollWidth<=el.clientWidth+1));
+    await page.$eval(input,el=>el.blur());assert.equal((await rect(input)).height,44);
+    assert.equal(await page.$eval(input,e=>e.value),'biology');
+    await clear(); await page.type(input,'cells');
+    assert.equal((await rect(input)).height,grown.height);
+    await page.keyboard.press('Enter');await page.waitForSelector('.ask .status');
+    await page.click('.ask [aria-label="dismiss"]');await clear();
+    console.log('PASS',width,height,'native field',original.height,'→',grown.height,'→ 44; no pad, native insertion and keyboard submit');
   }
+  await page.type(input,'chemistry');
+  await page.evaluate(()=>{
+    Object.defineProperty(visualViewport,'height',{configurable:true,value:340});
+    Object.defineProperty(visualViewport,'offsetTop',{configurable:true,value:32});
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await pause();const bar=await rect('.ask form');assert.ok(bar.bottom<=372 && bar.top>=32);
+  await page.click('.ask .go');await page.waitForSelector('.ask .status');
+  console.log('PASS software keyboard bounds and submit button');
 }

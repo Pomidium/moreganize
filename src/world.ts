@@ -1,11 +1,14 @@
+import { readScan, SCAN, HANDWRITING } from "../kernel/policy.generated.ts";
 // The World the agent acts in when it runs in the app: the store, the board in front of the user, the user's provider.
 import { contentId, type Node, type Op } from "../kernel/log.ts";
 import { find } from "../kernel/find.ts";
-import { take, rethink, HOME, posField, CARD, type World } from "./agent.ts";
+import { take, rethink, HOME, placeNew, type World } from "./agent.ts";
 import { stampOps } from "./cards.ts";
-import { complete } from "./providers.ts";
+import { complete, tierFor } from "./providers.ts";
 import { commit, now, settings, request, field, putBlob, tried } from "./store.ts";
-import { readPictureSure, readPdf } from "./text.ts";
+import { indexBook, saveBook } from "./books.ts";
+import { fileTitle } from "./pages.ts";
+import { readPictureSure } from "./text.ts";
 import { correction, fileOne } from "../kernel/learn.ts";
 
 let anchor = () => ({ x: 0, y: 0 });
@@ -17,7 +20,7 @@ export const world: World = {
   commit: (actor, ops, batch) => { commit(actor, ops, batch); },
   board: currentBoard,
   anchor: () => anchor(),
-  complete: (ask) => { const s = settings(); return tried(s, complete(ask, s, request)); },
+  complete: (ask) => { const s = settings(); return tried(s, complete(ask, s, request), ask.tier); },
   runExtension,
   clock: () => Date.now(),
   ui: (what, id) => uiHandler(what, id),
@@ -34,14 +37,14 @@ export const setUi = (f: NonNullable<World["ui"]>) => { uiHandler = f; };
 export async function readPage(picture: Blob): Promise<{ text: string; by: "device" | "ai" }> {
   const device = await readPictureSure(picture);
   const realWords = (device.text.match(/[A-Za-z]{3,}/g) ?? []).length;
-  if (!settings().key || (device.sure >= 85 && realWords >= 6)) return { text: device.text, by: "device" };
+  if (!readScan(!!settings().key, Math.max(0, Math.floor(device.sure)), realWords)) return { text: device.text, by: "device" };
   try {
     const bmp = await createImageBitmap(picture);
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
     const reply = await world.complete({
-      system: "Copy out the words on this page exactly as they are written, line by line. Do not answer, solve, correct, complete, summarise or comment on anything. Write [?] for a word you cannot read. If the page has no words, reply with nothing at all.",
+      tier: tierFor(SCAN), system: "Copy out the words on this page exactly as they are written, line by line. Do not answer, solve, correct, complete, summarise or comment on anything. Write [?] for a word you cannot read. If the page has no words, reply with nothing at all.",
       tools: [], messages: [{ role: "user", text: "Copy out this page.", image: { data: c.toDataURL("image/jpeg", 0.8).split(",")[1], mime: "image/jpeg" } }], maxTokens: 2000,
     });
     const text = reply.text.trim();
@@ -51,12 +54,14 @@ export async function readPage(picture: Blob): Promise<{ text: string; by: "devi
 }
 
 /** The user says what a thing is (typed, or written with the Pencil into the field): it is renamed, findable by those words, and filed again by them. */
-export function describe(id: string, about: string): void {
+export function describe(id: string, about: string): string | undefined {
   const ops = correction(now().state, id, about);
   if (!ops.length) return;
-  commit("user", ops);
+  const batch = "reorg:" + crypto.randomUUID();
+  commit("user", ops, batch);
   const add = fileOne(now().state, id);
-  if (add.length) commit("agent", add, "sort:" + crypto.randomUUID());
+  if (add.length) commit("agent", add, batch);
+  return batch;
 }
 
 let reorgs = 0;
@@ -69,7 +74,7 @@ export function userFiled(id: string): { moved: number; batch: string } {
 /** Handwriting from the ask bar's pad, turned into the text of a request. Needs an AI key; nothing is answered, only read. */
 export async function readWriting(pngBase64: string): Promise<string> {
   const reply = await world.complete({
-    system: "Copy out the handwritten words in this picture exactly, as one line of plain text. Do not answer, act on, correct or comment on them. If nothing can be read, reply with nothing at all.",
+    tier: tierFor(HANDWRITING), system: "Copy out the handwritten words in this picture exactly, as one line of plain text. Do not answer, act on, correct or comment on them. If nothing can be read, reply with nothing at all.",
     tools: [], messages: [{ role: "user", text: "Copy out the writing.", image: { data: pngBase64, mime: "image/png" } }], maxTokens: 300,
   });
   return reply.text.replace(/\s+/g, " ").trim();
@@ -129,57 +134,62 @@ async function hashBytes(data: ArrayBuffer): Promise<string> {
   return [...new Uint8Array(h)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-let dropped = 0;
 /** Store a thing, sort it, and put its card where the user is looking. */
 export async function bring(node: Node, blob?: Blob): Promise<string> {
   const known = now().state.nodes.has(node.id);
   if (blob) await putBlob(node.id, blob);
   if (!known) await take(world, node);
-  const s = now().state;
-  if (!field(s, node.id, posField(currentBoard()))) {
-    const a = anchor();
-    const k = dropped++ % 12;
-    commit("user", [{ op: "set", node: node.id, field: posField(currentBoard()), value: `${Math.round(a.x - CARD.w / 2 + (k % 4) * 26)},${Math.round(a.y - CARD.h / 2 + k * 22)}` }]);
-  }
+  const ops = placeNew(world, [node.id]);
+  if (ops.length) commit("user", ops);
   return node.id;
 }
 
 /** A file the user picked or dropped: any file, pictures included. Pictures and PDFs are read so that they can be found by their words. */
-export async function bringFile(file: File, about = ""): Promise<string> {
+export async function bringFile(file: File, about = "", progress?: (done:number,total:number)=>void): Promise<string> {
   const bytes = await file.arrayBuffer();
   const isText = /^text\/|json|csv|markdown/.test(file.type) || /\.(txt|md|csv|json)$/i.test(file.name);
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   const isPicture = file.type.startsWith("image/");
   const id = isText ? await contentId("file", file.name, new TextDecoder().decode(bytes).slice(0, 200_000)) : await hashBytes(bytes);
-  const title = file.name.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ");
   const meta: Record<string, string> = { name: file.name, type: file.type || "application/octet-stream" };
   let text = "";
   if (!now().state.nodes.has(id)) {
     if (isText) text = new TextDecoder().decode(bytes).slice(0, 200_000);
-    else if (isPdf) text = (await readPdf(bytes.slice(0)).catch(() => "")).slice(0, 200_000);
+    else if (isPdf) {
+      const book = await indexBook(id,bytes,progress).catch(() => undefined);
+      if (book) {
+        meta.pages = String(book.pages.length);
+        text = book.pages.join("\n\n").slice(0,200_000);
+      } else meta.index = "Could not index this PDF. Check that it is unlocked.";
+    }
     else if (isPicture) { const r = await readPage(file); text = r.text; if (r.by === "ai") meta.read = "by your AI provider"; }
   }
   if (about.trim()) meta.about = about.trim().slice(0, 500);
   const had = now().state.nodes.has(id);
-  await bring({ id, kind: "file", title: meta.about ? (meta.about.length > 60 ? meta.about.slice(0, 59) + "…" : meta.about) : title, text, meta }, file);
+  await bring({ id, kind: "file", title: meta.about ? (meta.about.length > 60 ? meta.about.slice(0, 59) + "…" : meta.about) : fileTitle(file.name,text), text, meta }, file);
   if (had && about.trim()) describe(id, about); // already here: what was just said about it is added
   return id;
 }
 
-/** A scanned page: its picture is kept, its words are read, and it is filed like anything else. */
-export async function bringScan(page: Blob, number: number, of: number, first?: string, about = ""): Promise<string> {
-  const id = await hashBytes(await page.arrayBuffer());
+/** Save the entire scan once, after every page has been processed. */
+export async function bringScan(file: Blob, pages: Awaited<ReturnType<typeof readPage>>[], about: string) {
+  const id = await hashBytes(await file.arrayBuffer());
   const known = now().state.nodes.has(id);
-  const read = known ? { text: "", by: "device" as const } : await readPage(page);
-  const line = read.text.split("\n").map((l) => l.trim()).find((l) => (l.match(/[A-Za-z]/g) ?? []).length >= 4);
+  const texts = pages.map(p=>p.text);
+  const text = texts.join("\n\n").slice(0,200_000);
+  const line = text.split("\n").map(l=>l.trim()).find(l=>(l.match(/[A-Za-z]/g) ?? []).length >= 4);
   const day = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  const said = about.trim().slice(0, 500);
-  const title = (said ? (said.length > 60 ? said.slice(0, 59) + "…" : said) : line ? line.slice(0, 60) : "Scan " + day) + (of > 1 ? ` (${number}/${of})` : "");
-  const meta: Record<string, string> = { type: page.type, scanned: new Date().toISOString().slice(0, 10) };
+  const said = about.trim().slice(0,500);
+  const title = (said || line || "Scan " + day).slice(0,60);
+  const meta: Record<string,string> = {type:file.type, scanned:new Date().toISOString().slice(0,10)};
   if (said) meta.about = said;
-  if (read.by === "ai") meta.read = "by your AI provider";
-  await bring({ id, kind: "scan", title, text: read.text, meta }, page);
-  if (known && said) describe(id, said);
-  if (first && first !== id) commit("source", [{ op: "link", from: id, label: "page-of", to: first }]);
+  if (pages.some(p=>p.by === "ai")) meta.read = "by your AI provider";
+  if (file.type === "application/pdf") {
+    meta.name = title.replace(/[\\/:*?"<>|]/g,"-").replace(/\.pdf$/i,"") + ".pdf";
+    meta.pages = String(pages.length);
+    await saveBook(id,{pages:texts,labels:null,pending:texts.flatMap((t,i)=>t.trim()?[]:[i+1])}).catch(()=>{});
+  }
+  await bring({id,kind:"scan",title,text,meta},file);
+  if (known && said) describe(id,said);
   return id;
 }

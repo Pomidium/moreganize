@@ -1,3 +1,5 @@
+import { removeGuess, preserveModelTag, groupQuestion } from "./policy.generated.ts";
+import { linkedCourses } from "./chain.ts";
 import { aboutOf } from './find.ts';
 import { pair, type State, type Op, type Node } from './log.ts';
 import { createSorter, related, sortNode, type Related, type Proposal } from './sort.ts';
@@ -42,30 +44,33 @@ export function review(s: State): Review {
   for (const [id, ts] of s.tags) tags.set(id, new Set([...ts].filter(t => !s.automatic.has(pair(id,t)) || s.userTagged.has(pair(id,t)))));
   const base = { ...s, nodes, tags };
   const sort = createSorter(base);
+  const linked = linkedCourses(base);
   const reasons = new Map<string,Proposal>();
   const questions: Associations['questions'] = new Map();
   const groups = new Map<string, {tag:string; ids:string[]}>();
   for (const [id,n] of nodes) {
-    const {apply,ask} = sort(n);
+    const {apply: proposals,ask} = sort(n);
+    const course = linked.get(id);
+    const apply = course ? [...proposals.filter(p=>!p.tag.startsWith('course/')), course] : proposals;
     for (const p of apply) {
       reasons.set(pair(id,p.tag),p);
       if (!s.tags.get(id)?.has(p.tag)) ops.push(filing(s,n,p.tag));
     }
+    const hasCourse = [...apply.map(p=>p.tag), ...tags.get(id) ?? []].some(a=>a.startsWith('course/'));
     for (const t of s.tags.get(id) ?? []) {
       // Keep a model-only choice until a stronger course or user correction replaces it.
-      if (s.modelTags.has(pair(id,t)) && !reasons.has(pair(id,t)) &&
-        !(t.startsWith('course/') && [...apply.map(p=>p.tag), ...tags.get(id) ?? []].some(a=>a.startsWith('course/')))) {
+      if (preserveModelTag(s.modelTags.has(pair(id,t)),reasons.has(pair(id,t)),t.startsWith('course/'),hasCourse)) {
         reasons.set(pair(id,t),{node:id,tag:t,why:'AI suggestion',sure:0});
       }
       const key = pair(id,t), removes = s.automatic.get(key);
-      if (removes && !s.userTagged.has(key) && !reasons.has(key)) ops.push({op:'untag',node:id,tag:t,removes});
+      if (removes && removeGuess(!!removes, s.userTagged.has(key), reasons.has(key))) ops.push({op:'untag',node:id,tag:t,removes});
     }
     const candidates = ask.filter(p => !reasons.has(pair(id,p.tag)) && !apply.some(a => a.tag.startsWith('course/') && p.tag.startsWith('course/')));
     for (const p of candidates) reasons.set(pair(id,p.tag),p);
-    const stored = aboutOf(s,n) ? [] : (s.fields.get(id)?.get('modelAsk') ?? '').split(' ');
+    const stored = aboutOf(s,n) ? [] : (s.fields.get(id)?.get('modelAsk') ?? '').split(' ').filter(t=>!course || !t.startsWith('course/'));
     for (const tag of [...new Set([...candidates.map(p=>p.tag), ...stored])].filter(t => t && !s.userUntagged.has(pair(id,t)) && !tags.get(id)?.has(t) && !apply.some(p=>p.tag===t)).slice(0,2)) {
       const sender = n.meta.sender?.trim().toLowerCase();
-      const key = pair(sender && !aboutOf(s,n) && tag.startsWith('course/') && candidates.length===1 ? 'from:'+sender : 'id:'+id,tag);
+      const key = pair(groupQuestion(!!sender,!!aboutOf(s,n),tag.startsWith('course/'),candidates.length) ? 'from:'+sender : 'id:'+id,tag);
       const group = groups.get(key) ?? {tag, ids:[]};
       group.ids.push(id); groups.set(key,group);
     }

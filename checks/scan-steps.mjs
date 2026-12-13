@@ -44,7 +44,7 @@ export default async function (page, shot) {
   const worst = Math.max(...found.map((p, i) => Math.hypot(p[0] - made.truth[i][0], p[1] - made.truth[i][1])));
   const label = await page.evaluate(() => document.querySelector(".scanner header .label").textContent);
   check("the page's corners are found on their own", /Page found/.test(label) && worst < 25, `worst corner off by ${worst.toFixed(0)} px of ${made.W}x${made.H}; ${tFound} ms incl. loading`);
-  await page.waitForSelector(".scanner .flat", { timeout: 15000 }); await wait(300);
+  await page.waitForSelector(".scanner img.flat", { timeout: 15000 }); await wait(300);
   await shot("s2-corners");
   // drag a corner away and back, as a finger would
   const h0 = await page.evaluate(() => { const b = document.querySelector('.scanner .handle[data-corner="0"]').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });

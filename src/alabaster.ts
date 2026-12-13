@@ -114,7 +114,11 @@ export const putBlob = (id: string, value: Blob | string) => queued(async () => 
   const item = await blobItem(id, value);
   await write((db) => insert(db, item, true));
 });
-export const dropBlob = (id: string) => queued(() => write((db) => {
+export const dropBlob = (id: string, replacements: Event[] = []) => queued(() => write((db) => {
+  // Queue order alone doesn't guarantee that a previous write succeeded.
+  for (const e of replacements) {
+    if (!rows(db, "SELECT 1 FROM items WHERE path=?", [eventPath(e.id)]).length) throw Error("Drawing migration not saved");
+  }
   const path = blobPath(id);
   db.run("INSERT INTO log SELECT ?, 'removed', id, path FROM items WHERE path=?", [Date.now() / 1000, path]);
   db.run("DELETE FROM items WHERE path=?", [path]);
@@ -133,4 +137,23 @@ export const exportDatabase = () => queued(async () => {
   const bytes = await get<Uint8Array<ArrayBuffer>>(file, files);
   if (!bytes) throw Error("No Moreganize database");
   return new Blob([bytes], { type: "application/vnd.sqlite3" });
+});
+
+// Import a decrypted snapshot without replacing any existing work. Commit files and
+// events together before exposing the changes to the live board.
+export const mergeDatabase = (bytes: Uint8Array) => queued(async () => {
+  const source = open(await engine, bytes);
+  try {
+    const events = rows(source,"SELECT body FROM items WHERE kind='event'").map(([body]) => JSON.parse(String(body)) as Event);
+    const files = rows(source,"SELECT body,data FROM items JOIN blobs ON item=id WHERE kind='blob'");
+    const incoming: Item[] = await Promise.all(events.map(eventItem));
+    for (const [body, data] of files) {
+      const meta = JSON.parse(String(body));
+      const bytes = unzlibSync(data as Uint8Array);
+      const value = meta.form === 'string' ? new TextDecoder().decode(bytes) : meta.form === 'file' ? new File([bytes],meta.name,meta) : new Blob([bytes],meta);
+      incoming.push(await blobItem(meta.id,value));
+    }
+    await write(db => { for (const item of incoming) insert(db,item); });
+    return events;
+  } finally { source.close(); }
 });

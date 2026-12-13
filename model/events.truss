@@ -1,0 +1,120 @@
+// The storage adapter interns string keys into dense integer slots. Zero is
+// reserved for absent batch / register; winning event positions are one based.
+const ADD: UInt8 = 1
+const SET: UInt8 = 2
+const TAG: UInt8 = 3
+const UNTAG: UInt8 = 4
+const LINK: UInt8 = 5
+const UNLINK: UInt8 = 6
+const REVERT: UInt8 = 7
+
+// Union in encounter order. Start with a zeroed bitmap, mark each ID once.
+function unionRows(keys: &Slice<UnsignedWord>, seen: &mutable Slice<UInt8>, rows: &mutable Slice<UnsignedWord>) -> UnsignedWord
+    effects { read(keys), read(seen), write(seen), write(rows) }
+    requires rows.len >= keys.len
+    ensures result <= keys.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    let mutable used: UnsignedWord = 0
+    while i < keys.len
+        invariant i <= keys.len and used <= i
+        decreases to_natural(keys.len) - to_natural(i)
+    {
+        let key = keys[i]
+        if key < seen.len and seen[key] == 0 {
+            seen[key] = 1
+            rows[used] = i
+            used = used + 1
+        }
+        i = i + 1
+    }
+    used
+}
+
+// Reversion applies to a whole batch, even if the undo arrived before its edits.
+function activeRows(kinds: &Slice<UInt8>, batches: &Slice<UnsignedWord>, revoked: &mutable Slice<UInt8>, active: &mutable Slice<UInt8>) -> UnsignedWord
+    effects { read(kinds), read(batches), read(revoked), write(revoked), write(active) }
+    requires kinds.len == batches.len and kinds.len == active.len
+    ensures result <= kinds.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    while i < kinds.len
+        invariant i <= kinds.len
+        decreases to_natural(kinds.len) - to_natural(i)
+    {
+        let batch = batches[i]
+        if kinds[i] == REVERT and batch < revoked.len {
+            revoked[batch] = 1
+        }
+        i = i + 1
+    }
+    i = 0
+    let mutable count: UnsignedWord = 0
+    while i < kinds.len
+        invariant i <= kinds.len and count <= i
+        decreases to_natural(kinds.len) - to_natural(i)
+    {
+        let batch = batches[i]
+        active[i] = 0
+        if batch == 0 or (batch < revoked.len and revoked[batch] == 0) {
+            active[i] = 1
+            count = count + 1
+        }
+        i = i + 1
+    }
+    count
+}
+
+// Only remove observed tag/link IDs, never a concurrent addition.
+function tombstones(owners: &Slice<UnsignedWord>, targets: &Slice<UnsignedWord>, active: &Slice<UInt8>, removed: &mutable Slice<UInt8>) -> UnsignedWord
+    effects { read(owners), read(targets), read(active), write(removed) }
+    requires owners.len == targets.len
+    ensures result == owners.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    while i < owners.len
+        invariant i <= owners.len
+        decreases to_natural(owners.len) - to_natural(i)
+    {
+        let owner = owners[i]
+        let target = targets[i]
+        if owner < active.len and active[owner] != 0 and target < removed.len {
+            removed[target] = 1
+        }
+        i = i + 1
+    }
+    i
+}
+
+// Nodes and fields use independent last-writer registers. Device rank is the
+// tie-breaker for concurrent writes with the same logical clock.
+function registers(keys: &Slice<UnsignedWord>, clocks: &Slice<UInt64>, devices: &Slice<UnsignedWord>, active: &Slice<UInt8>, winners: &mutable Slice<UnsignedWord>) -> UnsignedWord
+    effects { read(keys), read(clocks), read(devices), read(active), read(winners), write(winners) }
+    requires keys.len == clocks.len and keys.len == devices.len and keys.len == active.len
+    ensures result == keys.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    while i < keys.len
+        invariant i <= keys.len
+        decreases to_natural(keys.len) - to_natural(i)
+    {
+        let key = keys[i]
+        if active[i] == 1 and key != 0 and key < winners.len {
+            let previous = winners[key]
+            if previous == 0 or previous > i {
+                winners[key] = i + 1
+            } else {
+                let j = previous - 1
+                if wins(clocks[i], clocks[j], devices[i] > devices[j]) {
+                    winners[key] = i + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    i
+}

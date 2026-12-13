@@ -1,9 +1,19 @@
+import * as core from "./policy.generated.ts";
 // Finding: an index built from the state, so that a small model needs one call and few words.
 import type { State, Node } from "./log.ts";
 
 /** Words as they are compared: lowercase, and a plural counts as its singular ("stages" is "stage"). */
-export const words = (s: string): string[] =>
-  (s.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
+// Reuse the scratch columns for short queries. A word needs at least two
+// code units and a separator, so ceil(length/3) slots cover every result.
+let starts = new Uint32Array(256), ends = new Uint32Array(256);
+export function words(s:string):string[] {
+  const text = s.toLowerCase(), capacity = Math.ceil(text.length/3);
+  if (capacity > starts.length) { starts = new Uint32Array(capacity); ends = new Uint32Array(capacity); }
+  const count = core.tokenize(text,starts,ends);
+  const words = new Array<string>(count);
+  for (let i=0;i<count;i++) words[i] = text.slice(starts[i],ends[i]);
+  return words;
+}
 
 export type Index = { byWord: Map<string, Set<string>>; count: number };
 
@@ -36,33 +46,28 @@ function tagged(s: State, tag: string): Set<string> {
 
 /** Law 9: every card returned is a node of the state. Law 3: nothing is written. */
 export function find(s: State, ix: Index, q: Query): Card[] {
-  let pool: Set<string> | null = null;
-  const narrow = (set: Set<string>) => {
-    pool = pool === null ? new Set(set) : new Set([...pool].filter((x) => set.has(x)));
+  const ids = [...s.nodes.keys()], n = ids.length;
+  const rows = new Map(ids.map((id,i)=>[id,i]));
+  const required = new Uint32Array(n), optional = new Uint8Array(n), banned = new Uint8Array(n);
+  const scores = new Float64Array(n); // exact integers in billionths of an IDF unit
+  const add = (set:Set<string>, mode:number, weight=0) => {
+    const posting = Uint32Array.from(set,id=>rows.get(id) ?? n);
+    core.posting(posting,mode,weight,required,optional,banned,scores);
   };
-  for (const t of q.all ?? []) narrow(tagged(s, t));
-  if (q.any?.length) {
-    const u = new Set<string>();
-    for (const t of q.any) for (const n of tagged(s, t)) u.add(n);
-    narrow(u);
+  for (const tag of q.all ?? []) add(tagged(s,tag),core.REQUIRED);
+  for (const tag of q.any ?? []) add(tagged(s,tag),core.ANY);
+  for (const tag of q.not ?? []) add(tagged(s,tag),core.EXCLUDE);
+  if (q.kind) for (const [i,id] of ids.entries()) banned[i] = Number(!core.includeHit(true,!!banned[i],true,s.nodes.get(id)?.kind===q.kind));
+  const terms = new Set(words(q.words ?? ''));
+  for (const term of terms) {
+    const hits = ix.byWord.get(term);
+    if (hits?.size) add(hits,core.TERM,Math.round(Math.log(1+ix.count/hits.size)*1e9));
   }
-  const score = new Map<string, number>();
-  const qw = [...new Set(words(q.words ?? ""))];
-  for (const w of qw) {
-    const hits = ix.byWord.get(w);
-    if (!hits) continue;
-    const weight = Math.log(1 + ix.count / hits.size); // rare words count more
-    for (const n of hits) score.set(n, (score.get(n) ?? 0) + weight);
-  }
-  if (qw.length) narrow(new Set(score.keys()));
-  const ids: string[] = [...(pool ?? s.nodes.keys())];
-  const banned = new Set<string>();
-  for (const t of q.not ?? []) for (const n of tagged(s, t)) banned.add(n);
-  return ids
-    .filter((id) => s.nodes.has(id) && !banned.has(id) && (!q.kind || s.nodes.get(id)!.kind === q.kind))
-    .sort((a, b) => (score.get(b) ?? 0) - (score.get(a) ?? 0) || (a < b ? -1 : 1))
-    .slice(0, q.limit ?? 10)
-    .map((id) => card(s, s.nodes.get(id)!));
+  const selected = new Uint32Array(n);
+  const count = core.candidates(required,optional,banned,scores,q.all?.length ?? 0,!!q.any?.length,!!terms.size,selected);
+  return Array.from(selected.subarray(0,count))
+    .sort((a,b)=>scores[b]-scores[a] || (ids[a]<ids[b] ? -1 : 1))
+    .slice(0,q.limit ?? 10).map(row=>card(s,s.nodes.get(ids[row])!));
 }
 
 export function card(s: State, n: Node): Card {

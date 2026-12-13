@@ -1,0 +1,22 @@
+function main() -> UInt8 {
+    if confidence(98, false) != 55 { return 1 }
+    if proposal(70) != Decision.Apply { return 2 }
+    if courseScore(90, true, false, true) != 0 { return 3 }
+    if rivalScore(88, 88, 69, false) != 69 { return 4 }
+    if useFast(FILING, false, true) == false { return 5 }
+    if useFast(GUARD, true, true) { return 6 }
+    if propagate(false, false, true, false) != Vote.Conflict { return 7 }
+    if gate(255, true) != Verdict.Deny { return 8 }
+    if bucket(50, 50, 50, false) != Bucket.Today { return 9 }
+    if acceptDate(100, 100, true, true, true) { return 10 }
+    if removeGuess(true, true, false) { return 11 }
+    if templateOverlap(2, 4) == false { return 12 }
+    let scores: [UInt32; 2] = [57, 50]
+    if combined(&scores, true, 100) != 79 { return 13 }
+    if backupState(false, false, true, true, false, true, true, true) != Backup.Paused { return 14 }
+    if pageScore(2, 5, 2, 20, false, true) != 0 { return 15 }
+    let mutable histogram: [UInt32; 256] = [0; 256]
+    histogram[177] = 12
+    if whitePoint(&histogram, 12) != 177 { return 16 }
+    0
+}

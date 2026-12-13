@@ -38,3 +38,29 @@ export async function localWeights(): Promise<Uint8Array> {
   if (Array.from(hash,x=>x.toString(16).padStart(2,'0')).join('') !== 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1') throw Error('Unexpected model data');
   return bytes;
 }
+
+/** Mac-only account store: never forward account data to a remote host or redirect. */
+export async function accountRequest(name: string, save?: { revision: string; proof: string; data: Blob }) {
+  if (location.hostname !== 'localhost' || location.protocol !== 'http:') throw Error('Open the Mac app to use Mac accounts.');
+  const response = await fetch('/__moreganize/account', { method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
+    headers: { 'x-moreganize':'account', 'x-account':name, ...(save ? {'x-revision':save.revision,'x-write':save.proof} : {}) },
+    body:save?.data, signal:AbortSignal.timeout(90_000) }).catch(() => {
+      throw Error('The Mac launcher is not responding. Keep this tab open, double-click Open moreganize.command and retry.');
+    });
+  if (!response.headers.has('X-Moreganize-Accounts')) throw Error('This launcher needs updating. Double-click Open moreganize.command again, then retry here.');
+  if (response.status === 507) throw Error('Your Mac is out of disk space. Free up space and retry.');
+  return response;
+}
+
+// Only the sync service accepts board ciphertext. Never follow redirects with account headers.
+export class MissingBoard extends Error {}
+const boardService = 'https://moreganize-board-sync-81b9.pomidium-apps-81b9.workers.dev';
+export async function boardRequest(token: string, path: string, body?: Blob, setup?: string) {
+  if (!/^\/(header|create|changes\?after=\d+|(?:change|block)\/[a-f0-9]{64})$/.test(path)) throw Error('Unknown sync request.');
+  const r = await fetch(boardService + path, {method: body ? 'POST' : 'GET', body,
+    headers: {Authorization:'Bearer ' + token, ...(setup ? {'X-Setup':setup} : {})},
+    credentials:'omit', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(60_000)});
+  if (r.status === 404 && path === '/header') throw new MissingBoard('No matching cloud account. Check the username and password, or enable sync on your first device.');
+  if (!r.ok) throw Error(r.status === 403 ? 'Check your private sync setup code.' : r.status === 409 ? 'This account already has sync. Use Sign in on a new device.' : `Sync returned ${r.status}. Local work is still here.`);
+  return r;
+}

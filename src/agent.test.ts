@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { ask, take, runTool, TOOLS, STATUS_MAX, posField, HOME, readSuggestion, acceptOps } from "./agent.ts";
+import { ask, take, runTool, TOOLS, STATUS_MAX, placeNew, posField, HOME, readSuggestion, acceptOps } from "./agent.ts";
 import { memoryWorld } from "./memory.ts";
 import { readRadius, type Ask, type Reply } from "./providers.ts";
 import { materialize } from "../kernel/log.ts";
@@ -118,6 +118,7 @@ test("taking in a scan files it from its words alone; with nothing to go on it a
   const m = scripted([{ text: "", calls: [call("file", { existing: ["course/biology", "course/chemistry"], new: ["Field Trip"] })] }]);
   const w2 = await seeded(m.complete);
   const t2 = await take(w2, { id: "n2", kind: "scan", title: "Permission slip", text: "museum visit on thursday bring signed form", meta: {} });
+  assert.deepEqual(m.seen.map(a=>[a.tools[0].name,a.tier]),[["file","fast"],["propose","fast"]]);
   assert.ok(t2.tags.includes("course/biology"));
   assert.ok(!t2.tags.includes("course/chemistry"), "a tag that does not exist is not applied");
   assert.deepEqual(t2.asked, ["field-trip"]);
@@ -271,6 +272,7 @@ test("what the agent stores is read too: a thing that carries schoolwork is take
   const fine = scripted([{ text: "", calls: [call("make", { kind: "template", name: "Weekly planner", shapes: [{ type: "text", x: 0, y: 0, w: 100, h: 30, text: "Monday" }] })] }, { text: "Made a weekly planner.", calls: [] }, { text: "CLEAN", calls: [] }]);
   const w2 = await seeded(fine.complete);
   assert.equal((await ask(w2, "make a weekly planner template")).status, "Made a weekly planner.");
+  assert.ok(fine.seen.every(a=>a.tier==="strong"));
   assert.ok(w2.snap().state.nodes.has("template:weekly-planner"));
 });
 
@@ -316,4 +318,17 @@ test("a follow-up can say \"them\": the last exchanges, with the ids that were s
   const first = m.seen[0].messages;
   assert.deepEqual(first.map((x) => x.role), ["user", "assistant", "user"]);
   assert.ok(first[1].role === "assistant" && first[1].text.endsWith("[ids: b1, b2]"));
+});
+
+test("search and imports place only missing cards, clear of earlier cards, with reversible placement", async () => {
+  const w = await seeded(), field = posField(HOME);
+  w.commit("user", [{ op: "set", node: "b1", field, value: "-120,-96" }]);
+  const ids = ["b1", "b2", "missing"];
+  const ops = placeNew(w, ids);
+  assert.deepEqual(ops, [{ op: "set", node: "b2", field, value: "-120,28" }]);
+  w.commit("user", ops, "search");
+  assert.deepEqual(placeNew(w, ids), []);
+  w.commit("user", [{ op: "revert", batch: "search" }]);
+  assert.equal(w.snap().state.fields.get("b1")?.get(field), "-120,-96");
+  assert.equal(w.snap().state.fields.get("b2")?.get(field), undefined);
 });

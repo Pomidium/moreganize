@@ -4,5 +4,5 @@
     "jsx": "react-jsx", "strict": true, "noEmit": true, "allowImportingTsExtensions": true, "skipLibCheck": true,
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "types": ["vite/client", "node"]
   },
-  "include": ["src", "kernel"]
+  "include": ["src", "kernel", "composio"]
 }

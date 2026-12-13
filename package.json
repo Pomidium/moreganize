@@ -5,10 +5,14 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "policy": "node scripts/policy.mjs",
+    "predev": "node scripts/policy.mjs --check",
+    "prebuild": "node scripts/policy.mjs --check",
+    "pretest": "node scripts/policy.mjs --check",
     "dev": "node scripts/assets.mjs && vite",
     "build": "node scripts/assets.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test kernel/test.ts kernel/*.test.ts src/*.test.ts src/scanner/*.test.ts src/sources/*.test.ts reader/*.test.ts && node checks/semantic.mjs",
+    "test": "node --test composio/personal.test.mjs kernel/test.ts kernel/*.test.ts src/*.test.ts src/scanner/*.test.ts src/sources/*.test.ts reader/*.test.ts && node checks/semantic.mjs",
     "assets": "node scripts/assets.mjs"
   },
   "dependencies": {
@@ -20,6 +24,7 @@
     "fflate": "^0.8.4",
     "idb-keyval": "^6.3.0",
     "onnxruntime-web": "1.22.0",
+    "pdf-lib": "1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

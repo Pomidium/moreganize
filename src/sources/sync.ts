@@ -129,6 +129,10 @@ export async function syncDrive(api: Api, local: Local): Promise<{ pulled: numbe
     token = page.nextPageToken ?? "";
     if (!token) break;
   }
+  // If a segment was deleted, rebuild the cursor from what still exists and resend missing changes.
+  const present = new Set(listed.map(f => f.id));
+  const rebuild = memo.files.some(id => !present.has(id));
+  if (rebuild) { memo.files = []; memo.have = {}; }
   const note = (events: Event[]) => { for (const e of events) if (e.stamp[0] > (memo.have[e.stamp[1]] ?? 0)) memo.have[e.stamp[1]] = e.stamp[0]; };
   let pulled = 0, pushed = 0, files = 0;
   for (const f of listed) {
@@ -139,7 +143,7 @@ export async function syncDrive(api: Api, local: Local): Promise<{ pulled: numbe
     pulled += local.mergeIn(events);
     note(events); memo.files.push(f.id);
   }
-  const missing = [...local.log().values()].filter((e) => e.stamp[0] > (memo.have[e.stamp[1]] ?? 0)).sort((a, b) => a.stamp[0] - b.stamp[0]);
+  const missing = [...local.log().values()].filter((e) => rebuild || e.stamp[0] > (memo.have[e.stamp[1]] ?? 0)).sort((a, b) => a.stamp[0] - b.stamp[0]);
   for (let i = 0; i < missing.length; i += SEGMENT) {
     const seg = missing.slice(i, i + SEGMENT);
     const made = await upload(api, { name: `events-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.json`, parents: [dir] }, JSON.stringify(seg), "application/json", "Drive");
@@ -158,7 +162,8 @@ export async function syncDrive(api: Api, local: Local): Promise<{ pulled: numbe
   for (const [id, fileId] of remote) {
     if (here.includes(id)) continue;
     const r = await api(`${DRIVE}/${fileId}?alt=media`);
-    if (r.ok) { await local.putBlob(id, await r.blob()); files++; }
+    if (!r.ok) throw new ApiError(r.status, "Drive file download");
+    await local.putBlob(id, await r.blob()); files++;
   }
   local.memo(key, JSON.stringify(memo));
   return { pulled, pushed, files };

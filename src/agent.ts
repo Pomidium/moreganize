@@ -1,10 +1,12 @@
+import { askFiler, acceptDate, checkReply, REQUEST, GUARD as REVIEW, FILING, REMINDER } from "../kernel/policy.generated.ts";
+import { tierFor } from "./providers.ts";
 // The agent: a request comes in, the model picks actions, the actions are events.
 // It has no action that reaches another person; the gate would refuse one anyway.
 import { untagOp, type Log, type Node, type Op, type State } from "../kernel/log.ts";
 import { correction, fileOne, filing } from "../kernel/learn.ts";
 import { find, aboutOf, catalog, card, titleOf, dateOf, whenTag, type Index, type Query } from "../kernel/find.ts";
 import { sortNode, reorganise, slug } from "../kernel/sort.ts";
-import type { Ask, Msg, Reply, Tool, Call } from "./providers.ts";
+import type { Ask, Msg, Reply, Tool, Call, Tier } from "./providers.ts";
 
 export type World = {
   snap(): { log: Log; state: State; index: Index };
@@ -31,6 +33,40 @@ function cleanShapes(raw: unknown): Shape[] {
 export const CARD = { w: 240, h: 96, gap: 28 };
 export const HOME = "board:home";
 export const posField = (board: string) => "at:" + board;
+/** Only an explicit arrangement may move existing cards. Search, links and uploads fill free space. */
+export function placeNew(world: World, ids: string[]): Op[] {
+  const { state } = world.snap();
+  const key = posField(world.board());
+  return placeCards(world, ids.filter(id => state.nodes.has(id) && !state.fields.get(id)?.get(key)));
+}
+
+function placeCards(world: World, ids: string[], shape = "", heading = "", batch = ""): Op[] {
+  if (!ids.length) return [];
+  const at = world.anchor(), field = posField(world.board());
+  const cols = shape === "column" ? 1 : shape === "row" || (!shape && ids.length <= 4) ? ids.length : Math.ceil(Math.sqrt(ids.length));
+  const dx = CARD.w + CARD.gap, dy = CARD.h + CARD.gap;
+  const x = Math.round(at.x - (cols * dx - CARD.gap) / 2);
+  let y = Math.round(at.y - CARD.h);
+  const height = Math.ceil(ids.length / cols) * dy;
+  const moving = new Set(ids);
+  const occupied: number[] = [];
+  for (const [id, fields] of world.snap().state.fields) {
+    const pos = fields.get(field);
+    if (!pos || moving.has(id)) continue;
+    const [ox, oy] = pos.split(",").map(Number);
+    if (ox < x + cols * dx && ox + dx > x && Number.isFinite(oy)) occupied.push(oy);
+  }
+  // Sweep once, so even a crowded board has a free spot beyond the last row.
+  for (const top of occupied.sort((a,b) => a-b)) {
+    if (top >= y + height) break;
+    y = Math.max(y, top + dy + (heading ? 64 : 0));
+  }
+  const ops: Op[] = ids.map((node, i) => ({ op: "set", node, field,
+    value: (x + i % cols * dx) + "," + (y + Math.floor(i / cols) * dy) }));
+  if (heading) ops.push({ op: "set", node: world.board(), field: "heading:" + batch, value: x + "," + (y - 56) + "," + heading.slice(0,80) });
+  return ops;
+}
+
 export const STATUS_MAX = 240;
 
 const str = (x: unknown) => (typeof x === "string" ? x : "");
@@ -54,7 +90,7 @@ export const TOOLS: Tool[] = [
     parameters: obj({ title: S, due: S, about: S }, ["title", "due"]) },
   { name: "done", description: "Mark things done (or not done) so they stop being reminded.", parameters: obj({ ids: A, undone: { type: "boolean" } }, ["ids"]) },
   { name: "open", description: "Bring something up. `what`: calculator, due, graph, scan, settings, home, the name of a board or notebook, or an id (opens its details). To MAKE a new board or notebook, give `kind`. A notebook has pages, each its own sheet: `page` is a number, or \"new\" for a fresh page.",
-    parameters: obj({ what: S, kind: { type: "string", enum: ["board", "notebook"] }, page: S, paper: { type: "string", enum: ["plain", "grid"] } }, ["what"]) },
+    parameters: obj({ what: S, kind: { type: "string", enum: ["board", "notebook"] }, page: S, paper: { type: "string", enum: ["plain", "grid", "lined", "dots"] } }, ["what"]) },
   { name: "note", description: "Keep something the student TOLD you, in their words: a note, a fact (locker code, teacher's room), a preference about how you should work (kind: preference), or any other kind. Never for text you composed. Returns its id.",
     parameters: obj({ title: S, text: S, kind: S, tags: A }, ["title"]) },
   { name: "clear", description: "Take things off the current board (they stay stored). No ids: take everything off.", parameters: obj({ ids: A }) },
@@ -97,7 +133,7 @@ export type Outcome = { status: string; batch: string; shown: string[]; steps: n
 /** One earlier exchange, so that "them" and "that order" mean something. */
 export type Turn = { q: string; a: string; ids: string[] };
 
-export async function ask(world: World, text: string, image?: { data: string; mime: string }, prior: Turn[] = []): Promise<Outcome> {
+export async function ask(world: World, text: string, image?: { data: string; mime: string }, prior: Turn[] = [], tier: Tier = "strong"): Promise<Outcome> {
   const batch = "a:" + world.clock().toString(36) + Math.random().toString(36).slice(2, 6);
   const { state } = world.snap();
   const exts = [...state.nodes.values()].filter((n) => n.kind === "extension").map((n) => `${n.title}: ${n.meta.description ?? ""}`);
@@ -111,7 +147,7 @@ export async function ask(world: World, text: string, image?: { data: string; mi
   let called = 0, calculator = false;
   const written: string[] = []; // words the agent itself stored: notes, labels, tag names, reminder titles
   for (; steps < 8; steps++) {
-    const reply = await world.complete({ system, tools: TOOLS, messages });
+    const reply = await world.complete({ tier: tierFor(REQUEST,tier), system, tools: TOOLS, messages });
     status = reply.text || status;
     if (!reply.calls.length) break;
     messages.push({ role: "assistant", text: reply.text, calls: reply.calls, raw: reply.raw });
@@ -126,9 +162,9 @@ export async function ask(world: World, text: string, image?: { data: string; mi
   status = status.replace(/\s+/g, " ").trim();
   // A reply made of words alone (nothing found, shown or changed), or one that goes with the calculator, is where an
   // answer could slip out. Those replies are read once more, and one that carries schoolwork is replaced.
-  if ((status && (called === 0 || calculator)) || written.length) {
+  if (checkReply(!!status, called, calculator, !!written.length)) {
     try {
-      const verdict = await world.complete({ system: GUARD, tools: [], messages: [{ role: "user", text: `Student asked: ${text.slice(0, 500)}\nReply: ${status.slice(0, 600)}${written.length ? "\nIt stored: " + written.join(" || ").slice(0, 3500) : ""}` }], maxTokens: 10 });
+      const verdict = await world.complete({ tier: tierFor(REVIEW), system: GUARD, tools: [], messages: [{ role: "user", text: `Student asked: ${text.slice(0, 500)}\nReply: ${status.slice(0, 600)}${written.length ? "\nIt stored: " + written.join(" || ").slice(0, 3500) : ""}` }], maxTokens: 10 });
       if (/LEAK/i.test(verdict.text)) {
         if (written.length) world.commit("agent", [{ op: "revert", batch }]); // what it stored goes too
         return { status: (calculator ? "The calculator is open. " : "") + "That part is yours to do. I can find the material for it.", batch, shown: [], steps, refused: true };
@@ -151,12 +187,28 @@ export function boardTitle(state: State, board: string): string {
 }
 
 // ---- Notebooks: a named thing with pages; each page is its own sheet (a board) ----
-const notebookId = (name: string) => "notebook:" + slug(name);
+export const notebookId = (name: string) => "notebook:" + slug(name);
+export const papers = { grid: "Graph paper", lined: "Lined paper", plain: "Blank paper", dots: "Dot grid" };
+export type Paper = keyof typeof papers;
+const paperType = (value: string): Paper => Object.hasOwn(papers, value) ? value as Paper : "plain";
+export function notebookOps(id: string, title: string, paper: Paper): Op[] {
+  return [{ op: "add", node: { id, kind: "notebook", title, text: "", meta: { paper } } }, { op: "tag", node: id, tag: "kind/notebook" }];
+}
 export const pageNode = (nb: string, title: string, n: number): Node => ({ id: `board:${nb}:${n}`, kind: "board", title: `${title} · ${n}`, text: "", meta: { notebook: nb, page: String(n) } });
 export function pagesOf(state: State, nb: string): string[] {
   return [...state.nodes.values()].filter((n) => n.kind === "board" && n.meta.notebook === nb).sort((x, y) => Number(x.meta.page) - Number(y.meta.page)).map((n) => n.id);
 }
-export const paperOf = (state: State, nb: string) => state.fields.get(nb)?.get("paper") || state.nodes.get(nb)?.meta.paper || "plain";
+export const paperOf = (state: State, nb: string) => paperType(state.fields.get(nb)?.get("paper") || state.nodes.get(nb)?.meta.paper || "plain");
+
+export function boardPaper(state: State, board: string): Paper {
+  const nb = state.nodes.get(board)?.meta.notebook;
+  return nb ? paperOf(state, nb) : state.fields.get(board)?.has("paper") ? paperOf(state, board) : "dots";
+}
+
+export function stampSaved(world: World, node: Node): Op[] {
+  try { return world.inkOps?.(cleanShapes(JSON.parse(node.text)), node.kind === "template") ?? []; }
+  catch { return []; }
+}
 
 export async function runTool(world: World, batch: string, c: Call, shown: string[], written: string[] = [], request = ""): Promise<string> {
   const { log, state, index } = world.snap();
@@ -193,21 +245,7 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       if (!ids.length) return "none of those ids exist";
       if (str(a.sort) === "date") ids.sort((x, y) => (dateOf(state, state.nodes.get(x)!) ?? Infinity) - (dateOf(state, state.nodes.get(y)!) ?? Infinity));
       if (str(a.sort) === "title") ids.sort((x, y) => titleOf(state, state.nodes.get(x)!).localeCompare(titleOf(state, state.nodes.get(y)!)));
-      const at = world.anchor();
-      const shape = str(a.shape) || (ids.length > 4 ? "grid" : "row");
-      const cols = shape === "row" ? ids.length : shape === "column" ? 1 : Math.ceil(Math.sqrt(ids.length));
-      const rows = Math.ceil(ids.length / cols);
-      const x0 = Math.round(at.x - (cols * (CARD.w + CARD.gap)) / 2);
-      let y0 = Math.round(at.y - CARD.h);
-      // do not cover what is already on the board: move the block down until it is clear
-      const f0 = posField(world.board());
-      const others = [...state.fields].filter(([id, f]) => f.get(f0) && !ids.includes(id)).map(([, f]) => f.get(f0)!.split(",").map(Number));
-      const hits = (y: number) => others.some(([ox, oy]) => ox < x0 + cols * (CARD.w + CARD.gap) && ox + CARD.w > x0 && oy < y + rows * (CARD.h + CARD.gap) && oy + CARD.h > y - (str(a.heading) ? 64 : 0));
-      for (let tries = 0; tries < 60 && hits(y0); tries++) y0 += CARD.h + CARD.gap;
-      const ops: Op[] = ids.map((id, i) => ({ op: "set", node: id, field: posField(world.board()),
-        value: `${x0 + (i % cols) * (CARD.w + CARD.gap)},${y0 + Math.floor(i / cols) * (CARD.h + CARD.gap)}` }));
-      if (str(a.heading)) ops.push({ op: "set", node: world.board(), field: "heading:" + batch, value: `${x0},${y0 - 56},${str(a.heading).slice(0, 80)}` });
-      put(ops);
+      put(placeCards(world, ids, str(a.shape), str(a.heading), batch));
       shown.push(...ids);
       return `on the board: ${ids.length}`;
     }
@@ -249,7 +287,7 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const title = str(a.title).slice(0, 120);
       written.push("reminder: " + title);
       const id = "r:" + batch + ":" + Math.random().toString(36).slice(2, 7);
-      const ops: Op[] = [{ op: "add", node: { id, kind: "reminder", title, text: "", meta: { due: String(due) } } }, { op: "tag", node: id, tag: "kind/reminder" }];
+      const ops = reminderOps(id, title, due);
       if (state.nodes.has(str(a.about))) ops.push({ op: "link", from: id, label: "about", to: str(a.about) });
       put(ops);
       return "reminder " + id;
@@ -267,9 +305,7 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const made = !kind ? [what, "template:" + slug(what), "sticker:" + slug(what), "widget:" + slug(what), ...["template", "sticker", "widget"].map((k) => k + ":" + slug(what.replace(new RegExp("\\s+" + k + "$", "i"), "")))].map((id) => state.nodes.get(id)).find((n) => n && ["template", "sticker", "widget"].includes(n.kind)) : undefined;
       if (made?.kind === "widget") { world.ui?.("widget", made.id); return "opened " + made.title; }
       if (made) {
-        let shapes: Shape[] = [];
-        try { shapes = cleanShapes(JSON.parse(made.text)); } catch { /* nothing to place */ }
-        const ops = world.inkOps?.(shapes, made.kind === "template") ?? [];
+        const ops = stampSaved(world, made);
         put(ops);
         return ops.length ? `placed ${made.title} on the board` : `${made.title} has nothing in it`;
       }
@@ -278,8 +314,8 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const nb = state.nodes.has(what) && what.startsWith("notebook:") ? what : notebookId(name);
       if (kind === "notebook" || (kind !== "board" && state.nodes.has(nb))) {
         const ops: Op[] = [];
-        if (!state.nodes.has(nb)) ops.push({ op: "add", node: { id: nb, kind: "notebook", title: name, text: "", meta: { paper: str(a.paper) === "grid" ? "grid" : "plain" } } }, { op: "tag", node: nb, tag: "kind/notebook" });
-        else if (str(a.paper)) ops.push({ op: "set", node: nb, field: "paper", value: str(a.paper) === "grid" ? "grid" : "plain" });
+        if (!state.nodes.has(nb)) ops.push(...notebookOps(nb, name, paperType(str(a.paper))));
+        else if (str(a.paper)) ops.push({ op: "set", node: nb, field: "paper", value: paperType(str(a.paper)) });
         const title = state.nodes.get(nb) ? titleOf(state, state.nodes.get(nb)!) : name;
         const pages = pagesOf(state, nb);
         const want = str(a.page).toLowerCase();
@@ -382,7 +418,7 @@ export async function take(world: World, node: Node, useModel = true): Promise<T
   const tags = sorted.apply.map((p) => p.tag);
   let asked = sorted.ask.map((p) => p.tag);
   const topical = tags.some((t) => !t.startsWith("kind/"));
-  if (!aboutOf(s,node) && !topical && useModel && s.byTag.size > 0 && (node.title + node.text).trim().length > 12) {
+  if (askFiler(useModel, !!aboutOf(s,node), topical, s.byTag.size, (node.title + node.text).trim().length)) {
     try {
       const choice = await choose(world, s, node);
       for (const t of choice.sure) if (!tags.includes(t)) tags.push(t);
@@ -421,7 +457,7 @@ export async function suggest(world: World, node: Node): Promise<Suggestion | nu
   if (node.meta.due || !["email", "announcement", "scan", "file", "note"].includes(node.kind) || !DATEISH.test(text)) return null; // nothing dated: the model is not asked
   const clock = world.clock();
   const reply = await world.complete({
-    system: `You read one item a student received. If it says the student must do, bring or attend something by a date written in the item, call propose once. Otherwise reply "none" and call nothing.
+    tier: tierFor(REMINDER), system: `You read one item a student received. If it says the student must do, bring or attend something by a date written in the item, call propose once. Otherwise reply "none" and call nothing.
 title: what it is, under 8 words, in the item's own words; no advice, no answers.
 due: local date-time (ISO 8601, no zone) worked out from the item's date words and today's date; with no time written use 08:00.
 quote: the exact words of the item that state the date.
@@ -433,25 +469,30 @@ Today is ${new Date(clock).toString()}.`,
   const a = reply.calls.find((c) => c.name === "propose")?.args;
   if (!a) return null;
   const due = Date.parse(str(a.due)), quote = str(a.quote).trim(), title = str(a.title).replace(/\s+/g, " ").trim().slice(0, 80);
-  if (!title || !quote || !squash(text).includes(squash(quote)) || !DATEISH.test(quote)) return null;
-  if (!Number.isFinite(due) || due <= clock || due > clock + 366 * 86_400_000) return null;
+  if (!Number.isSafeInteger(due) || due < 0 || !acceptDate(due, clock, !!title,
+    !!quote && squash(text).includes(squash(quote)), DATEISH.test(quote))) return null;
   return { due, title, quote: quote.slice(0, 120) };
 }
 
 export function readSuggestion(raw: string | undefined): Suggestion | null {
   try { const v = JSON.parse(raw || "null"); return v && Number.isFinite(v.due) && typeof v.title === "string" ? v : null; } catch { return null; }
 }
+export function reminderOps(id: string, title: string, due: number): Op[] {
+  return [{ op: "add", node: { id, kind: "reminder", title, text: "", meta: { due: String(due) } } },
+    { op: "tag", node: id, tag: "kind/reminder" }];
+}
+
 /** The user's tap on Add: only now does a reminder exist. */
 export function acceptOps(node: string, sg: Suggestion): Op[] {
   const id = `r:${node}:${sg.due}`;
-  return [{ op: "add", node: { id, kind: "reminder", title: sg.title, text: "", meta: { due: String(sg.due) } } }, { op: "tag", node: id, tag: "kind/reminder" },
+  return [...reminderOps(id, sg.title, sg.due),
     { op: "link", from: id, label: "about", to: node }, { op: "set", node, field: "suggest", value: "" }];
 }
 
 /** Layer 3: the model picks among tags that already exist; a tag it invents is only ever a question. */
 async function choose(world: World, s: State, node: Node): Promise<{ sure: string[]; maybe: string[] }> {
   const reply = await world.complete({
-    system: `You file one new item for a student. Choose tags for it.\nExisting tags (tag count):\n${catalog(s)}\nPrefer existing tags. Answer only by calling file.`,
+    tier: tierFor(FILING), system: `You file one new item for a student. Choose tags for it.\nExisting tags (tag count):\n${catalog(s)}\nPrefer existing tags. Answer only by calling file.`,
     tools: [{ name: "file", description: "File the item.", parameters: obj({ existing: A, new: A }, ["existing"]) }],
     messages: [{ role: "user", text: `kind: ${node.kind}\ntitle: ${node.title}\n${Object.entries(node.meta).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${node.text.slice(0, 1500)}` }],
     maxTokens: 300,

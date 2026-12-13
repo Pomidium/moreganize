@@ -61,7 +61,7 @@ export default async function (page, shot) {
   await mg(() => [...document.querySelectorAll(".dropdown-menu-item")].find((b) => b.textContent.includes("Settings"))?.click()); await wait(400);
   await tap('.sheet input[type="password"]');
   const noPad = await mg(() => !document.querySelector(".handpad"));
-  await tap('.sheet input[placeholder="a small, fast model is enough"]');
+  await tap('.sheet input[aria-label="Strong model"]');
   const l4 = await label();
   const over = await mg(() => { const p = document.querySelector(".handpad-float"); return p ? getComputedStyle(p).zIndex : null; });
   check("every text field gets it, above any sheet; a key field does not", noPad && /model/.test(l4 ?? "") && Number(over) > 30, JSON.stringify({ noPad, l4, over }));

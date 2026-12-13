@@ -1,0 +1,136 @@
+// Confidence is measured in percentage points. Keep ten decimal places during
+// noisy-OR aggregation, enough to represent five independent signals exactly.
+function missAfter(miss: UInt64, score: UInt32) -> UInt64
+    requires miss <= 10000000000
+    ensures result <= 10000000000
+    terminates
+{
+    if score >= 95 { return (miss * 5) / 100 }
+    (miss * (100 - UInt64(score))) / 100
+}
+
+function combined(scores: &Slice<UInt32>, certain: Bool, ceiling: UInt32) -> UInt32
+    effects { read(scores) }
+    ensures result <= 100 and (certain or result <= 55)
+    terminates
+{
+    if scores.len == 0 { return 0 }
+    if scores.len == 1 {
+        let only = scores[0]
+        if only > 100 { return confidence(100, certain) }
+        return confidence(only, certain)
+    }
+    let mutable i: UnsignedWord = 0
+    let mutable miss: UInt64 = 10000000000
+    while i < scores.len
+        invariant i <= scores.len and miss <= 10000000000
+        decreases to_natural(scores.len) - to_natural(i)
+    {
+        miss = missAfter(miss, scores[i])
+        i = i + 1
+    }
+    let rounded = (10050000000 - miss) / 100000000
+    if rounded > UInt64(ceiling) { return confidence(ceiling, certain) }
+    confidence(UInt32(rounded), certain)
+}
+
+// The host supplies one family ordered by score, then by tag. First resolve
+// explicit courses, then deal with close rivals using both original scores.
+function resolveFamily(scores: &mutable Slice<UInt32>, stated: &Slice<UInt8>, course: Bool) -> UnsignedWord
+    effects { read(scores), write(scores), read(stated) }
+    requires scores.len == stated.len
+    ensures result <= scores.len
+    terminates
+{
+    if scores.len < 2 { return scores.len }
+    if course {
+        let mutable i: UnsignedWord = 0
+        let mutable explicit = false
+        while i < scores.len
+            invariant i <= scores.len
+            decreases to_natural(scores.len) - to_natural(i)
+        {
+            if stated[i] != 0 {
+                explicit = true
+            }
+            i = i + 1
+        }
+        i = 0
+        while i < scores.len
+            invariant i <= scores.len
+            decreases to_natural(scores.len) - to_natural(i)
+        {
+            scores[i] = courseScore(scores[i], explicit, stated[i] != 0, i == 0)
+            i = i + 1
+        }
+        if explicit { return scores.len }
+    }
+    let top = scores[0]
+    let second = scores[1]
+    scores[0] = rivalScore(top, top, second, stated[0] != 0)
+    scores[1] = rivalScore(second, top, second, stated[0] != 0)
+    scores.len
+}
+
+// Sender history in quarter votes. The half-denominator implements nearest
+// integer rounding; one known example cannot get the many-example cap.
+function historyScore(votes: UInt64, total: UInt64, certain: UInt32, single: UInt32, many: UInt32) -> UInt32
+    requires votes <= total and total <= 17179869184 and single <= 100 and many <= 100
+    ensures result <= 100 and (certain != 0 or result <= 55)
+    terminates
+{
+    if total == 0 { return 0 }
+    let cap = historyCap(certain, single, many)
+    if cap > 100 { return 0 }
+    let half = total / 2
+    let rounded = (votes * UInt64(cap) + half) / total
+    if rounded > 100 { return confidence(100, certain > 0) }
+    confidence(UInt32(rounded), certain > 0)
+}
+
+// One breadth-first step over course links. The first path at this distance
+// supplies provenance, but any disagreement cancels propagation. Row numbers
+// are one-based; zero marks a conflict and is never interpreted as a source.
+function courseWave(targets: &Slice<UnsignedWord>, courses: &Slice<UnsignedWord>, rejected: &Slice<UInt8>, locked: &mutable Slice<UInt8>, votes: &mutable Slice<UnsignedWord>, touched: &mutable Slice<UnsignedWord>) -> UnsignedWord
+    effects { read(targets), read(courses), read(rejected), read(locked), write(locked), read(votes), write(votes), read(touched), write(touched) }
+    requires targets.len == courses.len and targets.len == rejected.len and votes.len == locked.len and touched.len >= targets.len
+    ensures result <= targets.len
+    terminates
+{
+    let mutable i: UnsignedWord = 0
+    let mutable used: UnsignedWord = 0
+    while i < targets.len
+        invariant i <= targets.len and used <= i
+        decreases to_natural(targets.len) - to_natural(i)
+    {
+        let k = targets[i]
+        if k < locked.len {
+            let previous = votes[k]
+            let agrees = previous > 0 and previous <= i and courses[previous - 1] == courses[i]
+            let action = propagate(locked[k] == 1, rejected[i] != 0, locked[k] == 2, agrees)
+            if action == Vote.Add {
+                touched[used] = k
+                used = used + 1
+                locked[k] = 2
+                votes[k] = i + 1
+            } else {
+                if action == Vote.Conflict {
+                    votes[k] = 0
+                }
+            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < used
+        invariant i <= used and used <= targets.len
+        decreases to_natural(used) - to_natural(i)
+    {
+        let key = touched[i]
+        if key < locked.len {
+            locked[key] = 1
+        }
+        i = i + 1
+    }
+    used
+}
