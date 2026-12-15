@@ -43,7 +43,7 @@ try {
     await seed("events", [[legacy.id, legacy]]);
     await seed("blobs", [["scan", new File([new Uint8Array(bytes)], "lab.png", { type: "image/png", lastModified: 123456 })], ["ink:other", "\ufeff🖊\0"], ["drop", "remove me"]]);
     localStorage.setItem("mg.wal", JSON.stringify([legacy, wal]));
-    localStorage.setItem("mg.setup.seen", "1");
+    localStorage.setItem("mg.setup.seen", "2");
   }, legacy, wal, bytes);
   const fault = await a.evaluateOnNewDocument(() => {
     const put = IDBObjectStore.prototype.put;

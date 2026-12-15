@@ -57,12 +57,15 @@ export async function accountRequest(name: string, save?: { revision: string; pr
 // Only the sync service accepts board ciphertext. Never follow redirects with account headers.
 export class MissingBoard extends Error {}
 const boardService = 'https://moreganize-board-sync-81b9.pomidium-apps-81b9.workers.dev';
-export async function boardRequest(token: string, path: string, body?: Blob, setup?: string) {
+export async function boardRequest(token: string, path: string, body?: Blob, nameId?: string) {
   if (!/^\/(header|create|delete-account|changes\?after=\d+|(?:change|block)\/[a-f0-9]{64})$/.test(path)) throw Error('Unknown sync request.');
   const r = await fetch(boardService + path, {method: body ? 'POST' : 'GET', body,
-    headers: {Authorization:'Bearer ' + token, ...(setup ? {'X-Setup':setup} : {})},
+    headers: {Authorization:'Bearer ' + token, ...(nameId ? {'X-Board-Name':nameId} : {})},
     credentials:'omit', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(60_000)});
   if (r.status === 404 && path === '/header') throw new MissingBoard('No matching cloud account. Check the username and password, or enable sync on your first device.');
-  if (!r.ok) throw Error(r.status === 403 ? 'Check your private sync setup code.' : r.status === 409 ? 'This account already has sync. Use Sign in on a new device.' : `Sync returned ${r.status}. Local work is still here.`);
+  if(path==='/create' && r.status===429) throw Error('All three accounts are taken. Sign in if you already have one, or skip this step to work on this device.');
+  if(path==='/create' && r.status===409) throw Error('That username is taken. Choose another name or sign in.');
+  if(r.status===426) throw Error('Close Moreganize and reopen it to get the latest version.');
+  if (!r.ok) throw Error('Couldn’t sync right now. Your work is still on this device. Try again later.');
   return r;
 }

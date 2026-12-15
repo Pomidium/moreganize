@@ -68,7 +68,7 @@ export function App() {
   const [book, setBook] = useState<Location | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [due, setDue] = useState(false);
-  const [guide, setGuide] = useState(() => !localStorage.getItem("mg.setup.seen"));
+  const [guide, setGuide] = useState(() => localStorage.getItem("mg.setup.seen")!=="2");
   const [sheet, setSheet] = useState(false);
   const account = useAccount(guide);
   const closeSheet = () => setSheet(false);

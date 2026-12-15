@@ -1,7 +1,7 @@
 // Live smoke test. Use controlled synthetic data and an isolated trial, never a user's board.
 // node checks/cloud-live.mjs [--stage | --mac]
 import puppeteer from 'puppeteer-core';
-import {existsSync,readFileSync,rmSync} from 'node:fs';
+import {existsSync,rmSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {createHash,randomBytes} from 'node:crypto';
 import {syncToken} from '../src/vault.ts';
@@ -13,7 +13,6 @@ const service='https://moreganize-board-sync-81b9.pomidium-apps-81b9.workers.dev
 const backend=service;
 let erased=false;
 const site='https://pomidium.github.io/moreganize/';
-const setup=JSON.parse(readFileSync(homedir()+'/Library/Application Support/Moreganize/board-setup.json')).SETUP;
 const name='check-'+randomBytes(12).toString('hex'), password=randomBytes(24).toString('hex');
 const trialFile=homedir()+'/Library/Application Support/Moreganize/Accounts/'+name+'.vault';
 if(mac)assert.ok(!existsSync(trialFile));
@@ -25,7 +24,6 @@ const launch = async first => {
  p.on('pageerror',e=>console.log('Page error:',e.message.slice(0,120)));
  const tablet=mac?!first:first;
  await p.setViewport({width:tablet?820:1280,height:tablet?1180:820,hasTouch:tablet,deviceScaleFactor:1});
- await p.evaluateOnNewDocument(()=>localStorage.setItem('mg.setup.seen','1'));
  // A staged tab must never use the hosted release's cached assets.
  if(stage)await p.setBypassServiceWorker(true);
  await p.setRequestInterception(true);
@@ -35,30 +33,29 @@ const launch = async first => {
    const res=await fetch('http://localhost:4173/'+url.slice(site.length));
    return r.respond({status:res.status,contentType:res.headers.get('content-type'),body:Buffer.from(await res.arrayBuffer())});
   }
-  if(url.startsWith(service) && url.endsWith('/create')) {
-   const headers={...r.headers()}; delete headers.host; delete headers['content-length'];
-   // Trial flag lets the test clean up only its own account after verification.
-   const path=url.slice(service.length)+(url.endsWith('/create')?'?trial=1':'');
-   if(r.method()==='POST' && url.endsWith('/create')) headers['x-setup']=setup;
-   return r.continue({url:backend+path,headers});
-  }
   return r.continue();
  });
  p.on('response',r=>{if(r.url().startsWith(service) && r.status()>=400) console.log(r.status(),new URL(r.url()).pathname.split('/')[1]);});
  p.setDefaultTimeout(18000);
  await p.goto(mac && first?'http://localhost:4173/':site,{waitUntil:'networkidle0'});
+ await p.waitForSelector('.guide .account-entry');
+ assert.equal(await p.$('[name=setup]'),null);
+ if(!first)await p.click('.guide [data-mode=login]');
+ await p.type('.guide [name=name]',name);await p.type('.guide [name=password]',password);
+ if(first)await p.type('.guide [name=repeat]',password);
+ await p.click('.guide form .go');
+ await p.waitForSelector('.guide-success,.guide [role=alert]');
+ await check(p);
+ assert.ok(await p.$('.guide-success'));
+ await p.click('.guide .advance');await p.waitForSelector('[data-line=first]');
+ await p.click('.guide .advance');await p.waitForSelector('.guide-review, .guide-body:not([data-line])');
+ await p.click('.guide .advance');
  await p.waitForSelector('button[aria-label="Account"]');await p.click('button[aria-label="Account"]');
- // The previous hosted UI defaults to Create; the iPad-first UI defaults to Sign in.
- if(first && await p.$('[data-mode=create]'))await p.click('[data-mode=create]');
- if(!first && await p.$('.account [name=setup]'))await p.click('.account .row:nth-of-type(2) button:nth-child(2)');
- await p.type('.account [name=name]',name);await p.type('.account [name=password]',password);
- if(first){await p.type('.account [name=repeat]',password);await p.type('[name=setup]','trial');}
- await p.click('.account form .go');
  await p.waitForSelector('.account h3,.account [role=alert]');
  await check(p);return p;
 };
 async function check(p) {
- const error=await p.evaluate(()=>document.querySelector('.account [role=alert]')?.textContent);
+ const error=await p.evaluate(()=>document.querySelector('.account [role=alert],.guide [role=alert]')?.textContent);
  if(error) throw Error(error);
 }
 async function synced(p) {
@@ -144,10 +141,16 @@ try {
    rmSync(trialFile);
    console.log('Temporary Mac copy removed:',!existsSync(trialFile));
  }
- const r=await fetch(backend+'/clear-test',{method:'POST',headers:{authorization:'Bearer '+token,'X-Setup':setup},body:randomBytes(32)});
- console.log('Temporary trial removed:',r.status===204||erased&&r.status===404?'yes':r.status);
- if(erased)assert.equal(r.status,404);
- if(![204,404].includes(r.status))process.exitCode=1;
+ // Remove only this run's randomly named board, with its own login.
+ const headers={authorization:'Bearer '+token};
+ const header=await fetch(backend+'/header',{headers});
+ if(erased)assert.equal(header.status,404);
+ if(header.ok){
+   const r=await fetch(backend+'/delete-account',{method:'POST',headers,body:await header.arrayBuffer()});
+   assert.equal(r.status,204);
+   assert.equal((await fetch(backend+'/header',{headers})).status,404);
+ } else assert.equal(header.status,404);
+ console.log('Temporary account absent: yes');
 }
 
 // All assertions and cleanup finished; don't wait on idle browser transport sockets.

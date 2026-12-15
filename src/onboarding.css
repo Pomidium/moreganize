@@ -1,6 +1,6 @@
 .guide.sheet { margin:0; padding:0; top:var(--visible-top,0px);bottom:auto;width:100%;height:var(--visible-height,100%); max-width:none;max-height:none;border:0;color:var(--foreground);background:#060e1bb8; }
 .guide::backdrop {background:transparent;}
-.guide.sheet .guide-frame { display:flex; flex-direction:column; width:min(800px,94vw); height:min(620px,90dvh); padding:0; overflow:hidden; border-radius:20px; box-shadow:0 14px 60px #0006; }
+.guide.sheet .guide-frame { display:flex; flex-direction:column; width:min(800px,94vw); height:min(740px,94dvh); padding:0; overflow:hidden; border-radius:20px; box-shadow:0 14px 60px #0006; }
 .guide header,.guide footer {display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 22px; border-bottom:1px solid var(--border);font-size:18px;}
 .guide header span,.guide footer small {color:#a9cafa;}
 .guide footer {border:0;border-top:1px solid var(--border);font-size:16px;}
@@ -39,3 +39,13 @@
  .guide .guide-body h2 {font-size:25px;}
 }
 @media(max-height:410px){.guide nav {display:none;}.guide footer div {flex-direction:row;}}
+
+.guide .account-entry label {margin-top:8px;}
+.guide .account-entry .field {margin:3px 0 0;}
+.guide .account-entry p {margin:10px 0;}
+.guide .account-entry label.row {display:flex;gap:8px;align-items:center;}
+.guide .account-entry .go {margin-top:4px;}
+.guide .guide-success {background:#143d39;color:#c0fce9;padding:16px;border-radius:12px;}
+.guide-body li {margin:12px 0;}
+.guide .advance.plain {border:1px solid #53657c;}
+@media (max-width:690px) { .guide .guide-body {padding:14px 18px;} .guide .account-entry {font-size:15px;} }

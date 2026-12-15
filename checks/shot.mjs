@@ -29,7 +29,7 @@ page.on("requestfailed", (r) => errors.push("failed: " + r.url()));
 const offsite = new Set();
 page.on("request", (r) => { const u = new URL(r.url()); if (u.host !== host + ":" + port && !["data:", "blob:"].includes(u.protocol)) offsite.add(u.host); });
 // The welcome that comes up on a first open would cover the board: use FIRST=1 for onboarding checks.
-if (!process.env.FIRST) await page.evaluateOnNewDocument(() => { try { localStorage.setItem("mg.setup.seen", "1"); } catch { /* a page with no storage */ } });
+if (!process.env.FIRST) await page.evaluateOnNewDocument(() => { try { localStorage.setItem("mg.setup.seen", "2"); } catch { /* a page with no storage */ } });
 await page.goto(`http://${host}:${port}/`, { waitUntil: "networkidle0" });
 const steps = (await import(process.argv[2] ? new URL(process.argv[2], "file://" + process.cwd() + "/").href : "./shot-steps.mjs")).default;
 await steps(page, (name) => page.screenshot({ path: `/tmp/mg/${name}.png` }));

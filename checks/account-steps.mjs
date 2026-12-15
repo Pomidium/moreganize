@@ -6,7 +6,7 @@ export default async function(first,shot) {
   const dir = process.env.MOREGANIZE_ACCOUNTS_DIR;
   assert.ok(dir, 'Run through checks/shot.mjs with an isolated account directory');
   const open = async page => {
-    await interceptSync(page, () => stored().subarray(64));
+    await interceptSync(page, () => stored().subarray(64),page===first);
     page.setDefaultTimeout(7000);
     await page.click('.main-menu-trigger'); await page.waitForSelector('.dropdown-menu-item');
     await page.evaluate(()=>[...document.querySelectorAll('.dropdown-menu-item')].find(b=>b.textContent.includes('Account ·')).click());
@@ -20,7 +20,7 @@ export default async function(first,shot) {
   const newProfile = async () => {
     const context=await first.browser().createBrowserContext();
     const page=await context.newPage();
-    await page.evaluateOnNewDocument(()=>localStorage.setItem('mg.setup.seen','1'));
+    await page.evaluateOnNewDocument(()=>localStorage.setItem('mg.setup.seen','2'));
     await page.goto(first.url(),{waitUntil:'networkidle0'});
     await open(page);
     return page;
@@ -34,10 +34,10 @@ export default async function(first,shot) {
   await first.type('.account [name=name]','student');
   await first.type('.account [name=repeat]','example only 123');
   assert.equal(await first.$('[name=school]'),null);
-  await first.type('[name=setup]','wrong');
+  assert.equal(await first.$('[name=setup]'),null);
   await login(first,'example only 123');await first.waitForSelector('.account [role=alert]');
   assert.equal(await first.evaluate(()=>localStorage.getItem('mg.vault.owner')),null);
-  await first.$eval('[name=setup]',e=>e.value='trial');
+  assert.match(await first.$eval('.account [role=alert]',e=>e.innerText),/All three accounts/);
   await first.click('.account form .go');
   await saved(first);
   const stored = () => readFileSync(join(dir,'student.vault'));
@@ -79,15 +79,15 @@ export default async function(first,shot) {
   console.log('PASS: cloud signup refusal, no school signup prompt, Mac cache, autosave, wrong password, new profile file and edit restore, sign-out, portable import and concurrent save protection');
 }
 
-export async function interceptSync(page,header) {
+export async function interceptSync(page,header,full=false) {
   await page.setRequestInterception(true);
   page.on('request',async req=>{
     const url=new URL(req.url());
     if(!url.host.startsWith('moreganize-board-sync-')) return req.continue();
-    const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST','access-control-allow-headers':'Authorization,Content-Type,X-Setup'};
+    const headers={'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST','access-control-allow-headers':'Authorization,Content-Type,X-Board-Name'};
     if(req.method()==='OPTIONS')return req.respond({status:204,headers});
     if(url.pathname==='/header')return req.respond({status:200,headers,body:await header()});
-    if(url.pathname==='/create' && req.headers()['x-setup']!=='trial') return req.respond({status:403,headers});
+    if(url.pathname==='/create' && full){full=false;return req.respond({status:429,headers});}
     return req.respond({status:200,headers,body:url.pathname==='/changes'?'[]':''});
   });
 }

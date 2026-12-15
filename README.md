@@ -1,6 +1,6 @@
 # moreganize
 
-**First run:** Setup walks through the iPad Home Screen, board sync, your first file, school imports and AI. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
+**First run:** Setup walks through the iPad Home Screen, board sync and your first file. AI and school imports are separate options in Settings. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
 
 
 ## ▶ Open the app: https://pomidium.github.io/moreganize/
@@ -29,7 +29,7 @@ The local sorter can recognize distinctive combinations of study terms on scans 
 
 For automatic transcription, open a notebook and enable **Tools → Auto-index this notebook**. Off by default. On this device only, while the app is open, a 15-second pause after an edit triggers a paid-provider request if configured. Only the edited page’s freehand strokes are rendered. The transcription updates one searchable entry per page, separate from manual snapshots. Check Tools for errors. Closing the app before the request completes may skip the update; edit again or index manually.
 
-**Setup → School imports → Connect school account** (or **Settings → Google: mail and Classroom**) offers the Mac setup download and pairing instructions. A code alone doesn't verify delivery. Check each service separately: the last check time is from the connector, and “Items received” means this pairing has delivered an email or Classroom assignment/post, not necessarily a new one at the last check. A successful empty check leaves that service pending.
+**Settings → Google: mail and Classroom** offers the Mac setup download and pairing instructions. A code alone doesn't verify delivery. Check each service separately: the last check time is from the connector, and “Items received” means this pairing has delivered an email or Classroom assignment/post, not necessarily a new one at the last check. A successful empty check leaves that service pending.
 
 The whiteboard works locally with optional password-encrypted backups and private encrypted sync. Composio background sync uses a separate private Worker in your Cloudflare account.
 
@@ -48,20 +48,20 @@ The whiteboard works locally with optional password-encrypted backups and privat
 - **No linked account:** Account → Back up without account → choose a password → Download .mgz. No network is needed after installation. Keep the file on another device. Each independent export is a standalone backup; use a fresh profile for recovery. For ongoing transfers between devices use sync or re-export from the same portable board.
 - **Check a backup:** In Account → Import file choose the file, enter its password and press **Check only**, not Import & merge. When signed in, expand **Check a backup without importing**. Verification checks the encrypted file, database, stored record and attachment hashes and referenced inline images; it cannot know whether you originally captured everything.
 
-You can work locally without signing in. For a cloud account, open **Account → Create account** in the left menu on your Mac. The invitation code authorizes new accounts on private sync storage. It is not a password and is never needed for sign-in. Use the code from **Moreganize Sync Setup.command** on the owner’s Mac Desktop (double-click to copy it; this is not the school pairing code), a username and a password of at least 10 characters. Lost passwords cannot be recovered. Signup requires an internet connection and never falls back to a device-only account.
+Choose **Create account** in Setup on any device. Pick a username and a password of at least 10 characters. Keep the password safe — it cannot be reset. Choose **Sign in** on your other devices. The service has room for three accounts total, not three devices. Anyone with the link can register while space remains. You can always skip sync and work on one device.
 
 - In **Settings**, select **Automatically organize Gmail and Google Classroom** to open Google setup. Complete authorization to start imports. Manage or stop imports on this device in Settings. A Mac-based collector needs the Mac awake to collect updates.
 - On iPad, use the same Home Screen app each time. Each device keeps a working copy and an encrypted backup. Wait for **Synced** before switching devices.
 - **Export .mgz** downloads an encrypted copy with your notebooks, cards, ink, tools, reminders, imported school content and files. Keep one on a separate device. Settings, sign-in details and API keys are excluded.
-- **Automatic sync:** new accounts sync automatically. For a legacy local backup, sign in on the original device. The owner can double-click **Moreganize Sync Setup.command** on the Mac Desktop and paste the private code under **Sync across devices → Enable sync**. Keep the code private. Wait for **Synced**. On another device choose **Sign in**, not Create account, with the same username and password. Only one account should be linked per browser profile. If two devices already have separate accounts, use a fresh browser profile rather than replacing one.
+- **Automatic sync:** new accounts sync automatically. For a legacy local backup, sign in on the original device. Choose **Enable sync**. Wait for **Synced**. On another device choose **Sign in**, not Create account, with the same username and password. Only one account should be linked per browser profile. If two devices already have separate accounts, use a fresh browser profile rather than replacing one.
 - While signed in and open, changes are encrypted before upload to a separate Cloudflare Worker. It stores encrypted event batches and file chunks, not your password or API settings. This includes imported school content. Idle devices check about every 20 seconds and on return to the app. Wait for **Synced** before switching. After a full reload, sign in again. Local edits made offline merge after reconnecting. Signing out pauses sync; it does not delete either copy. Keep an independent export for recovery.
-- **Manual transfer:** on the other device, select **Account → Import file** and enter the password. Import merges changes into the browser, not the original file. You can register the imported board as a cloud account with your private setup code.
+- **Manual transfer:** on the other device, select **Account → Import file** and enter the password. Import merges changes into the browser, not the original file. You can register the imported board as a cloud account.
 - Use a private browser profile for each board. Signing out stops backups; it does not hide or encrypt the browser's existing local copy. If two windows edit the same account, sign out and back in to merge before saving.
 - Google school connections are optional and no longer mirror the board to Drive. Existing Drive copies are untouched.
 
 ## Set it up
 
-On first open, choose **Open board** or **Add a file**. No account is required. Tap a checklist item to configure it, or choose **All settings**. You can return later through the board menu → **Settings**.
+On first open, choose **Create account**, **Sign in**, or **Use this device only**. You can skip any step. Return with **Setup** on the board.
 
 - **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. Choose **Strong** for requests and entity creation and **Fast** for automatic filing, dates and scan transcription. Each has its own thinking level. Leave Fast blank to reuse Strong. The Ask bar can override the default for one AI request; the final content check still uses Strong. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.

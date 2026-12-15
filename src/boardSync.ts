@@ -13,9 +13,11 @@ type Delta = { events: Event[]; files: Attachment[] };
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const chunk = 768 * 1024;
 
-export async function register(link: Link, code: string) {
+export async function register(link: Link & {name:string}) {
   // A header recovers the original salt and capabilities, not the database itself.
-  await boardRequest(link.token,'/create',await seal(link.vault,new Blob()),code.trim());
+  const digest=await crypto.subtle.digest('SHA-256',encoder.encode('moreganize/name/v1/'+link.name.trim().toLowerCase()));
+  const nameId=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+  await boardRequest(link.token,'/create',await seal(link.vault,new Blob()),nameId);
 }
 export async function fromCloud(token: string,password: string) {
   const r = await boardRequest(token,'/header');

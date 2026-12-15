@@ -8,12 +8,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET,POST',
-  'access-control-allow-headers': 'Authorization,Content-Type,X-Setup',
+  'access-control-allow-headers': 'Authorization,Content-Type,X-Board-Name',
   'cache-control': 'no-store',
 };
 
 /** In-memory opaque block & change store matching cloud/worker.js semantics. */
-function createCloudStore(setupCode = 'trial') {
+function createCloudStore() {
   const accounts = new Map(); // owner -> { header: Buffer }
   const blocks = new Map();   // owner -> Map<name, { seq, change, body }>
   let nextSeq = 1;
@@ -24,7 +24,7 @@ function createCloudStore(setupCode = 'trial') {
     const auth = headers['authorization'] || '';
     if (!/^Bearer [0-9a-f]{64}$/.test(auth)) return { status: 401, headers: CORS, body: '' };
     const path = url.pathname;
-    if (path === '/create' && headers['x-setup'] !== setupCode) return { status: 403, headers: CORS, body: '' };
+    if (path === '/create' && !headers['x-board-name']) return { status: 403, headers: CORS, body: '' };
     const owner = sha256(Buffer.from(auth));
     const post = method === 'POST';
     if (post) {
@@ -335,7 +335,7 @@ async function readStateSummary(page, notebookTitle, fileName) {
 
 export default async function (devAPage, shot) {
   devAPage.setDefaultTimeout(12000);
-  const cloud = createCloudStore('trial');
+  const cloud = createCloudStore();
   const devA = await attachDeviceTransport(devAPage, cloud);
 
   const username = 'syncday';
@@ -359,7 +359,7 @@ export default async function (devAPage, shot) {
 
   await openAccount(devAPage);
   await devAPage.click('[data-mode=create]');
-  await devAPage.type('.account [name=setup]', 'trial');
+  assert.equal(await devAPage.$('[name=setup]'),null);
   await devAPage.type('.account [name=name]', username);
   await devAPage.type('.account [name=password]', password);
   await devAPage.type('.account [name=repeat]', password);
@@ -375,7 +375,7 @@ export default async function (devAPage, shot) {
   await devBPage.setViewport({ width: 1180, height: 820, deviceScaleFactor: 2, hasTouch: true });
   devBPage.setDefaultTimeout(12000);
   await devBPage.evaluateOnNewDocument(() => {
-    try { localStorage.setItem('mg.setup.seen', '1'); } catch {}
+    try { localStorage.setItem('mg.setup.seen', '2'); } catch {}
   });
   const devB = await attachDeviceTransport(devBPage, cloud);
   await devBPage.goto(devAPage.url(), { waitUntil: 'networkidle0' });
@@ -460,7 +460,7 @@ export default async function (devAPage, shot) {
   devB.blockGetsSeen = 0;
   devB.fault = { at: 4, kind: 'http503' };
   await clickSyncNow(devBPage);
-  await waitSyncAlert(devBPage, /Sync returned 503/i);
+  await waitSyncAlert(devBPage, /Couldn’t sync right now/i);
   const afterFail1 = await readStateSummary(devBPage, notebookTitle, multiBlockFileName);
   assert.equal(afterFail1.fileInfo, null, 'Interrupted multi-block file download must not leave partial blob');
 

@@ -1,4 +1,4 @@
-// An invite-only, append-only store for ciphertext. Passwords, names and board keys stay on devices.
+// A three-account store for ciphertext. Passwords, names and board keys stay on devices.
 const origins = new Set(['https://pomidium.github.io','http://localhost:4173']);
 const reply = status => new Response(null,{status});
 export default {
@@ -6,13 +6,11 @@ export default {
     const origin = req.headers.get('origin');
     if (origin && !origins.has(origin)) return reply(403);
     const headers = { 'Access-Control-Allow-Origin':origin || 'https://pomidium.github.io', 'Vary':'Origin',
-      'Access-Control-Allow-Headers':'Authorization,Content-Type,X-Setup', 'Access-Control-Allow-Methods':'GET,POST',
+      'Access-Control-Allow-Headers':'Authorization,Content-Type,X-Board-Name', 'Access-Control-Allow-Methods':'GET,POST',
       'Access-Control-Max-Age':'3600','Content-Type':'application/octet-stream','Cache-Control':'no-store' };
     if (req.method === 'OPTIONS') return new Response(null,{status:204,headers});
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer [0-9a-f]{64}$/.test(auth)) return new Response(null,{status:401,headers});
-    const path = new URL(req.url).pathname;
-    if (['/create','/clear-test'].includes(path) && (!env.SETUP || req.headers.get('x-setup') !== env.SETUP)) return new Response(null,{status:403,headers});
     const r = await env.BOARDS.getByName('boards-v1').fetch(req);
     return new Response(r.body,{status:r.status,headers});
   }
@@ -21,6 +19,7 @@ export class BoardStorage {
   constructor(state) {
     this.db = state.storage.sql;
     this.db.exec('CREATE TABLE IF NOT EXISTS accounts (owner TEXT PRIMARY KEY, header BLOB NOT NULL, trial INTEGER NOT NULL)');
+    this.db.exec('CREATE TABLE IF NOT EXISTS names (id TEXT PRIMARY KEY, owner TEXT UNIQUE NOT NULL)');
     this.db.exec('CREATE TABLE IF NOT EXISTS blocks (seq INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, name TEXT NOT NULL, change INTEGER NOT NULL, body BLOB NOT NULL, UNIQUE(owner,name))');
     this.db.exec('CREATE INDEX IF NOT EXISTS changes ON blocks(owner,change,seq)');
   }
@@ -39,9 +38,15 @@ export class BoardStorage {
     } else if (req.method !== 'GET') return reply(405);
     const account = sql('SELECT header,trial FROM accounts WHERE owner=?',owner)[0];
     if (path === '/create' && post) {
-      if (account) return reply(409);
-      if (body.byteLength !== 112 || sql('SELECT count(*) AS n FROM accounts')[0].n >= 20) return reply(413);
-      sql('INSERT INTO accounts VALUES (?,?,?)',owner,body,Number(url.searchParams.get('trial') === '1'));
+      // One object serves all devices. No await between the count and insert.
+      // Old accounts still count and sign in with their original login details.
+      const id = req.headers.get('x-board-name');
+      if (!id || !/^[a-f0-9]{64}$/.test(id)) return reply(426);
+      if (body.byteLength !== 112) return reply(400);
+      if (account || sql('SELECT 1 FROM names WHERE id=?',id).length) return reply(409);
+      if (sql('SELECT count(*) AS n FROM accounts')[0].n >= 3) return reply(429);
+      sql('INSERT INTO accounts VALUES (?,?,?)',owner,body,0);
+      sql('INSERT INTO names VALUES (?,?)',id,owner);
       return reply(201);
     }
     if (!account) return reply(404);
@@ -49,12 +54,10 @@ export class BoardStorage {
     // confirmation cannot remove a newly registered board with the same login.
     if (path === '/delete-account' && post) {
       if (!sql('SELECT 1 FROM accounts WHERE owner=? AND header=?',owner,body).length) return reply(409);
+      sql('DELETE FROM names WHERE owner=?',owner);
       sql('DELETE FROM blocks WHERE owner=?',owner);
       sql('DELETE FROM accounts WHERE owner=?',owner);
       return reply(204);
-    }
-    if (path === '/clear-test' && post && account.trial) {
-      sql('DELETE FROM blocks WHERE owner=?',owner); sql('DELETE FROM accounts WHERE owner=?',owner); return reply(204);
     }
     if (path === '/header' && !post) return new Response(account.header);
     if (path === '/changes' && !post) {

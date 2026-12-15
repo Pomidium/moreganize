@@ -24,7 +24,7 @@ export default async function(page,shot) {
   page.on('request',req=>{if(req.url().includes('/__moreganize/')) requests.push(req.url());});
   await resize(820,1180); await account(); await shot('device-login');await tap('[data-mode=create]'); await shot('device-create');
   await page.type('[name=name]','study'); await page.type('[name=password]','example account'); await page.type('[name=repeat]','example account');
-  await page.type('[name=setup]','trial');
+  assert.equal(await page.$('[name=setup]'),null);
   await tap('.account form .go'); await saved();
   assert.match(await page.$eval('.registration-ok',e=>e.innerText),/Account created.*study/s);
   assert.match(await page.$eval('.next-device',e=>e.innerText),/Your board is synced.*Sign in/s);

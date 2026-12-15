@@ -19,7 +19,7 @@ export default async function(page,shot){
     })));
   };
   await step('home');await shot('guide-ipad');await advance();await step('account');
-  await tap('.guide-body button');await tap('.account .row button.plain');await step('account');
+  await shot('sync-start');await tap('[data-mode=login]');await tap('[data-mode=create]');await step('account');
   await advance();await step('first');await tap('.guide header button');await reload();
   assert.equal(await page.$('.guide'),null);
   await tap('[aria-label=Settings]');await page.waitForSelector('.setup');assert.equal(await page.$('.guide'),null);
@@ -28,9 +28,9 @@ export default async function(page,shot){
   const [chooser]=await Promise.all([page.waitForFileChooser(),tap('.guide-body button')]);await chooser.cancel();await step('first');
   await page.evaluate(()=>{const dt=new DataTransfer();dt.items.add(new File(['Study notes'],'Notes.txt',{type:'text/plain'}));const el=document.querySelector('input[multiple]');el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));});
   await tap('form.box .btn.go');await page.waitForSelector('.guide [data-line=first][data-mark=done]');
-  await advance();await step('google');await tap('.guide footer .plain');await step('first');await advance();await advance();
-  await page.setViewport({width:1180,height:820,hasTouch:true});await shot('guide-ai');await step('key');await advance();
-  await page.waitForSelector('.guide-review');assert.equal(await page.$$eval('.guide-review',els=>els.length),4);
+  await tap('.guide footer .plain');await step('account');await advance();await step('first');
+  await page.setViewport({width:1180,height:820,hasTouch:true});await step('first');await advance();
+  await page.waitForSelector('.guide-review');assert.equal(await page.$$eval('.guide-review',els=>els.length),2);
   await shot('guide-review');await advance();await reload();assert.equal(await page.$('.guide'),null);
   await tap('[aria-label=Setup]');await tap('.guide-review');await step('home');
   await page.setViewport({width:375,height:700,hasTouch:true});await step('home');await advance();await step('account');

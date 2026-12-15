@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { useConnections } from './Panels.tsx';
-import type { Line, Mark } from './setup.ts';
+import { setupNow } from './Panels.tsx';
+import type { useAccount } from './Account.tsx';
+import type { Mark } from './setup.ts';
 import './onboarding.css';
 
-type Step = 'account' | Line['id'];
+type Step = 'home' | 'account' | 'first';
 type Progress = { at: Step | 'review'; skipped: Step[] };
-const storage = 'mg.guide.v1';
-const names = {account:'Board sync', first:'First file', google:'School imports', key:'AI assistant', home:'Home Screen'};
-const headings = {account:'Use your board on other devices', first:'Add a file to your board', google:'Bring in mail and assignments', key:'Ask questions about your work', home:'Start from your Home Screen'};
+const storage = 'mg.guide.v2';
+const names = {home:'Home Screen', account:'Sync your work', first:'First file'};
+const headings = {home:'Welcome to Moreganize', account:'One board on all your devices', first:'Add your first file'};
 const labels = {done:'Ready', skipped:'Skipped', todo:'Not set up', trouble:'Check connection'};
 function readProgress(start:Step):Progress {
   try {
@@ -18,21 +19,21 @@ function readProgress(start:Step):Progress {
 }
 
 type Props = {
-  account: {connected:boolean; syncProblem:boolean; status:string; open():void};
+  account: ReturnType<typeof useAccount>;
   add():void; close():void; busy:boolean; message?:string;
 };
 export function Onboarding({account, add, close, busy, message}:Props) {
-  const {lines, providerFields, googleFields, modelRow} = useConnections();
-  const steps:Step[] = ['account','first','google','key'];
-  if (lines.some(l=>l.id==='home')) steps.unshift('home');
+  const lines = setupNow();
+  const steps:Step[] = ['account','first'];
+  if (lines.some(l=>l.id==='home' && l.mark!=='done')) steps.unshift('home');
   const [progress,setProgress] = useState(()=>readProgress(steps[0]));
   const [forgetful,warn] = useState(false);
   const index = progress.at==='review' ? steps.length : Math.max(0,steps.indexOf(progress.at));
   const current:Step|undefined = steps[index];
-  const line = lines.find(l=>l.id===current);
+  const working = current==='account' && account.busy;
   // Only navigation and deferrals are stored. Recheck real connections every visit.
   function mark(id:Step):Mark {
-    const live = id==='account' ? account.syncProblem?'trouble':account.connected?'done':'todo'
+    const live = id==='account' ? account.syncProblem?'trouble':account.status==='Synced'?'done':'todo'
       : lines.find(l=>l.id===id)!.mark;
     return live==='todo' && progress.skipped.includes(id) ? 'skipped' : live;
   }
@@ -45,7 +46,8 @@ export function Onboarding({account, add, close, busy, message}:Props) {
     try { localStorage.setItem(storage,JSON.stringify(next)); } catch { warn(true); }
   }
   function leave() {
-    try { localStorage.setItem('mg.setup.seen','1'); } catch { /* Board still opens. */ }
+    if (working) return;
+    try { localStorage.setItem('mg.setup.seen','2'); } catch { /* Board still opens. */ }
     close();
   }
   const dialog = useRef<HTMLDialogElement>(null);
@@ -63,50 +65,45 @@ export function Onboarding({account, add, close, busy, message}:Props) {
   const ready = current && mark(current)==='done';
   return <dialog className="sheet guide" ref={dialog} aria-labelledby="guide-title" onCancel={e=>{e.preventDefault();leave();}}>
     <div className="box guide-frame">
-      <header><strong>Moreganize <span>/ Setup</span></strong><button className="btn plain" onClick={leave}>Finish later</button></header>
+      <header><strong>Moreganize <span>/ Setup</span></strong><button className="btn plain" disabled={working} onClick={leave}>Finish later</button></header>
       <div className="guide-layout">
         <nav aria-label="Setup progress">
           <p>{steps.length-left.length} of {steps.length} ready</p>
-          {steps.map((id,i)=><button key={id} data-step={id} data-mark={mark(id)} aria-current={current===id?'step':undefined} aria-label={`${i+1}. ${names[id]}: ${labels[mark(id)]}`} onClick={()=>move(id)}>
+          {steps.map((id,i)=><button key={id} disabled={working} data-step={id} data-mark={mark(id)} aria-current={current===id?'step':undefined} aria-label={`${i+1}. ${names[id]}: ${labels[mark(id)]}`} onClick={()=>move(id)}>
             <b>{mark(id)==='done'?'✓':i+1}</b><span>{names[id]}<small>{labels[mark(id)]}</small></span>
           </button>)}
         </nav>
         <section ref={body} tabIndex={-1} className="guide-body" key={current??'review'} data-line={current} data-mark={current?mark(current):undefined}>
           <div className="guide-kicker">{current?`Step ${index+1} of ${steps.length} · Optional`:'Setup review'}</div>
           <h2 id="guide-title">{current?headings[current]:'Your board is ready to use'}</h2>
-          {index===0 && <p>Welcome to Moreganize. You can write, search and organize offline without an account. Skip anything you don’t need.</p>}
-          {current==='home' && <p>{ready?'You opened the installed app.':'In Safari, tap Share → Add to Home Screen → Add. Open Moreganize from that icon before adding work. Safari and the installed app can have separate local boards.'}</p>}
-          {current==='account' && <>
-            <p>Sync keeps your board and files together on your iPad and Mac. Without sync, work stays in this browser.</p>
-            <button className="btn primary" onClick={account.open}>{account.connected?'View account':'Sign in or create account'}</button>
-            <p className="hint">Already have a board? Sign in with the same account. Tap Back to setup when finished.</p>
-            {(account.connected || account.syncProblem) && <p role="status">{account.status}</p>}
+          {current==='home' && <>
+            <p>Want to open your board like an app?</p>
+            <ol><li>In Safari, tap <b>Share</b>.</li><li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open the new Moreganize icon to continue.</li></ol>
+            <p className="hint">Prefer Safari? Skip this step. Use the same place each time so your work stays together.</p>
           </>}
+          {current==='account' && (account.guideForm ?? <>
+            {ready ? <><p className="guide-success" role="status">✓ Synced as <b>{account.username}</b></p>
+              <p>On another device, choose <b>Sign in</b> and use the same username and password. You don’t need a second account.</p>
+              <p className="hint">If you see Sign in after reopening the app, sign in again to keep syncing.</p></> :
+              <><p role="status">{working?'Saving your board…':account.connected?'Waiting for your work to sync.':'Open Account to finish connecting this board.'}</p>
+                {!working && <button className="btn primary" onClick={account.open}>View account</button>}</>}
+          </>)}
           {current==='first' && <>
             <p>Choose a PDF, photo or document. Add a description if you like, then tap Add. You can find it on the board and in Library.</p>
             <button className="btn primary" disabled={busy} onClick={add}>Choose a file</button>
             <p role="status">{busy || message?.includes('Could not add') ? message : ready ? 'File added. Tap Continue.' : null}</p>
           </>}
-          {current==='google' && <>
-            <p>Import Gmail and Classroom into your board. This is separate from board sync. The recommended option needs a Mac for automatic checks.</p>
-            <details><summary>Connect school account</summary>{googleFields}</details>
-          </>}
-          {current==='key' && <>
-            <p>For AI answers and handwriting recognition, choose a provider, enter its key and tap Test Strong. The key stays on this device. Provider fees may apply.</p>
-            {providerFields}{modelRow('strong')}
-          </>}
-          {(current==='key'||current==='google') && <p role="status">{line?.say}</p>}
           {!current && <>
             <p>{left.length?`${left.length} optional ${left.length===1?'step remains':'steps remain'}. Tap one to return to it, or start using your board.`:'All steps are complete.'}</p>
             {left.map(id=><button key={id} className="guide-review" onClick={()=>move(id)}>{names[id]} <span>{labels[mark(id)]} ›</span></button>)}
-            <p>Tap <b>Setup</b> on the left of your board to come back anytime.</p>
+            <p>Come back anytime with <b>Setup</b>. School imports and AI are optional in <b>Settings</b>.</p>
           </>}
           {forgetful && <p role="alert">This device couldn’t save your place. Free up storage before closing.</p>}
         </section>
       </div>
-      <footer><button className="btn plain" disabled={!index} onClick={()=>move(steps[index-1])}>Back</button>
+      <footer><button className="btn plain" disabled={!index || working} onClick={()=>move(steps[index-1])}>Back</button>
         <div>{current && <small>Next: {next?names[next]:'Review'}</small>}
-          <button className="btn primary advance" onClick={()=>current?move(next??'review',!ready):leave()}>{!current?'Open board':ready?'Continue':'Skip this step'}</button></div>
+          <button disabled={working || (current==='first' && busy)} className={'btn advance '+(current && !ready?'plain':'primary')} onClick={()=>current?move(next??'review',!ready):leave()}>{!current?'Open board':working?'Please wait…':ready?'Continue':current==='account' && !account.connected?'Use this device only':'Skip this step'}</button></div>
       </footer>
     </div>
   </dialog>;

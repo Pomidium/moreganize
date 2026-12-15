@@ -57,7 +57,7 @@ export default async function(page,shot){
     assert.equal(bytes.subarray(0,4).toString(),'MGZ1');assert.ok(!bytes.includes('Trip journal'));
     const original=await snapshot(page);assert.equal(original.hashes.length,1);
     assert.ok(original.fields.some(([,f])=>f.some(([k,v])=>k.startsWith('ink:')&&v.includes('freedraw'))));
-    const fresh=await ctx.newPage();await fresh.evaluateOnNewDocument(()=>localStorage.setItem('mg.setup.seen','1'));
+    const fresh=await ctx.newPage();await fresh.evaluateOnNewDocument(()=>localStorage.setItem('mg.setup.seen','2'));
     await fresh.goto(page.url(),{waitUntil:'networkidle0'});await start(fresh);await account(fresh);
     await fresh.click('[data-mode=file]');
     const upload=async file=>{await fresh.waitForSelector('[name=file]');await (await fresh.$('[name=file]')).uploadFile(file);};

@@ -603,11 +603,7 @@ label.row { min-height: 36px; }
 .account-entry .row {min-height:44px;cursor:pointer;}
 .account-entry .field {min-height:44px;font-size:16px;}
 .account-entry .problem {margin:0 0 12px;}
-.account .setup-code {padding:14px;margin:14px 0;border:1px solid #345278;background:#152338;color:#e1edff;border-radius:var(--radius);}
-.account .setup-code label {margin:0;font-weight:600;}
-.account .setup-code ol {padding-left:20px;}
-.account .setup-code li+li {margin-top:8px;}
-.account .setup-code summary,.account-info summary {padding:12px 0;min-height:44px;cursor:pointer;color:#a9cfff;}
+.account-info summary {padding:12px 0;min-height:44px;cursor:pointer;color:#a9cfff;}
 .account-modes,.account-copies {display:flex;gap:4px;margin-top:12px;}
 .account-modes {background:#111923;border-radius:12px;padding:4px;}
 .account .account-modes button,.account .account-copies button,.account .account-entry .go {font:600 16px var(--font-prose);letter-spacing:normal;text-transform:none;min-height:44px;flex:1;padding:6px 8px;white-space:normal;}
@@ -620,8 +616,6 @@ label.row { min-height: 36px; }
 .account .account-entry .hint {font-size:14px;line-height:1.4;}
 .account .account-entry .hint:not(.problem) {color:#bec7d2;}
 .account .account-info {margin-top:6px;}
-.account .setup-code p {margin:6px 0 12px;line-height:1.4;}
-.account .setup-code .field {margin-bottom:0;}
 .account .registration-ok {padding:14px;background:var(--accent);border-radius:var(--radius);line-height:1.5;}
 .account .next-device {border-left:3px solid var(--mark);padding-left:12px;margin-bottom:16px;}
 .account .next-device p {margin:6px 0;}
