@@ -55,7 +55,7 @@ export class ProviderError extends Error {
 // Only show actionable, local descriptions. Provider errors can echo user input.
 export function radiusProblem(status:number){
   switch(status){
-    case 400:case 422:return 'Radius could not use these settings. Reload the models and choose Model default for thinking.';
+    case 400:case 422:return `Radius rejected the request (HTTP ${status}). The cause is unclear. Try another listed model.`;
     case 401:return 'Key not accepted. Paste a current Radius API key, not a password or a Composio code.';
     case 402:return 'Radius requires credit. Check billing for your Radius account.';
     case 403:return 'Radius denied access. Check that your key has Gateway access and the model is allowed.';
@@ -117,8 +117,31 @@ function tokenLimit(ask: Ask, s: Settings) {
   return (ask.maxTokens ?? 1500) + effortBudget(level);
 }
 
+// Never persist or display raw gateway diagnostics: they can echo a prompt or key.
+async function radiusFailure(r: Response, s: Settings): Promise<string> {
+  if (r.status !== 400 && r.status !== 422) return radiusProblem(r.status);
+  const body = await r.json().catch(() => null);
+  const error = body?.error ?? body;
+  const description = [error?.code, error?.message, error?.param, error?.details?.field,
+    typeof error === 'string' ? error : undefined].filter(v => typeof v === 'string').join(' ').replace(/[_-]/g, ' ');
+  const rejected = `Radius rejected the request (HTTP ${r.status}).`;
+  if (/insufficient (credits?|funds)|billing|payment required/i.test(description)) return radiusProblem(402);
+  if (/invalid (api key|bearer|token)|unauthorized/i.test(description)) return radiusProblem(401);
+  if (/permission denied|forbidden|missing scope/i.test(description)) return radiusProblem(403);
+  if (/reasoning|thinking (level|budget)/i.test(description)) return s.thinking
+    ? `${rejected} This model rejected the thinking level. In Settings, set Thinking level to Model default.`
+    : `${rejected} Radius reported a reasoning problem even at the default setting. Try another model.`;
+  if (/max ?tokens|output (limit|tokens)|context (length|window)/i.test(description))
+    return `${rejected} Radius reported a token limit. Try a different model.`;
+  if (/model (not found|not available|is unavailable|is not|disabled)|unknown model|invalid model|no (available )?(providers?|routes?)/i.test(description))
+    return `${rejected} The selected model is unavailable. Choose another model from the list.`;
+  if (/system ?prompt|messages?|tools?|invalid (payload|request body)|schema/i.test(description))
+    return `${rejected} Radius reported a request format problem. This is not a prompt to replace your key.`;
+  return radiusProblem(r.status);
+}
+
 async function fail(r: Response, s: Settings): Promise<never> {
-  if(s.provider==='radius')throw new ProviderError('response', radiusProblem(r.status), r.status);
+  if(s.provider==='radius')throw new ProviderError('response', await radiusFailure(r, s), r.status);
   const body = (await r.text()).slice(0, 300);
   const hint = s.thinking && [400,422].includes(r.status) ? " If this model doesn't support thinking levels, choose Model default in Settings." : "";
   throw new ProviderError('response', body + hint, r.status);
@@ -127,7 +150,9 @@ async function fail(r: Response, s: Settings): Promise<never> {
 // ---- Radius (pi-messages): POST {model, context, options}, answer is a stream of events ----
 async function radius(ask: Ask, s: Settings, base: string, request: Request): Promise<Reply> {
   const t = Date.now();
-  const messages: unknown[] = [{ role: "system", content: ask.system, toolsAdded: ask.tools, timestamp: t }];
+  // Public /v1/messages contract: separate instructions and tool definitions
+  // from conversation turns. A connection check needs only a user message.
+  const messages: unknown[] = [];
   for (const m of ask.messages) {
     if (m.role === "user") {
       messages.push({ role: "user", timestamp: t, content: m.image
@@ -142,7 +167,9 @@ async function radius(ask: Ask, s: Settings, base: string, request: Request): Pr
   const r = await request(base + "/messages", {
     method: "POST",
     headers: { authorization: "Bearer " + s.key, accept: "text/event-stream", "content-type": "application/json" },
-    body: JSON.stringify({ model: s.model, context: { messages }, options: { maxTokens: tokenLimit(ask, s), reasoning: s.thinking } }),
+    body: JSON.stringify({ model: s.model, context: {
+      systemPrompt: ask.system || undefined, messages, tools: ask.tools.length ? ask.tools : undefined,
+    }, options: { maxTokens: tokenLimit(ask, s), reasoning: s.thinking } }),
   });
   if (!r.ok) await fail(r, s);
   return readRadius(await r.text(), s.model);

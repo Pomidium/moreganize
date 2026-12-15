@@ -85,6 +85,8 @@ export function useConnections() {
 
   const test = async (tier: Tier = "strong") => {
     const config = modelFor(s, tier);
+    const radius = s.provider === "radius";
+    const prompt = "Reply with the single word: ready";
     const setTier = (state: TestState) => {
       if (keySig(config) === keySig(modelFor(settings(), tier))) {
         setTests((old) => ({ ...old, [tier]: state }));
@@ -97,10 +99,10 @@ export function useConnections() {
         complete(
           {
             tier,
-            system: "Reply with the single word: ready",
+            system: radius ? "" : prompt,
             tools: [],
-            messages: [{ role: "user", text: "ready?" }],
-            maxTokens: s.provider === "radius" ? 1024 : 20,
+            messages: [{ role: "user", text: radius ? prompt : "ready?" }],
+            maxTokens: radius ? 1024 : 20,
           },
           s,
           request,

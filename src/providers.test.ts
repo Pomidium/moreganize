@@ -60,3 +60,23 @@ test('Radius accepts final and delta responses without duplicating text',()=>{
   assert.throws(()=>readRadius(delta,'work'),/before the response was complete/);
   for(const stream of [delta+event({type:'done'}),delta+event({type:'text_end',contentIndex:0,content:'ready'})+event({type:'done'}),event({type:'done',message:{content:[{type:'text',text:'ready'}]}})])assert.equal(readRadius(stream,'work').text,'ready');
 });
+
+test('Radius sends the public context shape and omits empty tool declarations', async()=>{
+  const tool={name:'find',description:'Find an item',parameters:{type:'object'}};
+  for(const tools of [[],[tool]])await complete({...ask,tools},radiusConfig,async(_,init)=>{
+    const {context}=JSON.parse(String(init?.body));
+    assert.equal(context.systemPrompt,ask.system);
+    assert.deepEqual(context.tools,tools.length?tools:undefined);
+    assert.deepEqual(context.messages.map((m:{role:string})=>m.role),['user']);
+    return new Response('data: {"type":"text_end","contentIndex":0,"content":"ok"}\n\ndata: {"type":"done"}\n\n');
+  });
+});
+
+test('Radius 400/422 diagnostics distinguish the failure without leaking any returned text',async()=>{
+  for(const [code,expected] of [['invalid_model',/model is unavailable/],['bad_messages',/format problem/],['invalid_reasoning',/default setting/],['unknown',/cause is unclear/],['max_tokens',/token limit/]] as const){
+    const response=async()=>Response.json({error:{code,message:'private-text'}},{status:422});
+    await assert.rejects(complete(ask,radiusConfig,response),e=>{
+      assert.ok(e instanceof Error);assert.match(e.message,expected);assert.doesNotMatch(e.message,/private-text|set Thinking level/);return true;
+    });
+  }
+});
