@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+export default async function(page,shot){
+  page.setDefaultTimeout(7500);
+  await page.setViewport({width:820,height:1180,hasTouch:true});
+  let badFast=true;
+  const calls=[];
+  await page.setRequestInterception(true);
+  page.on('request',req=>{
+    const url=new URL(req.url());
+    if(url.hostname!=='api.openai.com')return req.continue();
+    const headers={'access-control-allow-origin':'*','access-control-allow-headers':'Authorization,Content-Type','access-control-allow-methods':'GET,POST,OPTIONS'};
+    if(req.method()==='OPTIONS')return req.respond({status:204,headers});
+    const model=JSON.parse(req.postData()||'{}').model;
+    calls.push(model||'catalog');
+    const bad=req.headers().authorization!=='Bearer test-guide-only' || (badFast&&model==='gpt-4.1-mini');
+    return req.respond({headers,contentType:'application/json',status:bad?401:200,body:JSON.stringify(bad?{error:{message:'Refused'}}:model?{choices:[{message:{content:'ready'}}]}:{data:[{id:'gpt-4.1'},{id:'gpt-4.1-mini'}]})});
+  });
+  await page.goto(new URL('?setup=ai',page.url()).href);
+  const click=async s=>{await page.waitForSelector(s,{visible:true});await page.click(s)};
+  const mark=(step,status)=>page.waitForSelector(`[data-step=${step}][data-mark=${status}]`);
+  await page.waitForSelector('[name=ai-key]');
+  await page.select('[aria-label="AI service"]','openai');
+  assert.equal(await page.$eval('.key-link',e=>e.href),'https://platform.openai.com/api-keys');
+  await page.type('[name=ai-key]','bad');assert.equal(calls.length,0);
+  await click('.find-models');await mark('key','trouble');assert.equal(await page.evaluate(()=>window.moreganize.settings().key),'');
+  await page.$eval('[name=ai-key]',e=>e.select());await page.keyboard.type('test-guide-only');
+  await click('.find-models');await page.waitForSelector('.test-models');
+  await mark('key','todo');assert.deepEqual(calls,['catalog','catalog']);
+  await shot('guide-models');await click('.test-models');await mark('models','trouble');await mark('key','done');
+  badFast=false;await click('.test-models');await mark('models','done');
+  await click('.advance');await page.waitForSelector('[data-line=google]');await click('.advance');
+  await page.type('[name=workspace]','Biology');await click('.guide form .primary');await mark('first','done');await click('.advance');
+  await page.waitForSelector('.guide-review');assert.match(await page.$eval('.guide-body',e=>e.innerText),/AI key, AI models/);
+  assert.ok(!await page.evaluate(()=>localStorage.getItem('mg.guide.v3').includes('test-guide-only')));
+  await click('.advance');await page.waitForSelector('.notebook canvas.interactive');
+  await page.reload({waitUntil:'networkidle0'});await click('[aria-label=Setup]');await mark('models','done');await mark('first','done');
+  await click('[data-step=key]');await page.select('[aria-label="AI service"]','anthropic');
+  assert.equal(await page.$eval('[name=ai-key]',e=>e.value),'');
+  await click('[data-step=first]');await page.select('.guide form select','board');await page.type('[name=workspace]','Projects');await click('.guide form .primary');
+  await page.waitForFunction(()=>window.moreganize.now().state.nodes.has('board:projects'));
+  assert.equal(await page.evaluate(()=>window.moreganize.settings().provider),'openai');
+  console.log('PASS AI guide: no calls while typing, refused key, list, defaults, separate model failures and retry, saved proof, notebook, board, no key transfer');
+}

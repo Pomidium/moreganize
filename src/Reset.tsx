@@ -14,7 +14,7 @@ async function eraseLocal(blocked:()=>void) {
   })));
   // GitHub Pages shares an origin with other projects. Never clear the origin.
   await delMany((await keys()).filter(k=>typeof k==='string' && /^mg\.(changes\.v1\.|pdf\.pages\.1:|visual\.1:|ai\.calls:)/.test(k)));
-  for(const k of Object.keys(localStorage)) if(/^mg\.(device$|semantic$|wal($|\.)|settings$|google($|\.)|guide\.v[12]$|setup\.seen$|vault\.|(key|fast)\.check$|indexWriting\.|(text|pdf)\.last:)/.test(k)) localStorage.removeItem(k);
+  for(const k of Object.keys(localStorage)) if(/^mg\.(device$|semantic$|wal($|\.)|settings$|google($|\.)|guide\.v[123]$|setup\.seen$|vault\.|(key|fast)\.check$|indexWriting\.|(text|pdf)\.last:)/.test(k)) localStorage.removeItem(k);
 }
 
 async function eraseCloud(name:string,password:string){

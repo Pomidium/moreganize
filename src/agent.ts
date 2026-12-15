@@ -197,6 +197,12 @@ export function notebookOps(id: string, title: string, paper: Paper): Op[] {
   return [{ op: "add", node: { id, kind: "notebook", title, text: "", meta: { paper } } }, { op: "tag", node: id, tag: "kind/notebook" }];
 }
 export const pageNode = (nb: string, title: string, n: number): Node => ({ id: `board:${nb}:${n}`, kind: "board", title: `${title} · ${n}`, text: "", meta: { notebook: nb, page: String(n) } });
+/** The same empty board or one-page notebook in Tools and first-run setup. */
+export function workspaceOps(kind:'board'|'notebook',id:string,title:string,paper:Paper):Op[] {
+  if(kind==='board') return [{op:'add',node:{id,kind,title,text:'',meta:{}}},{op:'set',node:id,field:'paper',value:paper}];
+  const page=pageNode(id,title,1);
+  return [...notebookOps(id,title,paper),{op:'add',node:page},{op:'set',node:id,field:'at',value:page.id}];
+}
 export function pagesOf(state: State, nb: string): string[] {
   return [...state.nodes.values()].filter((n) => n.kind === "board" && n.meta.notebook === nb).sort((x, y) => Number(x.meta.page) - Number(y.meta.page)).map((n) => n.id);
 }

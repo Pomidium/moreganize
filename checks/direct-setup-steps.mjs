@@ -3,7 +3,7 @@ export default async function(page){
   page.setDefaultTimeout(9000);
   await page.waitForSelector('canvas.interactive');
   await page.evaluate(()=>{
-    localStorage.setItem('mg.guide.v2',JSON.stringify({at:'review',skipped:['account']}));
+    localStorage.setItem('mg.guide.v3',JSON.stringify({at:'review',skipped:['account']}));
     window.moreganize.commit('user',[{op:'set',node:'app',field:'keep-me',value:'here'}]);
   });
   await page.evaluate(async()=>{await window.moreganize.ensureSaved('Check');await navigator.serviceWorker.ready;});

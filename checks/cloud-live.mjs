@@ -38,6 +38,7 @@ const launch = async first => {
  p.on('response',r=>{if(r.url().startsWith(service) && r.status()>=400) console.log(r.status(),new URL(r.url()).pathname.split('/')[1]);});
  p.setDefaultTimeout(18000);
  await p.goto(mac && first?'http://localhost:4173/':site,{waitUntil:'networkidle0'});
+ await p.waitForSelector('.guide .advance');await p.click('.guide .advance');
  await p.waitForSelector('.guide .account-entry');
  assert.equal(await p.$('[name=setup]'),null);
  if(!first)await p.click('.guide [data-mode=login]');
@@ -47,7 +48,7 @@ const launch = async first => {
  await p.waitForSelector('.guide-success,.guide [role=alert]');
  await check(p);
  assert.ok(await p.$('.guide-success'));
- await p.click('.guide .advance');await p.waitForSelector('[data-line=first]');
+ for(const id of ['key','google','first']){await p.click('.guide .advance');await p.waitForSelector(`[data-line=${id}]`);}
  await p.click('.guide .advance');await p.waitForSelector('.guide-review, .guide-body:not([data-line])');
  await p.click('.guide .advance');
  await p.waitForSelector('button[aria-label="Account"]');await p.click('button[aria-label="Account"]');

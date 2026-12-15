@@ -49,3 +49,18 @@
 .guide-body li {margin:12px 0;}
 .guide .advance.plain {border:1px solid #53657c;}
 @media (max-width:690px) { .guide .guide-body {padding:14px 18px;} .guide .account-entry {font-size:15px;} }
+.guide-fields {min-width:0;border:0;margin:0;padding:0;}
+.guide .guide-fields label,.guide-body form label {font-weight:600;}
+.guide .guide-fields .field,.guide-body form .field {width:100%;margin:5px 0 8px;font-weight:400;}
+.guide .key-link {display:inline-flex;align-items:center;color:#a9d4ff;min-height:44px;}
+.guide .guide-tier {border-top:1px solid var(--border);margin:12px 0;}
+.guide .guide-tip {padding:16px;border-radius:12px;background:#172638;}
+.guide .guide-tip p {margin:6px 0 0;}
+.guide .connect .ways,.guide .connect .row {flex-wrap:wrap;}
+.guide .guide-body details summary {cursor:pointer;color:#c3dfff;}
+.guide .guide-body details[open] summary {margin-bottom:8px;}
+.guide .guide-body .connect {font-size:16px;}
+.guide .guide-body .connect li {margin:6px 0;}
+
+.guide nav .review-tab {margin-top:8px;}
+@media(max-width:690px),(max-height:530px){.guide nav .review-tab {margin:0;}.guide nav button {min-width:0;}.guide nav b {flex:none;}}

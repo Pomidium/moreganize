@@ -32,6 +32,7 @@ export async function modelList(s: Settings, request: Request): Promise<string[]
     ? { "x-api-key":s.key, "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true" }
     : { authorization:"Bearer " + s.key };
   const r = await request(s.baseUrl.replace(/\/+$/,"") + "/models",{headers,redirect:"error",signal:AbortSignal.timeout(12000)});
+  if (r.status===401) throw Error("Key refused");
   if (!r.ok) throw Error("Model list unavailable");
   const json = await r.json();
   const list: unknown = json.data ?? json.models ?? json;

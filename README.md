@@ -1,6 +1,6 @@
 # moreganize
 
-**First run:** Setup walks through the iPad Home Screen, board sync and your first file. AI and school imports are separate options in Settings. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
+**First run:** Setup walks through Welcome, account sync, an AI key, model choices, school imports, a first workspace and review. [Open the full guide](https://pomidium.github.io/moreganize/?setup=all) or [go straight to AI](https://pomidium.github.io/moreganize/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
 
 
 ## ▶ Open the app: https://pomidium.github.io/moreganize/

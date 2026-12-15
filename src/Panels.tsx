@@ -11,6 +11,7 @@ import { describe, userFiled } from "./world.ts";
 import { semanticEnabled, enableSemantic, commit, getBlob, exportDatabase, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
 import { complete, modelFor, modelList, PRESETS, thinkingLabels, thinkingLevels, type Settings, type Tier } from "./providers.ts";
 import { when } from "./cards.ts";
+import { request as providerRequest } from "./gate.ts";
 import { ConnectGoogle, HandIn } from "./Google.tsx";
 import { useGoogle, signedIn } from "./sources/google.ts";
 import { checklist, keySig, type Line, type Mark } from "./setup.ts";
@@ -268,7 +269,7 @@ export function setupNow(s: Settings = settings(), google: { state: "off" | "out
   const touch = navigator.maxTouchPoints > 1 && /iPad|iPhone|Macintosh/.test(navigator.userAgent);
   const home = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
   let things = 0;
-  for (const n of now().state.nodes.values()) if (n.kind === 'file' || n.kind === 'scan') things++;
+  for (const n of now().state.nodes.values()) if (n.kind === 'file' || n.kind === 'scan' || n.kind === 'notebook' || (n.kind === 'board' && !n.meta.notebook && n.id!=='board:home')) things++;
   return checklist({ s, key: keyCheck(), google, signedIn: signedIn(), things, ios: touch, home });
 }
 const GLYPH: Record<Mark, string> = { done: "✓", todo: "○", trouble: "!", skipped: "–" };
@@ -286,15 +287,26 @@ export function useConnections() {
   const up = (patch: Partial<Settings>) => {
     if ("key" in patch || "baseUrl" in patch || "provider" in patch) { patch.autoFileAI=false;patch.scanAI=false;revision.current++; setModels([]); setCatalogNote(""); }
     if (Object.keys(patch).some(k=>["key","baseUrl","provider","model","thinking","fastModel","fastThinking"].includes(k))) setNotes({});
-    const next = { ...s, ...patch }; setS(next); saveSettings(next);
+    const next = { ...settings(), ...patch }; saveSettings(next); setS(next);return next;
   };
-  const loadModels = async () => {
+  const loadModels = async (config = s, save?: Partial<Settings>) => {
     const id = ++revision.current;
     setCatalogNote("Loading…");
     try {
-      const list = await modelList(s, request);
-      if (revision.current === id) { setModels(list); setCatalogNote(""); }
-    } catch { if (revision.current === id) setCatalogNote("No list available. Enter model IDs below instead."); }
+      // A new provider is still a draft: only request its catalog. Never
+      // replace an existing configuration when the provider rejects a key.
+      const list = await modelList(config, save ? (url,init)=>providerRequest(new URL(config.baseUrl).host,url,init) : request);
+      if (revision.current !== id) return;
+      if(save)up(save);
+      setModels(list); setCatalogNote(''); return list;
+    } catch (e) {
+      if (revision.current !== id) return;
+      if(e instanceof Error && e.message==='Key refused') {
+        setCatalogNote('Key not accepted. Check the provider and paste the key again.');
+        return;
+      }
+      setCatalogNote('No model list available. Enter the model name yourself and test it.');
+    }
   };
   const test = async (tier: Tier = "strong") => {
     const config = modelFor(s,tier);
@@ -303,7 +315,10 @@ export function useConnections() {
     };
     note("Asking…");
     try {
-      const r = await tried(s, complete({ tier, system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request),tier);
+      const r = await tried(s, complete({ tier, system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request).then(reply=>{
+        if(!reply.text.trim())throw Error('No text returned. Check model support.');
+        return reply;
+      }),tier);
       note(r.text ? "Reply: " + r.text.slice(0,60) : "No text returned. Check model support.");
     } catch (e) { note(e instanceof Error ? e.message : String(e)); }
   };
@@ -334,21 +349,21 @@ export function useConnections() {
     </section>;
   };
   const providerFields = <>
-        <div className="hint" data-part="key">Keys stay on this device. They are never synced or copied anywhere.</div>
+        <div className="hint" data-part="key">Your key is stored on this device and sent only to the provider you choose.</div>
         <label><span className="label">AI provider</span>
-          <select className="field" value={s.provider} onChange={(e) => { const p = e.target.value as Settings["provider"]; up({ provider: p, thinking: undefined, fastModel: undefined, fastThinking: undefined, baseUrl: PRESETS[p].baseUrl, model: PRESETS[p].model }); }}>
+          <select className="field" value={s.provider} onChange={(e) => { const p = e.target.value as Settings["provider"]; up({ provider: p, key:"", thinking: undefined, fastModel: undefined, fastThinking: undefined, baseUrl: PRESETS[p].baseUrl, model: PRESETS[p].model }); }}>
             {Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select></label>
         <label><span className="label">API key</span><input className="field" type="password" value={s.key} onChange={(e) => up({ key: e.target.value.trim() })} placeholder="paste your key" autoComplete="off" /></label>
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
         <div className="row model-actions">
-          <button className="btn" disabled={!s.key || !s.baseUrl || catalogNote === "Loading…"} onClick={loadModels}>Load models</button>
+          <button className="btn" disabled={!s.key || !s.baseUrl || catalogNote === "Loading…"} onClick={()=>void loadModels()}>Load models</button>
           {s.provider === "radius" && <button className="btn" onClick={()=>up({model:"claude-sonnet-5-5",fastModel:"claude-haiku-5-5",thinking:undefined,fastThinking:undefined})}>Use Sonnet + Haiku</button>}
         </div>
         {catalogNote && <div role="status" className="hint">{catalogNote}</div>}
   </>;
   const googleFields = <ConnectGoogle s={s} up={up} />;
-  return {s, up, lines, modelRow, test, providerFields, googleFields};
+  return {s, up, lines, modelRow, test, providerFields, googleFields, models, loadModels, catalogNote, notes};
 }
 
 export function SettingsSheet(props: { onAccount(): void; onClose(): void }) {

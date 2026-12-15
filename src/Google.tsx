@@ -16,7 +16,7 @@ export function GoogleStatus() {
 }
 
 /** In Settings: the ways to reach Google, side by side. One is in use; the others stay ready. */
-export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>): void }) {
+export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: Partial<Settings>): void }) {
   const g = useGoogle();
   const { s, up } = props;
   const chosen = way();
@@ -29,17 +29,20 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
   useEffect(() => { if (chosen === "script" && !s.googleSecret) up({ googleSecret: Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => "abcdefghijklmnopqrstuvwxyz0123456789"[n % 36]).join("") }); }, [chosen, s.googleSecret]);
   const copy = (what: string, text: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(what), () => setCopied("")); };
   const pick = (w: Way) => { resetStatus(); up({googleWay:w}); window.setTimeout(() => void syncNow(),50); };
-  return (
-    <section className="connect">
-      <label><span className="label">Google: mail, Classroom, calendar</span></label>
-      <div className="hint">Moreganize reads your school account. It cannot send, reply, share or turn anything in.</div>
+  const ways = (
       <div className="ways">
-        <button className={"btn" + (chosen === "composio" ? " on" : "")} onClick={() => pick("composio")}>Composio · Recommended</button>
+        <button className={"btn" + (chosen === "composio" ? " on" : "")} onClick={() => pick("composio")}>{props.guided?'Automatic checks with a Mac':'Composio · Recommended'}</button>
         <button className={"btn" + (chosen === "script" ? " on" : "")} onClick={() => pick("script")}>Your own script</button>
         <button className={"btn" + (chosen === "cloud" ? " on" : "")} onClick={() => pick("cloud")}>Google Cloud ID</button>
         <button className={"btn" + (chosen === "reader" ? " on" : "")} onClick={() => pick("reader")}>Reader on a Mac</button>
         <button className={"btn" + (chosen === "off" ? " on" : "")} onClick={() => pick("off")}>Not connected</button>
       </div>
+  );
+  return (
+    <section className="connect">
+      {!props.guided && <label><span className="label">Google: mail, Classroom, calendar</span></label>}
+      <div className="hint">Moreganize reads your school account. It cannot send, reply, share or turn anything in.</div>
+      {props.guided ? <details open={chosen==='off'}><summary>Other ways to connect</summary>{ways}</details> : ways}
 
       {chosen === "composio" && (
         <>
@@ -86,7 +89,7 @@ export function ConnectGoogle(props: { s: Settings; up(patch: Partial<Settings>)
         <>
           <div className="hint">No Google Cloud and no payment details. You paste a small script into your own Google account; it reads your mail, Classroom and calendar and hands them to this app. ("Put my file in my Drive" needs the Google Cloud way.)</div>
           <ol>
-            <li>Open <b>script.google.com</b> signed in with the account to connect. <b>New project</b>; name it <b>moreganize</b>.</li>
+            <li>Open <a href="https://script.google.com/" rel="noreferrer" target="_blank">Google Apps Script</a> signed in with the account to connect. <b>New project</b>; name it <b>moreganize</b>.</li>
             <li>Select everything in the editor and replace it with the script: <button className="btn" onClick={() => copy("script", scriptFor(s.googleSecret ?? ""))}>{copied === "script" ? "Copied" : "Copy the script"}</button></li>
             <li>Gear icon (<b>Project Settings</b>) → tick <b>Show "appsscript.json" manifest file</b>. Back in the <b>Editor</b>, open <b>appsscript.json</b> and replace everything in it: <button className="btn" onClick={() => copy("manifest", MANIFEST)}>{copied === "manifest" ? "Copied" : "Copy the settings file"}</button></li>
             <li><b>Deploy → New deployment</b> → type <b>Web app</b> → Execute as <b>Me</b>, Who has access <b>Anyone</b> → <b>Deploy</b>.</li>

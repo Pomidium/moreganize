@@ -68,14 +68,14 @@ export function App() {
   const [book, setBook] = useState<Location | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [due, setDue] = useState(false);
-  const [directSync, setDirectSync] = useState(() => new URLSearchParams(location.search).get('setup') === 'sync');
-  const [guide, setGuide] = useState(() => directSync || localStorage.getItem("mg.setup.seen")!=="2");
+  const [setupLink,setSetupLink] = useState(()=>new URLSearchParams(location.search).get('setup'));
+  const [guide, setGuide] = useState(() => ['sync','all','ai'].includes(setupLink??'') || localStorage.getItem("mg.setup.seen")!=="2");
   useEffect(() => {
-    if (!directSync) return;
+    if (!setupLink) return;
     const url = new URL(location.href);
     url.searchParams.delete('setup');
     history.replaceState(history.state, '', url);
-  }, [directSync]);
+  }, [setupLink]);
   const [sheet, setSheet] = useState(false);
   const account = useAccount(guide);
   const closeSheet = () => setSheet(false);
@@ -543,7 +543,13 @@ export function App() {
         </div>
       )}
       {account.panel}
-      {guide && !account.panel && !chosen && <Onboarding account={account} directSync={directSync} close={()=>{setDirectSync(false);setGuide(false);}}
+      {guide && !account.panel && !chosen && <Onboarding account={account} start={setupLink} consumed={()=>setSetupLink(null)} close={()=>{setSetupLink(null);setGuide(false);}}
+        opened={id=>{
+          const item=now().state.nodes.get(id);
+          setMode('board');setOpen(null);unfold(undefined);
+          if(item?.kind==='notebook')openNotebook(id);
+          else commit('user',[{op:'set',node:'app',field:'board',value:id}]);
+        }}
         add={()=>files.current?.click()} busy={busy} message={status?.text}/>}
       {sheet && <SettingsSheet onAccount={() => { closeSheet(); account.open(); }} onClose={closeSheet} />}
       {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(id, count, pdf) => {

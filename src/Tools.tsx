@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { State } from "../kernel/log.ts";
 import { titleOf } from "../kernel/find.ts";
 import { slug } from "../kernel/sort.ts";
-import { HOME, notebookId, notebookOps, pageNode, boardPaper, papers, type Paper } from "./agent.ts";
+import { HOME, notebookId, workspaceOps, boardPaper, papers, type Paper } from "./agent.ts";
 import { commit,settings } from "./store.ts";
 
 const fields = { check: "Checkbox", count: "Counter", text: "Text field" };
@@ -37,11 +37,8 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
   const saved = [...state.nodes.values()].filter(n => (n.kind === "board" && !n.meta.notebook && n.id !== HOME) || ["notebook", "widget", "template", "sticker"].includes(n.kind));
   const create = (onBoard=false) => {
     if (!ready) return;
-    if (mode === "board") {
-      commit("user", [{op:"add",node:{id,kind:"board",title,text:"",meta:{}}},{op:"set",node:id,field:"paper",value:paper}]);
-    } else if (mode === "notebook") {
-      const page = pageNode(id, title, 1);
-      commit("user", [...notebookOps(id, title, paper), { op: "add", node: page }, { op: "set", node: id, field: "at", value: page.id }]);
+    if (mode === "board" || mode === "notebook") {
+      commit('user',workspaceOps(mode,id,title,paper));
     } else {
       commit("user", [{ op: "add", node: { id, kind: "widget", title, text: "", meta: { parts: JSON.stringify(parts) } } },
         { op: "tag", node: id, tag: "kind/widget" }]);
