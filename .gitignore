@@ -8,3 +8,7 @@ public/ocr
 
 public/Moreganize-Mac-Setup.zip
 model/tests/*/build/
+
+.drawing-companion.local.json
+
+/Release observations.txt

@@ -31,7 +31,7 @@ export default async function(page) {
   assert.ok(visible);
   assert.equal(after.tool,'eraser'); assert.equal(after.strokes.length,1);
   const [n,p]=after.strokes[0]; assert.ok(n>=33 && p===n);
-  await page.reload({waitUntil:'networkidle0'});
+  await page.reload({waitUntil:'networkidle2'});
   assert.deepEqual((await scene()).strokes,after.strokes);
   await page.evaluate(()=>window.moreganize.canvas.setActiveTool({type:"freedraw"}));
   await wait(100);
@@ -61,7 +61,7 @@ export default async function(page) {
   const resized = await last(); assert.notDeepEqual(resized,box);
   await pen('mouseReleased',375,375); await wait(650);
   assert.deepEqual(await last(),resized);
-  await page.reload({waitUntil:'networkidle0'});
+  await page.reload({waitUntil:'networkidle2'});
   assert.deepEqual(await last(),resized);
   await page.evaluate(()=>window.moreganize.canvas.setActiveTool({type:'freedraw'}));
   await wait(100);

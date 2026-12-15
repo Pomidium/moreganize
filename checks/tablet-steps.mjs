@@ -22,7 +22,7 @@ export default async function(page,shot) {
   const saved = () => page.waitForFunction(()=>document.querySelector('.account [role=status]')?.textContent.startsWith('Synced'));
   const requests=[];
   page.on('request',req=>{if(req.url().includes('/__moreganize/')) requests.push(req.url());});
-  await resize(820,1180); await account(); await shot('device-create');
+  await resize(820,1180); await account(); await shot('device-login');await tap('[data-mode=create]'); await shot('device-create');
   await page.type('[name=name]','study'); await page.type('[name=password]','example account'); await page.type('[name=repeat]','example account');
   await page.type('[name=setup]','trial');
   await tap('.account form .go'); await saved();
@@ -49,6 +49,8 @@ export default async function(page,shot) {
       const bar=document.querySelector('.top.own').getBoundingClientRect();
       for(const button of document.querySelectorAll('.top.own button, .panel.due button, .ask form button')) {
         const r=button.getBoundingClientRect();
+        if (button.matches(".append-page") && !button.getClientRects().length && innerWidth<=530) continue; // Next page also appends on compact screens.
+
         if (r.width<44 || r.height<44 || r.x<0 || r.right>innerWidth || r.bottom>innerHeight) errors.push([button.textContent,r.toJSON()]);
       }
       const panel=document.querySelector('.panel.due')?.getBoundingClientRect();

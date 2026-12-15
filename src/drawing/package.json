@@ -1,0 +1,9 @@
+{
+  "name": "@moreganize/drawing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": { ".": "./index.ts", "./paper.css": "./paper.css", "./hold.test.ts": "./hold.test.ts" },
+  "peerDependencies": { "@excalidraw/excalidraw": "0.18.1" }
+}

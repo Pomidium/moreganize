@@ -20,7 +20,10 @@ export function pencil(el: HTMLElement, api: () => ExcalidrawImperativeAPI | nul
   const preview = (stroke: Stroke, end: readonly [number, number]) => {
     if (!snap) return;
     const points = snap.preview(end) as Stroke['points'];
-    mutateElement(stroke, { points, pressures: points.map(() => 0.5), simulatePressure: false });
+    // An unfinished freehand path is streamlined towards the tip. With only
+    // three line samples this leaves ~30% of the line missing until lift.
+    // Render each fitted outline as a complete stroke, even while resizing.
+    mutateElement(stroke, { points, pressures: points.map(() => 0.5), simulatePressure: false, lastCommittedPoint: points.at(-1)! });
   };
   const hold = (e: PointerEvent, stroke: Stroke) => {
     if (anchor && Math.hypot(e.clientX - anchor.clientX, e.clientY - anchor.clientY) <= 4) return;

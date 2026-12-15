@@ -2,7 +2,7 @@ import {unseen} from '../kernel/rows.ts';
 import { get, set } from 'idb-keyval';
 import { gzipSync, gunzipSync } from 'fflate';
 import type { Event } from '../kernel/log.ts';
-import { blobKeys, getBlob, putBlob, now, receiveEvents } from './store.ts';
+import { ensureSaved, blobKeys, getBlob, putBlob, now, receiveEvents } from './store.ts';
 import { boardRequest } from './gate.ts';
 import { encryptBlock, decryptBlock, seal, unlock, type Vault } from './vault.ts';
 
@@ -73,6 +73,10 @@ export async function syncBoard(link: Link) {
     if (page.length) await set(key,index);
     if (page.length < 128) break;
   }
+  // Pulling may take time. Flush before freezing the outgoing events, then
+  // re-read the file list: an image may have been pasted during the pull.
+  await ensureSaved('Sync');
+  localFiles=undefined;
   const events = unseen([...now().log.values()],e=>e.id,index.events);
   const files: Attachment[] = [];
   for (const id of unseen([...await knownFiles()],id=>id,index.files)) {

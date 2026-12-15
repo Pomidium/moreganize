@@ -1,3 +1,4 @@
+import { papers } from "./drawing/papers.ts";
 import {assignmentSets} from "../kernel/assignments.ts";
 import { askFiler, acceptDate, checkReply, REQUEST, GUARD as REVIEW, FILING, REMINDER } from "../kernel/policy.generated.ts";
 import { tierFor } from "./providers.ts";
@@ -189,7 +190,7 @@ export function boardTitle(state: State, board: string): string {
 
 // ---- Notebooks: a named thing with pages; each page is its own sheet (a board) ----
 export const notebookId = (name: string) => "notebook:" + slug(name);
-export const papers = { grid: "Graph paper", lined: "Lined paper", plain: "Blank paper", dots: "Dot grid" };
+export { papers };
 export type Paper = keyof typeof papers;
 const paperType = (value: string): Paper => Object.hasOwn(papers, value) ? value as Paper : "plain";
 export function notebookOps(id: string, title: string, paper: Paper): Op[] {

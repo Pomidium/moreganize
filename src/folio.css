@@ -1,0 +1,342 @@
+/* Fixed board-card footprint; the spine and title pass drags to the board. */
+.folio-cover {
+  --folio-bg-1: #3b2c22;
+  --folio-bg-2: #241b15;
+  --folio-spine: #1b130e;
+  --folio-foil: #dfb97c;
+  --folio-foil-soft: rgba(223, 185, 124, 0.28);
+  --folio-ink: #f7f0e3;
+  --folio-muted: rgba(247, 240, 227, 0.72);
+  position: absolute;
+  width: 240px;
+  height: 96px;
+  transform-origin: top left;
+  border-radius: 4px 10px 10px 4px;
+  color: var(--folio-ink);
+  background:
+    radial-gradient(120% 90% at 78% 12%, rgba(255, 248, 232, 0.09), transparent 58%),
+    linear-gradient(112deg, var(--folio-bg-1) 0%, var(--folio-bg-2) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 228, 0.16),
+    inset 0 0 0 1px var(--folio-foil-soft),
+    inset -2px 0 3px rgba(0, 0, 0, 0.28),
+    0 2px 0 #cfc1a6,
+    0 3px 0 #7b6c54,
+    0 4px 0 #dfd3bc,
+    0 6px 14px rgba(0, 0, 0, 0.45);
+  overflow: visible;
+  user-select: none;
+}
+
+/* Per-title bookbinder cloth/leather palettes */
+.folio-cover[data-tone="0"] {
+  --folio-bg-1: #4d2229; --folio-bg-2: #311318; --folio-spine: #230c10; --folio-foil: #e5be7e;
+}
+.folio-cover[data-tone="1"] {
+  --folio-bg-1: #203d31; --folio-bg-2: #14271f; --folio-spine: #0d1b15; --folio-foil: #d8be80;
+}
+.folio-cover[data-tone="2"] {
+  --folio-bg-1: #20314a; --folio-bg-2: #141f30; --folio-spine: #0c1420; --folio-foil: #dcc28e;
+}
+.folio-cover[data-tone="3"] {
+  --folio-bg-1: #3e2e23; --folio-bg-2: #271c15; --folio-spine: #1b130d; --folio-foil: #e2bc7e;
+}
+.folio-cover[data-tone="4"] {
+  --folio-bg-1: #523b20; --folio-bg-2: #362513; --folio-spine: #25180b; --folio-foil: #f0d394;
+}
+.folio-cover[data-tone="5"] {
+  --folio-bg-1: #3c2442; --folio-bg-2: #26162b; --folio-spine: #190e1d; --folio-foil: #e1c296;
+}
+.folio-cover[data-tone="6"] {
+  --folio-bg-1: #1c3b41; --folio-bg-2: #12272b; --folio-spine: #0b1a1d; --folio-foil: #dbc38e;
+}
+.folio-cover[data-tone="7"] {
+  --folio-bg-1: #2f3036; --folio-bg-2: #1e1f23; --folio-spine: #141518; --folio-foil: #d9bc86;
+}
+
+/* Tactile cylindrical spine, foil bands, and debossed hinge crease (replaces legacy ::before stripe) */
+.folio-cover::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 15px;
+  border-radius: 4px 0 0 4px;
+  background:
+    linear-gradient(180deg,
+      transparent 0 7px,
+      var(--folio-foil-soft) 7px 8.5px,
+      transparent 8.5px calc(100% - 8.5px),
+      var(--folio-foil-soft) calc(100% - 8.5px) calc(100% - 7px),
+      transparent calc(100% - 7px) 100%),
+    linear-gradient(90deg,
+      rgba(255, 248, 232, 0.14) 0%,
+      rgba(255, 248, 232, 0.04) 28%,
+      rgba(0, 0, 0, 0.18) 68%,
+      rgba(0, 0, 0, 0.48) 84%,
+      rgba(255, 248, 232, 0.14) 94%,
+      transparent 100%),
+    var(--folio-spine);
+  box-shadow: none;
+  pointer-events: none;
+}
+
+/* Subtle stitched binding along the spine hinge */
+.folio-cover::after {
+  content: '';
+  position: absolute;
+  left: 11px;
+  top: 11px;
+  bottom: 11px;
+  width: 1px;
+  border-left: 1px dashed rgba(247, 230, 196, 0.28);
+  pointer-events: none;
+}
+
+/* Paper preview window — preserves .cover-page & .dots/.paper-* contract */
+.folio-cover .cover-page {
+  position: absolute;
+  inset: 9px auto 9px 19px;
+  width: 57px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 3px;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.folio-cover .cover-page .dots {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px 3px 3px 2px;
+  background-color: #fcf5e3;
+  --border: #dfd2b5;
+  background-size: 7px 7px;
+  box-shadow:
+    inset 2px 0 3px rgba(68, 52, 28, 0.16),
+    inset 0 0 0 1px rgba(130, 108, 72, 0.28),
+    1px 1px 0 #c6b593,
+    2px 2px 0 #f2e8cf,
+    3px 3px 0 #8d7b5d;
+  overflow: hidden;
+}
+
+.folio-cover .cover-page canvas {
+  max-width: 51px;
+  max-height: 70px;
+}
+
+.folio-cover .cover-page:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+/* Silk ribbon bookmark peeking from top of book when current page has bookmark === '1' */
+.folio-cover .cover-ribbon {
+  position: absolute;
+  top: -2px;
+  left: 62px;
+  width: 10px;
+  height: 22px;
+  background: linear-gradient(90deg, #9d2329 0%, #d44248 45%, #8f1d23 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Draggable title area — stays non-interactive so drags pass to the board card */
+.folio-cover .cover-title {
+  position: absolute;
+  top: 7px;
+  left: 84px;
+  right: 9px;
+  width: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 700 15px/1.18 var(--font-title);
+  color: var(--folio-ink);
+  letter-spacing: 0.01em;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.folio-cover .cover-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--folio-foil);
+  font: 500 9.5px/1.25 var(--font-ui);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  margin-bottom: 1px;
+}
+
+.folio-cover .cover-title small.has-page-title {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--folio-muted);
+  font-family: var(--font-prose);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* Separate obvious 'Open here' button for expanded on-board live writing */
+.folio-cover .cover-inline {
+  position: absolute;
+  top: 41px;
+  left: 84px;
+  right: 9px;
+  height: 21px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--folio-foil-soft);
+  background: linear-gradient(180deg, rgba(255, 248, 232, 0.13), rgba(255, 248, 232, 0.05));
+  color: var(--folio-ink);
+  font: 500 10px/1 var(--font-ui);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.folio-cover .cover-inline svg {
+  width: 11px;
+  height: 11px;
+  color: var(--folio-foil);
+  flex: none;
+}
+
+.folio-cover .cover-inline:hover {
+  background: linear-gradient(180deg, rgba(255, 248, 232, 0.22), rgba(255, 248, 232, 0.1));
+  border-color: var(--folio-foil);
+}
+
+.folio-cover .cover-inline:active {
+  transform: translateY(0.5px);
+}
+
+/* Thumb turns bar at bottom-right */
+.folio-cover .cover-turns {
+  position: absolute;
+  inset: auto 9px 6px 84px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 2px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.24);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 248, 232, 0.06);
+}
+
+.folio-cover .cover-turns button {
+  height: 22px;
+  min-width: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--folio-ink);
+  font: 500 11px/1 var(--font-ui);
+  cursor: pointer;
+}
+
+.folio-cover .cover-turns button:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  color: var(--folio-foil);
+  letter-spacing: 0.02em;
+}
+
+.folio-cover .cover-turns button:not(:nth-child(2)) {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.folio-cover .cover-turns button:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.folio-cover .cover-turns button:enabled:hover {
+  background: rgba(255, 248, 232, 0.14);
+}
+
+.folio-cover button:focus-visible {
+  outline: 2px solid var(--folio-foil);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-cover .cover-page,
+  .folio-cover .cover-inline {
+    transition: none;
+  }
+}
+
+/* Unfold beside the cover. Keep the controls reachable on a crowded board. */
+.desk-book {
+  --width: min(720px, 57vw); --height: min(720px, calc(100% - 236px));
+  position: absolute; z-index: 3; width: var(--width); height: var(--height);
+  left: clamp(16px, var(--book-x), calc(100% - var(--width) - var(--beside)));
+  top: clamp(126px, var(--book-y), calc(100% - var(--height) - 94px));
+  display:grid; grid-template-rows: 46px minmax(0,1fr); grid-template-columns: minmax(0,1fr);
+  border-radius: 6px 14px 14px 6px; border: 1px solid #887356; border-left: 8px solid #795938;
+  background:#1d1d1b; box-shadow: 2px 2px #cfbb95,4px 4px #44392d,6px 6px #aa9472,10px 16px 36px #0009;
+}
+.desk-book > .dots { border-radius:0 0 14px 0; --border:#393733; background-color:#1d1d1b; }
+.desk-book > header { display:flex; align-items:center; padding:0 6px 0 14px; color:#f8e6c5; background:#392e24; border-radius:0 14px 0 0; font:12px var(--font-ui); }
+.desk-book > header strong { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font: bold 17px var(--font-title); }
+.desk-book > header button { height:40px; min-width:39px; background:none; border:none; border-radius:6px; cursor:pointer; font-size:21px; }
+.desk-book > header button:first-of-type {font-size:12px;}
+.desk-book > header button:disabled {opacity:.35;}
+.desk-book > header button:hover {background:#ffffff14;}
+.desk-book > header span {white-space:nowrap;}
+.app .desk-book .excalidraw .mobile-misc-tools-container {position:absolute;top:65px;right:8px;}
+.app .desk-book .excalidraw .App-menu__left {margin:0;max-height:calc(100% - 85px)!important;}
+.drawing-only .desk-book {display:none;}
+@media (max-width:850px) { .desk-book { --width:calc(100% - 2 * var(--beside)); left:var(--beside); } }
+@media (max-width:530px) { .desk-book { --width:calc(100% - 26px); left:10px; } .desk-book > header {justify-content:space-between;padding:0 2px;} .app.notebook .pager .append-page {display:none;} }
+@media (max-height:550px) { .desk-book {top:65px; --height:calc(100% - 92px);} }
+
+/* A phone fits one set of writing controls. Keep the parent canvas mounted
+   but don't put its floating tools over the page. */
+@media (max-width:739px) {
+  .app:has(.desk-book) > :is(.top,.ask),
+  .stage:has(.desk-book) > .dots .excalidraw :is(.layer-ui__wrapper,.App-top-bar,.App-bottom-bar,.mobile-misc-tools-container) { display:none !important; }
+  .app .desk-book { left:10px; top:48px; --width:calc(100% - 26px); --height:calc(100% - 90px); }
+  .app .desk-book > header strong { display:block; }
+  .app.notebook .top.own { display:grid; grid-template-columns:auto auto; gap:4px; justify-content:center; }
+  .app.notebook .board-heading { grid-column:1/-1;grid-row:1; }
+  .app.notebook .dock { position:static; transform:none; flex-direction:row; width:auto; max-width:65vw; padding:2px; gap:0; overflow:auto; }
+  .app.notebook .dock .btn {height:44px;min-width:44px;}
+  .app.notebook .dock :is(hr,.action-name) {display:none;}
+  .app.notebook .stage {top:122px;}
+}
+@media (max-height:530px) and (max-width:739px) {
+  .app.notebook .dock { display:none; }
+  .app.notebook .stage { top:68px; }
+  .app .desk-book { top:10px; --height:calc(100% - 26px); }
+}
+/* Narrow split view: keep account and setup reachable without shrinking targets. */
+@media (max-width:500px) and (min-height:531px) {
+  .app.notebook .top.own {grid-template-columns:1fr;justify-items:center;}
+  .app.notebook .dock {max-width:calc(100vw - 12px);}
+  .app.notebook .stage {top:174px;}
+}

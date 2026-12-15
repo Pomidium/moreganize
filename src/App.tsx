@@ -6,14 +6,17 @@ import {deadlineChanges,pendingHints,tomorrowAssignments} from "../kernel/assign
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find, titleOf, words } from "../kernel/find.ts";
-import { ask, type Turn, boardTitle, HOME, placeNew, pagesOf, coverOps, nextSheet, notebookParent, boardPaper, stampSaved } from "./agent.ts";
+import { ask, type Turn, boardTitle, HOME, placeNew, posField, pagesOf, coverOps, nextSheet, notebookParent, boardPaper, stampSaved } from "./agent.ts";
+import { Onboarding } from "./Onboarding.tsx";
+import { Contents } from "./Contents.tsx";
+import { Organizer } from "./Organizer.tsx";
 import { Library } from "./Library.tsx";
 import { Calculator } from "./Calculator.tsx";
 import { Tools, CustomTool } from "./Tools.tsx";
 import { Widget } from "./Widget.tsx";
 import { HandPad, isTextField, typeInto, nameOf } from "./HandPad.tsx";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
-import { Detail, Due, SettingsSheet, useSetupLeft, dueNow, suggestions } from "./Panels.tsx";
+import { Detail, Due, SettingsSheet, dueNow, suggestions } from "./Panels.tsx";
 import { BookReader, PageHits, type Location } from "./BookReader.tsx";
 import { searchBooks } from "./books.ts";
 import { pageNumber, type Hit } from "./pages.ts";
@@ -23,12 +26,14 @@ import { useFlip } from "./useFlip.ts";
 import { useViewport } from "./viewport.ts";
 import { useAccount } from "./Account.tsx";
 import { GoogleStatus } from "./Google.tsx";
-import { commit, useStore, settings, field, now } from "./store.ts";
+import { commit, useStore, settings, field, now, useSaveWarning } from "./store.ts";
 import { world, bringFile, setUi } from "./world.ts";
 
 type Status = { text: string; hits?: Hit[]; matches?: string[]; batch?: string; error?: boolean };
 
 const icons = {
+  Organize: "M3 5l2 2 4-4M12 5h9M3 12l2 2 4-4M12 12h9M3 19l2 2 4-4M12 19h9",
+  Setup: "M4 5h16v15H4zM9 3h6v4H9zM8 13l3 3 5-6",
   Settings: "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z",
   Account: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21c0-8 16-8 16 0",
   "Just draw": "M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5M9 15l6-6",
@@ -45,6 +50,7 @@ function Action({ name, label }: { name: keyof typeof icons; label?:string }) {
 
 export function App() {
   const { state, index, associations, neural } = useStore();
+  const saveWarning=useSaveWarning();
 
   const nextGroup = associations && [...associations.questions.values()].flat().filter(g=>g.ids.length>1).sort((a,b)=>b.ids.length-a.ids.length)[0];
   const board = field(state, "app", "board") || HOME;
@@ -62,10 +68,10 @@ export function App() {
   const [book, setBook] = useState<Location | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [due, setDue] = useState(false);
-  const [first, setFirst] = useState(() => !localStorage.getItem("mg.setup.seen")); // the first open: Settings comes up by itself, as the welcome
-  const [sheet, setSheet] = useState(first);
-  const account = useAccount();
-  const closeSheet = () => { setSheet(false); setFirst(false); localStorage.setItem("mg.setup.seen", "1"); };
+  const [guide, setGuide] = useState(() => !localStorage.getItem("mg.setup.seen"));
+  const [sheet, setSheet] = useState(false);
+  const account = useAccount(guide);
+  const closeSheet = () => setSheet(false);
   const [scanning, setScanning] = useState(false);
   const [tier,setTier] = useState<Tier>("strong");
   const [text, setText] = useState("");
@@ -73,6 +79,15 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [hushed, setHushed] = useState("");
+  const [organizing,setOrganizing]=useState(false);
+  useEffect(()=>{
+    const shortcut=(e:KeyboardEvent)=>{
+      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('.sheet,.scanner,.book-reader')&&!(e.target instanceof HTMLElement&&e.target.closest('input,textarea,[contenteditable=true]'))){
+        e.preventDefault();e.stopPropagation();setOrganizing(true);
+      }
+    };
+    window.addEventListener('keydown',shortcut,true);return ()=>window.removeEventListener('keydown',shortcut,true);
+  },[]);
   const [libraryOpen,setLibraryOpen] = useState(false);
   const [tools, setTools] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
@@ -255,19 +270,40 @@ export function App() {
   // notebooks: the page in front, its neighbours, a fresh page
   const here = state.nodes.get(board);
   const nb = here?.meta.notebook;
-  const pages = nb ? pagesOf(state, nb) : [];
-  const pageAt = pages.indexOf(board);
+  const [unfolded, unfold] = useState<string>();
+  const [contents, showContents] = useState(false);
+  const desk = mode==='board' && !nb && unfolded && state.fields.get(unfolded)?.get(posField(board)) ? unfolded : undefined;
+  const activeBook = nb || desk;
+  const pages = activeBook ? pagesOf(state, activeBook) : [];
+  const lastSheet = desk && state.fields.get(desk)?.get('at');
+  const sheetId = desk ? (lastSheet && pages.includes(lastSheet) ? lastSheet : pages[0]) : board;
+  const pageAt = pages.indexOf(sheetId);
+  const deskHandle = useRef<BoardHandle|null>(null);
+  useEffect(()=>{unfold(undefined);showContents(false);},[mode,board]);
+  const openHere = (id:string) => {
+    const snapshot = now().state;
+    if (!pagesOf(snapshot,id).length) {
+      const node = nextSheet(snapshot,id);
+      commit('user',[{op:'add',node},{op:'set',node:id,field:'at',value:node.id}]);
+    }
+    setOpen(null); setPicked({ink:[]}); unfold(id);
+  };
+  // Full-page and on-board views use the same sheets; only full-page navigates.
+  const browse = () => {
+    (desk ? deskHandle : handle).current?.flush();
+    showContents(true);
+  };
   const parent = notebookParent(state,board);
   const writing = !!nb && mode === "board";
   const turn = (to?: string) => {
-    if (!nb || !state.nodes.has(nb)) return;
-    const made = to ? undefined : nextSheet(now().state,nb);
+    if (!activeBook || !state.nodes.has(activeBook)) return;
+    const made = to ? undefined : nextSheet(now().state,activeBook);
     const page = to || made!.id;
     setPicked({ink:[]}); setOpen(null);
     commit("user", [
       ...(made ? [{op:"add" as const,node:made}] : []),
-      {op:"set",node:nb,field:"at",value:page},
-      {op:"set",node:"app",field:"board",value:page},
+      {op:"set",node:activeBook,field:"at",value:page},
+      ...(desk ? [] : [{op:"set" as const,node:"app",field:"board",value:page}]),
     ]);
   };
   const flip = (direction: -1 | 1) => {
@@ -291,7 +327,7 @@ export function App() {
     setOpen(null); setPicked({ink:[]}); setMode("board");
   };
   useEffect(()=>{
-    if (!writing) return;
+    if (!writing && !desk) return;
     const key = (e:KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,[contenteditable=true]')) return;
       if (document.querySelector('.sheet,.book-reader,.scanner,.panel,.dropdown-menu,.excalidraw-textEditorContainer textarea')) return;
@@ -319,7 +355,6 @@ export function App() {
   const parts = [hints.length&&`${hints.length} to verify`, changes.length && `${changes.length} deadline update${changes.length===1?"":"s"}`, r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nextDay.length&&`${nextDay.length} due tomorrow`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
   const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
   const nudgeKey=nudge+JSON.stringify([changes,hints,nextDay,r.overdue,r.today]);
-  const toSetUp = useSetupLeft();
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
   const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
   const ai = settings();
@@ -327,25 +362,28 @@ export function App() {
   const top = (
     <div ref={toolbar} className="top own">
       <nav className="dock setup-dock" aria-label="Settings and setup">
-        <button className="btn" title="Settings and setup" aria-label="Settings and setup" onClick={() => setSheet(true)}><Action name="Settings" />{toSetUp > 0 && <span className="count">{toSetUp}</span>}</button>
+        <button className="btn" title="Setup guide" aria-label="Setup" onClick={() => setGuide(true)}><Action name="Setup" /></button>
+        <button className="btn" title="Settings" aria-label="Settings" onClick={() => setSheet(true)}><Action name="Settings" /></button>
         <button className="btn" title={"Account · " + account.status} aria-label={account.signedOut?"Sign in":"Account"} onClick={account.open}><Action name="Account" label={account.signedOut?"Sign in":"Account"} /></button>
         <GoogleStatus />
         {mode === "board" && <hr />}
         {mode === "board" && <button className="btn draw-trigger" title="Just draw" aria-label="Just draw" onClick={() => { handle.current?.draw(); setDrawing(true); }}><Action name="Just draw" /></button>}
       </nav>
       <div className="board-heading">
-      <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board)}</span>
+      <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board) + (nb && field(state,board,"pageTitle") ? " · "+field(state,board,"pageTitle") : "")}</span>
       {nb && mode === "board" && (
         <span className="pager" {...swipe}>
           <button className="btn plain back-board" title={"Back to " + boardTitle(state,parent)} onClick={closeNotebook}>← Board</button>
           <button className="btn plain" aria-label="previous page" disabled={pageAt <= 0} onClick={() => flip(-1)}>‹</button>
           <span className="n" aria-live="polite">{pageAt + 1} / {pages.length}</span>
           <button className="btn plain" aria-label="next page" title={pageAt===pages.length-1?"Turn to a fresh page":"Next page"} onClick={() => flip(1)}>›</button>
-          <button className="btn plain" title="Append a blank page" onClick={() => turn()}>+ Page</button>
+          <button className="btn plain" onClick={browse}>Contents</button>
+          <button className="btn plain append-page" title="Append a blank page" onClick={() => turn()}>+ Page</button>
         </span>
       )}
       </div>
       <nav className="dock tool-dock" aria-label="Board tools">
+        <button className="btn organize-trigger" title="Organize · ⌘/Ctrl K" aria-label="Organize" onClick={()=>setOrganizing(true)}><Action name="Organize" /></button>
         <button className="btn library-trigger" title="Library" aria-label="Library" onClick={()=>setLibraryOpen(true)}><Action name="Library" /></button>
         <button className="btn tools-trigger" title="Tools" aria-label="Tools" onClick={() => setTools(true)}><Action name="Tools" /></button>
         <hr />
@@ -368,7 +406,8 @@ export function App() {
       <MainMenu.Item onSelect={() => setCalcOpen(true)}>Calculator</MainMenu.Item>
       {[...state.nodes.values()].filter((n) => n.kind === "widget").map((n) => <MainMenu.Item key={n.id} onSelect={() => setWidget(n.id)}>{titleOf(state, n)}</MainMenu.Item>)}
       <MainMenu.Item onSelect={account.open}>Account · {account.status}</MainMenu.Item>
-      <MainMenu.Item onSelect={() => setSheet(true)}>Settings{toSetUp > 0 && ` · ${toSetUp} to set up`}</MainMenu.Item>
+      <MainMenu.Item onSelect={() => setGuide(true)}>Setup guide</MainMenu.Item>
+      <MainMenu.Item onSelect={() => setSheet(true)}>Settings</MainMenu.Item>
     </>
   );
 
@@ -382,33 +421,54 @@ export function App() {
     }}>
       <div className="stage">
         {mode === "board"
-          ? <Board key={board} board={board} state={state} openNotebook={openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
+          ? <Board unfolded={desk} inline={openHere} key={board} board={board} state={state} openNotebook={openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
             const jump=pendingWriting.current;
             if(jump?.board===board){pendingWriting.current=null;h.focus(jump.ids,true);}
           }} menu={menu} paper={boardPaper(state,board)} />
           : <Graph key={neural === "ready" ? "semantic" : associations ? "reviewed" : "pending"} state={state} onPick={setOpen} />}
+        {desk && sheetId && <section className="desk-book" aria-label="Open notebook on board">
+          <header>
+            <strong>{boardTitle(state,sheetId)}{field(state,sheetId,'pageTitle') ? ' · '+field(state,sheetId,'pageTitle') : ''}</strong>
+            <button onClick={browse}>Contents</button>
+            <button aria-label="Previous sheet" disabled={pageAt<=0} onClick={()=>flip(-1)}>‹</button>
+            <span>{pageAt+1} / {pages.length}</span>
+            <button aria-label="Next sheet" onClick={()=>flip(1)}>›</button>
+            <button onClick={()=>openNotebook(desk)} aria-label="Expand notebook" title="Full page">⤢</button>
+            <button onClick={()=>unfold(undefined)} aria-label="Close notebook">×</button>
+          </header>
+          <Board embedded key={sheetId} board={sheetId} state={state} openNotebook={openNotebook}
+            onPick={p=>{if(p.node)setOpen(p.node);}} handle={h=>{deskHandle.current=h;}} menu={null} paper={boardPaper(state,sheetId)} />
+        </section>}
         {writing && <>
           <button className="leaf-edge previous" aria-label="Turn back" disabled={pageAt<=0} onClick={()=>flip(-1)} {...swipe} />
           <button className="leaf-edge forward" aria-label="Turn forward" onClick={()=>flip(1)} {...swipe} />
         </>}
       </div>
       {top}
+      {saveWarning&&<div className="unsaved-banner" role="alert">Not saved yet. Keep this tab open and free up storage. Retrying automatically.</div>}
+      {contents && activeBook && sheetId && <Contents state={state} nb={activeBook} board={sheetId} turn={turn}
+        pinned={id=>(desk ? deskHandle : handle).current?.focus([id])} close={()=>showContents(false)} />}
       {drawing && <button className="btn show-controls" aria-label="Show controls" onClick={() => setDrawing(false)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /></svg></button>}
       {due && <Due state={state} hints={hints} materials={associations?.materials} nextDay={nextDay} read={(id,title)=>setBook({id,title})} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
       {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onWriting={()=>jumpWriting(open)} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
         onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
+      {organizing && <Organizer close={()=>setOrganizing(false)} board={id=>{setOrganizing(false);showOnBoard(id);}}
+        open={id=>{setOrganizing(false);if(state.nodes.get(id)?.kind==='notebook')openNotebook(id);else setOpen(id);}}/>}
       {libraryOpen && <Library close={()=>setLibraryOpen(false)}
         detail={id=>{setLibraryOpen(false);setDue(false);setOpen(id);}}
         read={({id,title})=>setBook({id,title})}
         notebook={id=>{setLibraryOpen(false);openNotebook(id);}}
         add={()=>{setLibraryOpen(false);files.current?.click();}} />}
       {clip&&<IndexInk clip={clip} close={()=>setClip(null)} saved={batch=>{setClip(null);setStatus({text:'Handwriting saved. Search for its words in Library.',batch});}}/>}
-      {tools && <Tools indexInk={mode==='board'?indexInk:undefined} account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={id => {
+      {tools && <Tools indexInk={mode==='board'?indexInk:undefined} account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={(id,onBoard) => {
         setTools(false); setOpen(null); setMode("board"); setDue(false);
         const node = now().state.nodes.get(id);
         if (id === HOME || node?.kind === "board") commit("user", [{ op: "set", node: "app", field: "board", value: id }]);
-        else if (node?.kind === "notebook") openNotebook(id);
+        else if (node?.kind === "notebook" && onBoard) {
+          commit('user',coverOps(world,id));
+          openHere(id);
+        } else if (node?.kind === "notebook") openNotebook(id);
         else if (node?.kind === "widget") { setCalcOpen(false); setWidget(id); }
         else if (node) {
           const ops = stampSaved(world,node), batch = crypto.randomUUID();
@@ -476,7 +536,9 @@ export function App() {
         </div>
       )}
       {account.panel}
-      {sheet && <SettingsSheet onAccount={() => { closeSheet(); account.open(); }} first={first} onClose={closeSheet} onAdd={() => { closeSheet(); files.current?.click(); }} />}
+      {guide && !account.panel && !chosen && <Onboarding account={account} close={()=>setGuide(false)}
+        add={()=>files.current?.click()} busy={busy} message={status?.text}/>}
+      {sheet && <SettingsSheet onAccount={() => { closeSheet(); account.open(); }} onClose={closeSheet} />}
       {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(id, count, pdf) => {
         setScanning(false); setMode("board");
         setStatus({ text: pdf ? `Saved ${count} page${count === 1 ? "" : "s"} as one PDF.` : "Scan saved and filed." });

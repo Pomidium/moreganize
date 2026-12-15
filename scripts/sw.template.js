@@ -1,52 +1,90 @@
 // moreganize's offline worker. It keeps the app's own files on the device and answers for them when there is no network.
-// It touches only this app's own address: requests to Google or the AI provider pass by it untouched.
+// It touches only this app's own scope: dynamic endpoints and requests to other paths or origins pass by it untouched.
 const VERSION = "__VERSION__";
 const FILES = __FILES__;
-const CACHE = "moreganize-" + VERSION;
+const LAZY = __LAZY__;
+const PREFIX = "moreganize-" + encodeURIComponent(new URL(self.registration.scope).pathname) + "-";
+const CACHE = PREFIX + VERSION;
+
+const toURL = (f) => new URL(f, self.registration.scope).href;
+let allowed;
+const getAllowed = () => (allowed ??= new Set([...FILES, ...LAZY].map(toURL)));
+const isHTML = (r) => (r.headers.get("content-type") || "").toLowerCase().includes("text/html");
+const isNoStore = (r) => /(?:^|,)\s*(?:no-store|private)\b/i.test(r.headers.get("cache-control") || "");
+const validAsset = (r, expectHTML) =>
+  r.status === 200 &&
+  r.type === "basic" &&
+  !r.redirected &&
+  (expectHTML ? isHTML(r) : !isHTML(r));
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     // A missing optional model or a nearly full device must not prevent the base app installing.
-    const optional = f => /\/(model-|ort-wasm-|semantic\.worker-)/.test(f);
-    const files = FILES.filter(f => !optional(f));
+    const optional = (f) => /\/(model-|ort-wasm-|semantic\.worker-)/.test(f);
+    const files = FILES.filter((f) => !optional(f));
+    const opts = { cache: "reload", credentials: "omit", mode: "same-origin", redirect: "error" };
     for (let i = 0; i < files.length; i += 8) {
       await Promise.all(files.slice(i, i + 8).map(async (f) => {
-        const r = await fetch(f, { cache: "reload" });
-        if (!r.ok) throw new Error("could not keep " + f);
+        const r = await fetch(f, opts);
+        if (!validAsset(r, f === "./")) throw new Error("could not keep " + f);
         if (f === "./") {
           const html = await r.clone().text();
-          const entry = FILES.find(name => /^\.\/assets\/index-[\w-]+\.js$/.test(name) && html.includes('src="'+name+'"'));
-          if (!entry) throw Error("App and offline assets are from different releases");
+          const entry = FILES.find((name) => /^\.\/assets\/index-[\w-]+\.js$/.test(name) && html.includes('src="' + name + '"'));
+          if (!entry) throw new Error("App and offline assets are from different releases");
         }
-        await cache.put(new URL(f, self.registration.scope).href, r);
+        await cache.put(toURL(f), r);
       }));
     }
-    await Promise.allSettled(FILES.filter(optional).map(f => cache.add(new Request(f, { credentials:'omit', mode:'same-origin', redirect:'error' }))));
+    await Promise.allSettled(FILES.filter(optional).map(async (f) => {
+      const r = await fetch(f, opts);
+      if (validAsset(r, false)) await cache.put(toURL(f), r);
+    }));
     // Wait for open tabs to close before retiring their cached chunks.
-  })().catch(async error => { await caches.delete(CACHE); throw error; }));
+  })().catch(async (error) => { await caches.delete(CACHE); throw error; }));
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name.startsWith("moreganize-") && name !== CACHE) await caches.delete(name);
+    for (const name of await caches.keys()) {
+      if (name === CACHE) continue;
+      const legacy = /^moreganize-[a-f0-9]{12}$/.test(name);
+      if (name.startsWith(PREFIX) || (legacy && await (await caches.open(name)).match(self.registration.scope))) await caches.delete(name);
+    }
     await self.clients.claim();
   })());
 });
 
 self.addEventListener("fetch", (event) => {
   const req = event.request, url = new URL(req.url);
-  if (req.method !== "GET" || url.origin !== self.location.origin) return;
+  const scope = self.registration.scope;
+  if (req.method !== "GET" || url.origin !== self.location.origin || !url.href.startsWith(scope)) return;
+  const rel = url.href.slice(scope.length).split(/[?#]/)[0];
+  if (rel === "sw.js" || rel.startsWith("__moreganize/")) return;
+
+  const clean = url.origin + url.pathname;
+  const known = getAllowed();
+
+  if (req.mode === "navigate") {
+    // Serve known non-HTML static downloads directly (e.g. Moreganize-Mac-Setup.zip) instead of index.html.
+    if (clean !== scope && clean !== scope + "index.html" && known.has(clean)) {
+      event.respondWith((async () => (await (await caches.open(CACHE)).match(clean)) ?? fetch(req))());
+      return;
+    }
+    // Never splice a newer HTML shell into an older offline cache.
+    event.respondWith((async () => (await (await caches.open(CACHE)).match(scope)) ?? fetch(req))());
+    return;
+  }
+
+  // Only intercept known static app files; never cache unrelated dynamic same-origin responses.
+  if (!known.has(clean)) return;
+
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    if (req.mode === "navigate") {
-      // Never splice a newer HTML shell into an older offline cache.
-      return (await cache.match(self.registration.scope)) ?? fetch(req);
-    }
-    const kept = await cache.match(req, { ignoreSearch: true });
+    const kept = await cache.match(clean);
     if (kept) return kept;
     const r = await fetch(req);
-    if (r.ok && r.status === 200) await cache.put(req, r.clone());
+    if (validAsset(r, clean === scope) && !isNoStore(r)) await cache.put(clean, r.clone()).catch(()=>{});
     return r;
   })());
 });

@@ -42,14 +42,12 @@ export default async function (page, shot) {
 
   // 1. the first open
   await wait(500);
-  const a = await list();
-  await shot("s1-welcome");
-  check("the first open is the welcome, with the checklist: nothing ticked, two things to do", a.title === "Welcome to moreganize" && a.key === "todo" && a.google === "todo" && a.first === "todo" && /2 to do/.test(a.head), JSON.stringify(a));
-  await press(".sheet button", "Later"); await wait(300);
-  await page.reload({ waitUntil: "networkidle0" }); await wait(600);
-  const again = await page.evaluate(() => !!document.querySelector(".sheet"));
-  const menu1 = await menuSays();
-  check("it comes up by itself once only; afterwards the menu says what is left", !again && /Settings · 2 to set up/.test(menu1), `sheet after reload: ${again} | menu: "${menu1}"`);
+  const a = await page.evaluate(()=>[!!document.querySelector('.guide[open]'),!!document.querySelector('.setup')]);
+  await shot('s1-welcome');
+  check('a standalone guide opens instead of Settings', a[0] && !a[1]);
+  await page.click('.guide header button');
+  await page.reload({waitUntil:'networkidle0'});
+  check('the guide can be resumed separately from Settings', !await page.$('.guide') && !!await page.$('[aria-label=Setup]') && (await menuSays()).trim()==='Settings');
 
   // 2. the AI key: typed is not working
   await openSettings();
@@ -76,7 +74,7 @@ export default async function (page, shot) {
   // 3. Google: not connecting is a choice
   await press(".connect .ways button", "Not connected"); await wait(300);
   const off = await list();
-  check("choosing Not connected is skipped, not left to do", off.google === "skipped" && /all set/.test(off.head), JSON.stringify({ google: off.google, head: off.head }));
+  check("choosing Not connected is skipped, not left to do", off.google === "skipped" && /Connections/.test(off.head), JSON.stringify({ google: off.google, head: off.head }));
 
   // 4. Google by the user's own script, at a school that refuses Classroom
   await press(".connect .ways button", "Your own script"); await wait(400);
@@ -96,7 +94,7 @@ export default async function (page, shot) {
   const all = await list();
   await page.evaluate(() => document.querySelector(".sheet .box").scrollTo(0, 0)); await wait(200);
   await shot("s4-set");
-  check("when everything answers the list says so, and what arrived ticks the first thing", all.google === "done" && all.key === "done" && all.first === "done" && off.first === "todo" && /all set/.test(all.head), JSON.stringify({ google: all["google:say"], first: all["first:say"], head: all.head }));
+  check('both connections verified in Settings', all.google==='done' && all.key==='done', JSON.stringify(all));
   await press(".sheet button", "Close"); await wait(300);
   const menu2 = await menuSays();
   check("with nothing left the menu says only Settings", menu2.trim() === "Settings", `"${menu2}"`);
@@ -107,6 +105,7 @@ export default async function (page, shot) {
   const menu3 = await menuSays();
   await openSettings();
   const later = await list();
-  check("a key the provider later refuses in ordinary use shows as needing a look", later.key === "trouble" && /1 to set up/.test(menu3), JSON.stringify({ key: later.key, say: later["key:say"], menu: menu3 }));
+  check("a key the provider later refuses in ordinary use shows as needing a look", later.key === "trouble" && menu3.trim()==="Settings", JSON.stringify({ key: later.key, say: later["key:say"], menu: menu3 }));
   console.log(results.join("\n"));
+  if(results.some(r=>r.startsWith("FAIL")))throw Error("Connection check failed");
 }

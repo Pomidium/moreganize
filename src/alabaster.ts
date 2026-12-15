@@ -5,7 +5,7 @@ import wasm from "sql.js/dist/sql-wasm-browser.wasm?url";
 import schema from "./alabaster.sql?raw";
 import { zlibSync, unzlibSync } from "fflate";
 import { createStore, get, getMany, keys, update, promisifyRequest } from "idb-keyval";
-import type { Event } from "../kernel/log.ts";
+import { materialize, type Event } from "../kernel/log.ts";
 
 const engine = initSqlJs({ locateFile: () => wasm });
 const files = createStore("moreganize-alabaster", "files");
@@ -189,6 +189,31 @@ export const exportDatabase = () => queued(async () => {
 // Import a decrypted snapshot without replacing any existing work. Commit files and
 // events together before exposing the changes to the live board.
 export const mergeDatabase = (bytes: Uint8Array) => queued(async () => {
+  const {events,incoming}=await inspectDatabase(bytes,true);
+  await write(db => { for (const item of incoming) insert(db,item); });
+  return events;
+});
+
+// Read-only drill: check the same records and file bytes as import, but never
+// touch the local event log, vault association or the user's open canvas.
+export async function checkDatabase(bytes:Uint8Array){
+  const {events,fileIds}=await inspectDatabase(bytes,false);
+  const state=materialize(new Map(events.map(e=>[e.id,e])));
+  let notebooks=0,pages=0;
+  for(const n of state.nodes.values()){
+    if(n.kind==='notebook')notebooks++;
+    if(n.kind==='board'&&n.meta.notebook)pages++;
+    if((n.kind==='file'||n.kind==='scan')&&n.meta.type&&!fileIds.has(n.id))throw Error('Backup is missing an original file: '+n.title);
+  }
+  for(const fields of state.fields.values())for(const [key,value] of fields){
+    if(!key.startsWith('ink:')||!value)continue;
+    const element=JSON.parse(value);
+    if(element?.type==='image'&&!element.isDeleted&&!fileIds.has('inkfile:'+element.fileId))throw Error('Backup is missing a drawing image.');
+  }
+  return {notebooks,pages,files:fileIds.size,events:events.length};
+}
+
+async function inspectDatabase(bytes:Uint8Array,prepare:boolean){
   const source = open(await engine, bytes);
   try {
     if(rows(source,'PRAGMA quick_check')[0]?.[0]!=='ok'||rows(source,'PRAGMA foreign_key_check').length)throw Error('Backup database failed integrity checks.');
@@ -199,16 +224,18 @@ export const mergeDatabase = (bytes: Uint8Array) => queued(async () => {
       events.push(e);
     }
     const files = rows(source,"SELECT body,data,sha,size,path FROM items JOIN blobs ON item=id WHERE kind='blob'");
-    const incoming: Item[] = await Promise.all(events.map(eventItem));
+    const incoming: Item[] = prepare?await Promise.all(events.map(eventItem)):[];
+    const fileIds=new Set<string>();
     if(files.length!==Number(rows(source,"SELECT count(*) FROM items WHERE kind='blob'")[0][0]))throw Error('Backup is missing file data.');
     for (const [body, data, sha, size, path] of files) {
       const meta = JSON.parse(String(body));
       const bytes = unzlibSync(data as Uint8Array);
       if(blobPath(meta.id)!==path||bytes.length!==size||await digest(new Uint8Array(bytes))!==sha)throw Error('Backup file failed verification.');
+      fileIds.add(meta.id);
+      if(!prepare)continue;
       const value = meta.form === 'string' ? new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes) : meta.form === 'file' ? new File([bytes],meta.name,meta) : new Blob([bytes],meta);
       incoming.push(await blobItem(meta.id,value));
     }
-    await write(db => { for (const item of incoming) insert(db,item); });
-    return events;
+    return {events,incoming,fileIds};
   } finally { source.close(); }
-});
+}

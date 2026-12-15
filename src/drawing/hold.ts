@@ -30,8 +30,11 @@ function line(end: Point) {
 }
 
 function polygon(...vertices: Point[]) {
+  // The freehand renderer follows ~58% of the distance to each sample.
+  // Dwell at each vertex before turning so all corners meet, not just
+  // the start/end corner. This also keeps the sample budget fixed.
   return [...vertices.flatMap((a, i) => Array.from({ length: 12 }, (_, j) =>
-    mix(a, vertices[(i + 1) % vertices.length], j / 12))), vertices[0]];
+    mix(a, vertices[(i + 1) % vertices.length], Math.min(j / 4, 1)))), vertices[0]];
 }
 
 // A match returns a live preview function, not a new board object. Resizing

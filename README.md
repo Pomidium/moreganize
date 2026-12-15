@@ -1,12 +1,19 @@
 # moreganize
 
+**First run:** Setup walks through the iPad Home Screen, board sync, your first file, school imports and AI. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
+
+
 ## ▶ Open the app: https://pomidium.github.io/moreganize/
 
 On an iPad: open that link in Safari, tap Share, then **Add to Home Screen**.
 
-A whiteboard for school. Your scans, files, mail, Classroom assignments and calendar land on it as tagged, linked
+A visual organizer for projects, personal tasks and school. Your scans, files, mail, Classroom assignments and calendar land on it as tagged, linked
 cards. You ask for what you need, by typing or by writing with the Pencil, and an agent finds it, arranges it and
 reminds you. It reads and organises; it never sends anything for you and never does the schoolwork.
+
+**Organize** (⌘K or Ctrl+K from the board) opens a workspace across your library. Type in one field to find existing items. Choose **+ Inbox** (or ⌘/Ctrl Enter) to make a note; Enter alone never creates one. Inside a project, **+ Project name** adds the same note to the project and Inbox together. Tap a title to change its list, date or projects, or the circle to finish it. Empty secondary lists appear when used. Choose **Select** to work on several rows at once. A project references the original, so removing a membership never deletes the file. Select all matching rows (including later pages) to change workflow, set a date, complete, reopen or remove a shared project in one batch. Undo steps back through the last 20 organizer changes while this window stays open.
+
+**Today** includes overdue and due-today items even when Waiting. Next works without dates, Reference holds material, and Done can be reopened. Search all items by words in titles, descriptions, tags, indexed text, notebook page titles, sections, projects and workflow. Exact titles rank above passing mentions. Notebook titles, sections, and typed page text are searchable. Use `?` for examples. Try `project:"Japan Trip" is:waiting -cancelled`, `type:file "tax return"`, or `is:open before:tomorrow`, then Save search for a live shortcut. `before:` and `after:` exclude the day named, use local time, and filter by due date. `is:today` includes overdue work. This is a local text search, not automatic transcription of handwriting or images.
 
 **Library** on the right shows the same items by subject, timeline, topic, deadline and relationship. Pick a subject and switch views to narrow the list. Unit and chapter filters appear when the heading or tags identify them. Timeline can use the item date (including a clearly labelled printed date) or date added, grouped by day, week or month. On phones tap Filters. Tap a title for details or Open to read.
 
@@ -22,7 +29,7 @@ The local sorter can recognize distinctive combinations of study terms on scans 
 
 For automatic transcription, open a notebook and enable **Tools → Auto-index this notebook**. Off by default. On this device only, while the app is open, a 15-second pause after an edit triggers a paid-provider request if configured. Only the edited page’s freehand strokes are rendered. The transcription updates one searchable entry per page, separate from manual snapshots. Check Tools for errors. Closing the app before the request completes may skip the update; edit again or index manually.
 
-**Welcome → Set up school sync** (or **Settings → Google: mail and Classroom**) offers the Mac setup download and pairing instructions. A code alone doesn't verify delivery. Check each service separately: the last check time is from the connector, and “Items received” means this pairing has delivered an email or Classroom assignment/post, not necessarily a new one at the last check. A successful empty check leaves that service pending.
+**Setup → School imports → Connect school account** (or **Settings → Google: mail and Classroom**) offers the Mac setup download and pairing instructions. A code alone doesn't verify delivery. Check each service separately: the last check time is from the connector, and “Items received” means this pairing has delivered an email or Classroom assignment/post, not necessarily a new one at the last check. A successful empty check leaves that service pending.
 
 The whiteboard works locally with optional password-encrypted backups and private encrypted sync. Composio background sync uses a separate private Worker in your Cloudflare account.
 
@@ -36,7 +43,12 @@ The whiteboard works locally with optional password-encrypted backups and privat
 
 ## Account & backup
 
-You can work locally without signing in. For a cloud account, open **Account → Create account** in the left menu on your Mac. Use the private code from **Moreganize Sync Setup.command** on the owner’s Mac Desktop (double-click to copy it; this is not the school pairing code), a username and a password of at least 10 characters. Lost passwords cannot be recovered. Signup requires an internet connection and never falls back to a device-only account.
+**Before switching over**, open [V1 readiness](V1%20readiness.html). Keep separate originals until your own restore test passes. If a storage warning appears, keep the tab open and free up space outside Moreganize. Retry is automatic, but closing the tab or a crash while storage is full can lose work held only in memory.
+
+- **No linked account:** Account → Back up without account → choose a password → Download .mgz. No network is needed after installation. Keep the file on another device. Each independent export is a standalone backup; use a fresh profile for recovery. For ongoing transfers between devices use sync or re-export from the same portable board.
+- **Check a backup:** In Account → Import file choose the file, enter its password and press **Check only**, not Import & merge. When signed in, expand **Check a backup without importing**. Verification checks the encrypted file, database, stored record and attachment hashes and referenced inline images; it cannot know whether you originally captured everything.
+
+You can work locally without signing in. For a cloud account, open **Account → Create account** in the left menu on your Mac. The invitation code authorizes new accounts on private sync storage. It is not a password and is never needed for sign-in. Use the code from **Moreganize Sync Setup.command** on the owner’s Mac Desktop (double-click to copy it; this is not the school pairing code), a username and a password of at least 10 characters. Lost passwords cannot be recovered. Signup requires an internet connection and never falls back to a device-only account.
 
 - In **Settings**, select **Automatically organize Gmail and Google Classroom** to open Google setup. Complete authorization to start imports. Manage or stop imports on this device in Settings. A Mac-based collector needs the Mac awake to collect updates.
 - On iPad, use the same Home Screen app each time. Each device keeps a working copy and an encrypted backup. Wait for **Synced** before switching devices.
@@ -86,7 +98,8 @@ On first open, choose **Open board** or **Add a file**. No account is required. 
   field); pictures and PDFs are also read so they can be found by their words. Open a file card and choose **Download original** to save a copy when it is available locally.
 - **Keep anything**: "remember that my locker code is 4412", "from now on show things in a grid". Facts are found
   again by asking; preferences are followed.
-- **Tools → New notebook** creates a named notebook with graph, lined, blank or dotted paper. Drag its cover by the title on your board. The cover arrows flip the preview; tap the miniature sheet to write. In the notebook, swipe the page counter, tap the page edges, or use Page Up and Page Down. Turning past the last page adds a blank sheet. **← Board** returns to the board with the cover. Change the paper in **Tools** for the current board or whole notebook without losing your writing.
+- **Tools → New notebook** creates a named notebook with graph, lined, blank or dotted paper. Choose **Create on board** to write beside the rest of your work, or **Open full page** to focus. Drag a closed cover by the title and tap **Open here** to unfold it on the board. The cover arrows flip the preview; tap the miniature sheet to write. In the notebook, swipe the page counter, tap the page edges, or use Page Up and Page Down. Turning past the last page adds a blank sheet. **← Board** returns to the board with the cover. Change the paper in **Tools** for the current board or whole notebook without losing your writing.
+- **Contents** opens the page index in either view. Use the pencil to name a page or start a section, the star to bookmark it, and **Pin file** to attach an item already in the library (including a scan). Search matches page names, sections, pinned titles, typed canvas text and indexed handwriting. **Download PDF** prints the sheets and lists pinned items by name; it does not copy their contents. Keep a separate encrypted **Account → Export .mgz** backup for originals.
 - **Tools → New board** creates a separate infinite canvas, not a notebook page. Reopen it in the library or the board menu.
 - **Tools → Create entity** builds a reusable panel from checkboxes, counters and text fields, no AI needed. Give each field a label, then **Create & open**. Entries save automatically. Find your panels, notebooks, templates and stickers in **Tools → Library**.
 - **Write directly in Ask or Search** with Apple Pencil and iPad Scribble enabled. The field expands as you write or type. Tap Ask or Search, or press Return. Scribble itself needs no AI key. Other fields still offer the optional AI handwriting pad.
@@ -177,3 +190,11 @@ MIT licensed.
 - In **Ask**, try “Which page covers aquifers?” or “Open page 47 of Earth Science”. Page matches are local, including on devices without an AI key. Ask uses printed number labels when the PDF supplies them; **Go** always counts from the first PDF page. Search is based on words, not a guarantee that a chapter answers a question.
 - The page index is a rebuildable device cache. Older uploads are indexed on first use. For image-only pages the first five are tried automatically; use **Read scanned pages** in the reader for the rest. Keep it open while it reads, or pause and resume. Text recognition may miss unclear print. A missing or locked PDF needs its original unlocked file.
 - Correct a course with **What is it?** or a `course/…` tag. Connected scan pages and downstream attachments are checked again, including through several links. Rejected tags, explicit descriptions, manually chosen courses and Classroom courses are protected. Inspect the reason below a tag or use **Undo** on the correction. Ordinary related-item links do not carry courses.
+
+### Shared drawing engine
+
+`src/drawing` is the source for this board and LearnHarness’s iPad Drawing plugin. Both use the same Excalidraw version. The plugin’s `@moreganize/drawing` dependency must link to this directory. Themes, storage, questions and account data stay with each host.
+
+To rebuild both on `npm run build`, create a git-ignored `.drawing-companion.local.json` with `{"plugin":"/absolute/path/to/ipad-drawing"}`. Optionally set `pluginsDirectory` to your local LearnHarness plugins directory to update an already installed copy. Reload the iPad page to load the new build. This does not deploy the website.
+
+Run `node checks/shot.mjs checks/hold-pixels.mjs` and `node checks/ipad-drawing.mjs /path/to/ipad-drawing` to check visible held strokes and their saved geometry in both hosts.

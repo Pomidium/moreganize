@@ -19,7 +19,7 @@ function PaperPicker({ value, change }: { value: Paper; change(p: Paper): void }
 
 export function Tools({ state, board, close, calculator, open, account, indexInk }: {
   indexInk?:()=>void;
-  state: State; board: string; account(): void; close(): void; calculator(): void; open(id: string): void;
+  state: State; board: string; account(): void; close(): void; calculator(): void; open(id: string, onBoard?:boolean): void;
 }) {
   const nb = state.nodes.get(board)?.meta.notebook;
   const target = nb || board;
@@ -35,7 +35,7 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
   const duplicate = state.nodes.has(id) || id === HOME;
   const ready = !!slug(title) && !duplicate && (mode !== "widget" || parts.every(p => p.label.trim()));
   const saved = [...state.nodes.values()].filter(n => (n.kind === "board" && !n.meta.notebook && n.id !== HOME) || ["notebook", "widget", "template", "sticker"].includes(n.kind));
-  const create = () => {
+  const create = (onBoard=false) => {
     if (!ready) return;
     if (mode === "board") {
       commit("user", [{op:"add",node:{id,kind:"board",title,text:"",meta:{}}},{op:"set",node:id,field:"paper",value:paper}]);
@@ -46,7 +46,7 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
       commit("user", [{ op: "add", node: { id, kind: "widget", title, text: "", meta: { parts: JSON.stringify(parts) } } },
         { op: "tag", node: id, tag: "kind/widget" }]);
     }
-    open(id);
+    open(id,onBoard);
   };
   const update = (i: number, patch: Partial<Part>) => setParts(parts.map((p,j) => i === j ? { ...p, ...patch } : p));
   return <div className="sheet" onClick={close} onKeyDown={e => { if (e.key === "Escape") close(); }}>
@@ -88,7 +88,9 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
           </div>)}
           <button type="button" className="btn" disabled={parts.length >= 30} onClick={() => setParts([...parts,blank()])}>+ Field</button>
         </>}
-        <div className="row spread tool-actions"><button type="button" className="btn plain" onClick={() => setMode("library")}>Back</button><button className="btn go" disabled={!ready}>Create & open</button></div>
+        <div className="row spread tool-actions"><button type="button" className="btn plain" onClick={() => setMode("library")}>Back</button>
+          {mode==='notebook' && !nb && <button type="button" className="btn" disabled={!ready} onClick={()=>create(true)}>Create on board</button>}
+          <button className="btn go" disabled={!ready}>{mode==='notebook' && !nb ? 'Open full page' : 'Create & open'}</button></div>
       </form>}
     </div>
   </div>;

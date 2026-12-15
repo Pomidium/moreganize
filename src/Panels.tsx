@@ -13,7 +13,7 @@ import { complete, modelFor, modelList, PRESETS, thinkingLabels, thinkingLevels,
 import { when } from "./cards.ts";
 import { ConnectGoogle, HandIn } from "./Google.tsx";
 import { useGoogle, signedIn } from "./sources/google.ts";
-import { checklist, keySig, left, type Line, type Mark } from "./setup.ts";
+import { checklist, keySig, type Line, type Mark } from "./setup.ts";
 
 const tagName = (t: string) => t.toLowerCase().trim().replace(/^#/, "").split("/").map(slug).filter(Boolean).join("/");
 
@@ -267,38 +267,22 @@ export function Due(props: { state: State; hints:DeadlineHint[]; materials?:Map<
 export function setupNow(s: Settings = settings(), google: { state: "off" | "out" | "syncing" | "ok" | "trouble"; problems: string[] } = { state: "off", problems: [] }): Line[] {
   const touch = navigator.maxTouchPoints > 1 && /iPad|iPhone|Macintosh/.test(navigator.userAgent);
   const home = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
-  const things = [...now().state.nodes.values()].filter((n) => n.kind !== "board" && n.kind !== "notebook").length;
+  let things = 0;
+  for (const n of now().state.nodes.values()) if (n.kind === 'file' || n.kind === 'scan') things++;
   return checklist({ s, key: keyCheck(), google, signedIn: signedIn(), things, ios: touch, home });
 }
-/** How many setup lines still want something, for the menu. */
-export const useSetupLeft = () => left(setupNow(settings(), useGoogle()));
-
 const GLYPH: Record<Mark, string> = { done: "✓", todo: "○", trouble: "!", skipped: "–" };
 const SAID: Record<Mark, string> = { done: "done", todo: "not yet", trouble: "needs a look", skipped: "skipped" };
 
-/** `first`: the first time the app is opened, the same sheet is the welcome. `onAdd` closes it and opens the file picker. */
-export function SettingsSheet(props: { onAccount(): void; onClose(): void; first?: boolean; onAdd?(): void }) {
+// Shared connection controls: the guided flow renders only its current step.
+export function useConnections() {
   const [s, setS] = useState<Settings>(settings());
-  const [expanded, setExpanded] = useState(!props.first);
-  const [dataNote, setDataNote] = useState("");
   const [notes, setNotes] = useState<Partial<Record<Tier,string>>>({});
   const [models,setModels] = useState<string[]>([]);
   const [catalogNote,setCatalogNote] = useState("");
   const revision = useRef(0);
   const g = useGoogle();
-  const box = useRef<HTMLDivElement>(null);
   const lines = setupNow(s, g);
-  let accepted = 0, rejected = 0;
-  for (const f of now().state.fields.values()) for (const [key,value] of f) {
-    if (key.startsWith("review:")) { if (value === "kept") accepted++; else rejected++; }
-  }
-  const todo = left(lines);
-  const go = (l: Line) => {
-    if (l.to === "add") return (props.onAdd ?? props.onClose)();
-    if (l.act === "try") void test();
-    setExpanded(true);
-    requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-part="${l.to}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
-  };
   const up = (patch: Partial<Settings>) => {
     if ("key" in patch || "baseUrl" in patch || "provider" in patch) { patch.autoFileAI=false;patch.scanAI=false;revision.current++; setModels([]); setCatalogNote(""); }
     if (Object.keys(patch).some(k=>["key","baseUrl","provider","model","thinking","fastModel","fastThinking"].includes(k))) setNotes({});
@@ -349,6 +333,36 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
       <div role="status" className="hint">{notes[tier] || (tested ? check.ok ? "Connected" : check.note : "")}</div>
     </section>;
   };
+  const providerFields = <>
+        <div className="hint" data-part="key">Keys stay on this device. They are never synced or copied anywhere.</div>
+        <label><span className="label">AI provider</span>
+          <select className="field" value={s.provider} onChange={(e) => { const p = e.target.value as Settings["provider"]; up({ provider: p, thinking: undefined, fastModel: undefined, fastThinking: undefined, baseUrl: PRESETS[p].baseUrl, model: PRESETS[p].model }); }}>
+            {Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select></label>
+        <label><span className="label">API key</span><input className="field" type="password" value={s.key} onChange={(e) => up({ key: e.target.value.trim() })} placeholder="paste your key" autoComplete="off" /></label>
+        <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
+        <div className="row model-actions">
+          <button className="btn" disabled={!s.key || !s.baseUrl || catalogNote === "Loading…"} onClick={loadModels}>Load models</button>
+          {s.provider === "radius" && <button className="btn" onClick={()=>up({model:"claude-sonnet-5-5",fastModel:"claude-haiku-5-5",thinking:undefined,fastThinking:undefined})}>Use Sonnet + Haiku</button>}
+        </div>
+        {catalogNote && <div role="status" className="hint">{catalogNote}</div>}
+  </>;
+  const googleFields = <ConnectGoogle s={s} up={up} />;
+  return {s, up, lines, modelRow, test, providerFields, googleFields};
+}
+
+export function SettingsSheet(props: { onAccount(): void; onClose(): void }) {
+  const {s, up, lines, modelRow, test, providerFields, googleFields} = useConnections();
+  const box = useRef<HTMLDivElement>(null);
+  const [dataNote, setDataNote] = useState("");
+  let accepted = 0, rejected = 0;
+  for (const f of now().state.fields.values()) for (const [key,value] of f) {
+    if (key.startsWith("review:")) { if (value === "kept") accepted++; else rejected++; }
+  }
+  const go = (l: Line) => {
+    if (l.act === "try") void test();
+    requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-part="${l.to}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   const save = async (database = false) => {
     let blob:Blob;
     try {blob=database ? await exportDatabase() : new Blob([JSON.stringify([...now().log.values()])], { type: "application/json" });}
@@ -363,57 +377,29 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
   return (
     <div className="sheet" onClick={props.onClose}>
       <div className="box" ref={box} onClick={(e) => e.stopPropagation()}>
-        <div className="row spread"><h2>{props.first ? "Welcome to moreganize" : "Settings"}</h2><button className="btn plain" onClick={props.onClose}>{props.first ? "Later" : "Close"}</button></div>
-        {props.first && <>
-          <p>Keep schoolwork on one board. Add a file, scan a page or track a deadline in Due. No account needed.</p>
-          <div className="row"><button className="btn go" onClick={props.onClose}>Open board</button><button className="btn" onClick={props.onAdd}>Add a file</button></div>
-          <section className="welcome-account">
-            <strong>Keep your board in sync</strong>
-            <p>Create a Moreganize account once on your Mac, then sign in on your iPad. No school login needed.</p>
-            <button className="btn" onClick={props.onAccount}>Create account or sign in</button>
-          </section>
-          <section className="welcome-school">
-            <strong>Bring in Gmail & Classroom</strong>
-            <p>Set up automatic checks once on a Mac, then pair this device. Have a private code already? Skip the Mac setup.</p>
-            <button className="btn" onClick={()=>go(lines.find(l=>l.id==='google')!)}>Set up school sync</button>
-          </section>
-          <p className="hint">AI and school sync are optional. You can return to Settings at any time.</p>
-        </>}
-        {!props.first&&<button className="btn" onClick={props.onAccount}>Account & backup</button>}
-        <section className="setup" aria-label="setup checklist">
-          <div className="label">Setup · {todo ? `${todo} to do` : "all set"}</div>
-          {lines.map((l) => (
+        <div className="row spread"><h2>Settings</h2><button className="btn plain" onClick={props.onClose}>Close</button></div>
+        <button className="btn" onClick={props.onAccount}>Account & backup</button>
+        <section className="setup" aria-label="Connection status">
+          <div className="label">Connections</div>
+          {lines.filter(l=>l.id==='key'||l.id==='google').map((l) => (
             <div className={"line " + l.mark} key={l.id} data-line={l.id} data-mark={l.mark}>
               <button className="head" onClick={() => go(l)} disabled={l.to === "home"}>
                 <span className="mark" aria-label={SAID[l.mark]}>{GLYPH[l.mark]}</span>
                 <span className="what"><b>{l.title}</b>{l.optional && <span className="opt"> optional</span>}<span className="say">{l.say}</span></span>
                 {l.to !== "home" && <span className="go">{l.act === "try" ? "Try it" : l.to === "add" ? "Add" : l.mark === "done" ? "See" : l.mark === "trouble" ? "Look" : "Set up"}</span>}
               </button>
-              {expanded && l.parts && l.mark !== "done" && (
+              {l.parts && l.mark !== "done" && (
                 <ul>{l.parts.map((p) => <li className={p.mark} key={p.title} data-mark={p.mark}><span className="mark" aria-label={SAID[p.mark]}>{GLYPH[p.mark]}</span><span><b>{p.title}</b>{p.mark !== "done" && <span className="say">{p.say}</span>}</span></li>)}</ul>
               )}
             </div>
           ))}
         </section>
-        {!expanded && <button className="btn plain" onClick={() => setExpanded(true)}>All settings ↓</button>}
-        {expanded && <>
-        <div className="hint" data-part="key">Keys stay on this device. They are never synced or copied anywhere.</div>
-        <label><span className="label">AI provider</span>
-          <select className="field" value={s.provider} onChange={(e) => { const p = e.target.value as Settings["provider"]; up({ provider: p, thinking: undefined, fastModel: undefined, fastThinking: undefined, baseUrl: PRESETS[p].baseUrl, model: PRESETS[p].model }); }}>
-            {Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-          </select></label>
-        <label><span className="label">API key</span><input className="field" type="password" value={s.key} onChange={(e) => up({ key: e.target.value.trim() })} placeholder="paste your key" autoComplete="off" /></label>
-        <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
-        <div className="row model-actions">
-          <button className="btn" disabled={!s.key || !s.baseUrl || catalogNote === "Loading…"} onClick={loadModels}>Load models</button>
-          {s.provider === "radius" && <button className="btn" onClick={()=>up({model:"claude-sonnet-5-5",fastModel:"claude-haiku-5-5",thinking:undefined,fastThinking:undefined})}>Use Sonnet + Haiku</button>}
-        </div>
-        {catalogNote && <div role="status" className="hint">{catalogNote}</div>}
+        {providerFields}
         {modelRow("strong")}
         {modelRow("fast")}
         <p className="hint">Both use the provider and key above. Higher thinking levels can cost more. Choose Model default if unsupported. The Ask bar can switch to Fast for one request.</p>
         <AIUsage s={s} up={up}/>
-        <div data-part="google"><h3>Automatically organize Gmail and Google Classroom</h3><p className="hint">Connect Google below to import messages and schoolwork. Moreganize checks every five minutes while open, files items by subject and links related work. Originals stay in Google. Choose Not connected to stop imports on this device.</p><ConnectGoogle s={s} up={up} /></div>
+        <div data-part="google"><h3>Automatically organize Gmail and Google Classroom</h3><p className="hint">Connect Google below to import messages and schoolwork. Moreganize checks every five minutes while open, files items by subject and links related work. Originals stay in Google. Choose Not connected to stop imports on this device.</p>{googleFields}</div>
         <label className="row"><input type="checkbox" checked={semanticEnabled()} onChange={e=>enableSemantic(e.target.checked)} /> Find related items by meaning</label>
         <div className="hint">MiniLM runs on this device. It suggests links, not tags. Turning it off clears its local index. {({pending:"Indexing…",ready:"Ready.",idle:"",off:"Off.",unavailable:"Model unavailable. Word matching is still on."})[now().neural]}</div>
         {accepted + rejected > 0 && <div className="hint">Filing feedback · {accepted} kept, {rejected} rejected ({Math.round(100*accepted/(accepted+rejected))}% kept among reviewed tags only).</div>}
@@ -426,7 +412,7 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void; first
           <label className="btn" style={{ margin: 0 }}>Merge a copy<input type="file" accept="application/json" hidden onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} /></label>
         </div>
         <div role="status" className="hint">{dataNote}</div>
-        </>}
+
       </div>
     </div>
   );

@@ -15,7 +15,7 @@ export default async function(page,shot){
   });
   const tap=async s=>{await page.waitForSelector(s,{visible:true});await page.tap(s);};
   await page.setViewport({width:820,height:1180,deviceScaleFactor:1,hasTouch:true});await shot('onboarding');
-  await tap('.welcome-school button');await page.waitForSelector('.school-guide');await new Promise(r=>setTimeout(r,700));await shot('school-guide');
+  await tap('[data-step=google]');await tap('.guide-body summary');await page.waitForSelector('.school-guide');await new Promise(r=>setTimeout(r,700));await shot('school-guide');
   assert.match(await page.$eval('.school-guide a',e=>e.href),/Moreganize-Mac-Setup.zip$/);
   await page.type('[aria-label="Composio pairing code"]',`cp1.${host}.${'x'.repeat(43)}`);
   await tap('.connect .row .btn');await page.waitForSelector('[data-service=gmail]');

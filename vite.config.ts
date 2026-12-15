@@ -11,16 +11,30 @@ function offline(): Plugin {
     name: "moreganize-offline", apply: "build",
     closeBundle() {
       const root = "dist", files: string[] = [];
-      const walk = (dir: string) => { for (const f of readdirSync(join(root, dir))) { const p = join(dir, f); if (statSync(join(root, p)).isDirectory()) walk(p); else files.push(p); } };
+      const walk = (dir: string) => {
+        for (const f of readdirSync(join(root, dir))) {
+          const p = join(dir, f);
+          if (statSync(join(root, p)).isDirectory()) walk(p);
+          else files.push(p.replaceAll("\\", "/"));
+        }
+      };
       walk("");
-      // left out: the worker itself, and the whiteboard's menus in languages other than English (fetched and kept if ever used)
-      const keep = files.filter((f) => f !== "sw.js" && !f.endsWith(".map") && !/^assets\/(?!en-)[a-z]{2,3}-[A-Z][A-Za-z]+-[\w-]+\.js$/.test(f) && f !== ".DS_Store").sort();
+      // left out: the worker itself, sourcemaps, OS metadata, and non-English whiteboard menus (lazy-cached if ever used)
+      const isLocale = (f: string) => /^assets\/(?!en-)[a-z]{2,3}-[A-Z][A-Za-z]+-[\w-]+\.js$/.test(f);
+      const clean = files.filter((f) => f !== "sw.js" && !f.endsWith(".map") && !/(^|\/)\.DS_Store$/.test(f)).sort();
+      const keep = clean.filter((f) => !isLocale(f));
+      const lazy = clean.filter(isLocale);
       const hash = createHash("sha1").update(readFileSync("scripts/sw.template.js"));
-      for (const f of keep) hash.update(f).update(readFileSync(join(root, f)));
+      for (const f of clean) hash.update(f).update(readFileSync(join(root, f)));
       const list = keep.map((f) => (f === "index.html" ? "./" : "./" + f));
-      writeFileSync(join(root, "sw.js"), readFileSync("scripts/sw.template.js", "utf8").replace("__VERSION__", hash.digest("hex").slice(0, 12)).replace("__FILES__", JSON.stringify(list)));
+      const lazyList = lazy.map((f) => "./" + f);
+      const sw = readFileSync("scripts/sw.template.js", "utf8")
+        .replace("__VERSION__", () => hash.digest("hex").slice(0, 12))
+        .replace("__FILES__", () => JSON.stringify(list))
+        .replace("__LAZY__", () => JSON.stringify(lazyList));
+      writeFileSync(join(root, "sw.js"), sw);
       const bytes = keep.reduce((n, f) => n + statSync(join(root, f)).size, 0);
-      console.log(`offline: ${keep.length} files, ${(bytes / 1e6).toFixed(1)} MB kept on the device`);
+      console.log(`offline: ${keep.length} files (${lazy.length} lazy), ${(bytes / 1e6).toFixed(1)} MB kept on the device`);
     },
   };
 }

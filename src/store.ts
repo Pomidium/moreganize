@@ -6,8 +6,9 @@ import { migrate, pairing, selectedWay } from "./sources/composio.ts";
 import type { Sample } from "../kernel/semantic.ts";
 import type { Associations, Review } from "../kernel/learn.ts";
 // The one place the event set lives while the app runs, and where it is kept on the device.
-import { appendEvents, recover, mergeDatabase, exportDatabase as readDatabase } from "./alabaster.ts";
-export { putBlob, getBlob, blobKeys, dropBlob } from "./alabaster.ts";
+import { appendEvents, recover, mergeDatabase, exportDatabase as readDatabase, putBlob as writeBlob, getBlob as readBlob, dropBlob as removeBlob } from "./alabaster.ts";
+export { blobKeys } from "./alabaster.ts";
+export const putBlob = writeBlob;
 import { useSyncExternalStore } from "react";
 import { materialize, type Actor, type Event, type Log, type Op, type State } from "../kernel/log.ts";
 import { buildIndex, type Index } from "../kernel/find.ts";
@@ -134,7 +135,138 @@ const WAL = "mg.wal";
 const failedWrites = new Map<string,Event[]>();
 const writing = new Set<Promise<void>>();
 const unsaved=new Set<string>();
+// Inline drawing images that have not yet been persisted to IndexedDB.
+// Held in memory across sheet navigation until saved or no longer referenced.
+const pendingBlobs = new Map<string,Blob>();
+const failedBlobs = new Map<string,Blob>();
+const activeBlobs = new Map<string,Promise<boolean>>();
+const blobWriting = new Set<Promise<boolean>>();
 let retryTimer=0, warned=false, retryDelay=3000;
+
+// An alert can be dismissed while the only copy is still in RAM. Keep the
+// warning visible and request a native close confirmation until retry succeeds.
+const saveListeners=new Set<()=>void>();
+const guardClose=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true;};
+function savingProblem(value:boolean){
+  if(warned===value)return;
+  warned=value;
+  if(value)window.addEventListener('beforeunload',guardClose);
+  else window.removeEventListener('beforeunload',guardClose);
+  for(const listener of saveListeners)listener();
+}
+export function useSaveWarning(){
+  return useSyncExternalStore(listener=>{saveListeners.add(listener);return ()=>{saveListeners.delete(listener);};},()=>warned);
+}
+function resetIfClear() {
+  if (!writing.size && !failedWrites.size && !blobWriting.size && !failedBlobs.size) {
+    clearTimeout(retryTimer);
+    retryTimer = 0;
+    savingProblem(false);
+    retryDelay = 3000;
+  }
+}
+function scheduleRetry() {
+  if (!retryTimer && (failedWrites.size || failedBlobs.size)) {
+    retryTimer = window.setTimeout(() => {
+      retryDelay = Math.min(60000, retryDelay * 2);
+      retryPending();
+    }, retryDelay);
+  }
+}
+function warnStorage(error: unknown, message: string) {
+  if (!warned) {
+    savingProblem(true);
+    console.error(error);
+    window.alert(message);
+  }
+}
+function referencedInkFiles(state: State): Set<string> {
+  const ids = new Set<string>();
+  for (const fields of state.fields.values()) {
+    for (const [k, v] of fields) {
+      if (!k.startsWith("ink:") || !v || !v.includes("fileId")) continue;
+      try {
+        const e = JSON.parse(v) as { fileId?: string; isDeleted?: boolean };
+        if (e.fileId && !e.isDeleted) ids.add("inkfile:" + e.fileId);
+      } catch { /* ignore malformed ink field */ }
+    }
+  }
+  return ids;
+}
+function pruneIrrelevantBlobs() {
+  if (!pendingBlobs.size && !failedBlobs.size) return;
+  const live = referencedInkFiles(snapshot.state);
+  for (const id of [...failedBlobs.keys()]) {
+    if (id.startsWith("inkfile:") && !live.has(id)) {
+      failedBlobs.delete(id);
+      if (!activeBlobs.has(id)) pendingBlobs.delete(id);
+    }
+  }
+  for (const id of [...pendingBlobs.keys()]) {
+    if (id.startsWith("inkfile:") && !live.has(id) && !activeBlobs.has(id)) pendingBlobs.delete(id);
+  }
+  resetIfClear();
+}
+function relevantPendingBlobs(): string[] {
+  pruneIrrelevantBlobs();
+  if (!pendingBlobs.size) return [];
+  const live = referencedInkFiles(snapshot.state);
+  return [...pendingBlobs.keys()].filter((id) => !id.startsWith("inkfile:") || live.has(id));
+}
+
+export async function getBlob(id: string): Promise<Blob | string | undefined> {
+  const pending = pendingBlobs.get(id);
+  if (pending) return pending;
+  return readBlob(id);
+}
+export async function dropBlob(id: string, replacements?: Event[]): Promise<void> {
+  pendingBlobs.delete(id);
+  failedBlobs.delete(id);
+  resetIfClear();
+  return removeBlob(id, replacements);
+}
+export const hasPendingBlob = (id: string) => pendingBlobs.has(id);
+
+function persistBlob(id: string, blob: Blob): Promise<boolean> {
+  const existing = activeBlobs.get(id);
+  if (existing) return existing;
+  pendingBlobs.set(id, blob);
+  failedBlobs.delete(id);
+  const task = writeBlob(id, blob).then(() => {
+    if (pendingBlobs.get(id) === blob) pendingBlobs.delete(id);
+    failedBlobs.delete(id);
+    return true;
+  }, (error) => {
+    if (pendingBlobs.get(id) === blob) {
+      if (id.startsWith("inkfile:") && !referencedInkFiles(snapshot.state).has(id)) {
+        pendingBlobs.delete(id);
+        failedBlobs.delete(id);
+        return false;
+      }
+      failedBlobs.set(id, blob);
+      scheduleRetry();
+      warnStorage(error, 'An image is not saved yet. Keep this tab open and free up device storage. Moreganize will retry.');
+    }
+    return false;
+  }).finally(() => {
+    if (activeBlobs.get(id) === task) activeBlobs.delete(id);
+    blobWriting.delete(task);
+    resetIfClear();
+  });
+  activeBlobs.set(id, task);
+  blobWriting.add(task);
+  return task;
+}
+
+/** Reliably save a drawing attachment with in-memory retention, warning and retry on storage failure. */
+export function keepBlob(id: string, blob: Blob): Promise<boolean> {
+  clearTimeout(retryTimer);
+  retryTimer = 0;
+  if (failedWrites.size) retryWrites();
+  if (failedBlobs.size) retryBlobs();
+  return persistBlob(id, blob);
+}
+
 function persist(batches:Map<string,Event[]>) {
   const task=appendEvents([...batches.values()].flat()).then(()=>{
     for(const key of batches.keys()) {
@@ -143,26 +275,30 @@ function persist(batches:Map<string,Event[]>) {
     }
   }, error=>{
     for(const [key,events] of batches)failedWrites.set(key,events);
-    if(!retryTimer){
-      retryTimer=window.setTimeout(retryWrites,retryDelay);
-      retryDelay=Math.min(60000,retryDelay*2);
-    }
-    if(!warned){
-      warned=true;console.error(error);
-      window.alert('Changes are not saved yet. Keep this tab open and free up device storage. Moreganize will retry. Save a JSON copy in Settings before reloading.');
-    }
+    scheduleRetry();
+    warnStorage(error,'Changes are not saved yet. Keep this tab open and free up device storage. Moreganize will retry. Save a JSON copy in Settings before reloading.');
   }).finally(()=>{
     writing.delete(task);
-    if(!writing.size&&!failedWrites.size){warned=false;retryDelay=3000;}
+    resetIfClear();
   });
   writing.add(task);
   return task;
 }
 function retryWrites(){
-  clearTimeout(retryTimer);retryTimer=0;
   if(!failedWrites.size)return;
   const batches=new Map(failedWrites);failedWrites.clear();
   return persist(batches);
+}
+function retryBlobs(){
+  pruneIrrelevantBlobs();
+  if(!failedBlobs.size)return;
+  const batch=new Map(failedBlobs);failedBlobs.clear();
+  for(const [id,blob] of batch) void persistBlob(id,blob);
+}
+function retryPending(){
+  clearTimeout(retryTimer);retryTimer=0;
+  retryWrites();
+  retryBlobs();
 }
 function keep(events: Event[]) {
   if (!events.length) return;
@@ -173,15 +309,31 @@ function keep(events: Event[]) {
   clearTimeout(retryTimer);retryTimer=0;
   batches.set(key,events);
   void persist(batches);
+  if (failedBlobs.size) retryBlobs();
 }
 
-// Account snapshots and .db downloads must not quietly omit a failed edit.
-export async function exportDatabase(){
+export function hasPendingSaves(): boolean {
+  return unsaved.size > 0 || relevantPendingBlobs().length > 0;
+}
+
+/** Flush and verify all local events and relevant drawing attachments are persisted.
+ * Throws if any required data still could not be written to IndexedDB. */
+export async function ensureSaved(action = 'Backup'): Promise<void> {
   const required=[...unsaved];
-  await Promise.all([...writing]);
-  retryWrites();
-  await Promise.all([...writing]);
-  if(required.some(key=>unsaved.has(key)))throw Error('Backup paused: unsaved changes. Keep this tab open, free up storage and try again.');
+  await Promise.all([...writing, ...blobWriting]);
+  retryPending();
+  await Promise.all([...writing, ...blobWriting]);
+  const eventsMissing = required.some(key=>unsaved.has(key)) || unsaved.size > 0;
+  const blobsMissing = relevantPendingBlobs().length > 0;
+  if(eventsMissing || blobsMissing){
+    const what = eventsMissing && blobsMissing ? 'changes and images' : blobsMissing ? 'images' : 'changes';
+    throw Error(`${action} paused: unsaved ${what}. Keep this tab open, free up storage and try again.`);
+  }
+}
+
+// Account snapshots and .db downloads must not quietly omit a failed edit or image.
+export async function exportDatabase(){
+  await ensureSaved('Backup');
   return readDatabase();
 }
 

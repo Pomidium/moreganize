@@ -39,13 +39,15 @@ export async function localWeights(): Promise<Uint8Array> {
   return bytes;
 }
 
+export class LauncherUnavailable extends Error {}
+
 /** Mac-only account store: never forward account data to a remote host or redirect. */
 export async function accountRequest(name: string, save?: { revision: string; proof: string; data: Blob }) {
   if (location.hostname !== 'localhost' || location.protocol !== 'http:') throw Error('Open the Mac app to use Mac accounts.');
   const response = await fetch('/__moreganize/account', { method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store',
     headers: { 'x-moreganize':'account', 'x-account':name, ...(save ? {'x-revision':save.revision,'x-write':save.proof} : {}) },
     body:save?.data, signal:AbortSignal.timeout(90_000) }).catch(() => {
-      throw Error('The Mac launcher is not responding. Keep this tab open, double-click Open moreganize.command and retry.');
+      throw new LauncherUnavailable('The Mac launcher is not responding. Keep this tab open and double-click Open moreganize.command.');
     });
   if (!response.headers.has('X-Moreganize-Accounts')) throw Error('This launcher needs updating. Double-click Open moreganize.command again, then retry here.');
   if (response.status === 507) throw Error('Your Mac is out of disk space. Free up space and retry.');

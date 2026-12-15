@@ -23,7 +23,7 @@ export default async function(page){
  await page.reload({waitUntil:'networkidle0'});assert.equal(await go(),0);assert.equal(calls,3);
  await page.type('.ask input','Reading');await page.keyboard.press('Enter');
  await page.waitForSelector('.matches button',{timeout:5000});assert.equal(calls,3);
- await page.click('button[aria-label="Settings and setup"]');await page.waitForSelector('.safekeeping');
+ await page.click('button[aria-label="Settings"]');await page.waitForSelector('.safekeeping');
  await page.waitForFunction(()=>document.querySelector('.safekeeping').innerText.includes('3 of 3'));
  console.log('PASS: no automatic text upload by default, concurrent request cap, reload and usage display');
 }

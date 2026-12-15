@@ -1,0 +1,5 @@
+.dots { background-color: var(--background); background-image: radial-gradient(circle, var(--border) 1.1px, transparent 1.7px); }
+.dots .excalidraw, .dots .excalidraw .excalidraw__canvas-wrapper, .dots .excalidraw-container { background: transparent !important; }
+.dots.paper-plain { background-image: none; }
+.dots.paper-lined { background-image: linear-gradient(var(--border) 1px, transparent 1px); }
+.dots.paper-grid { background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px); }

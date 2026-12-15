@@ -25,7 +25,7 @@ export default async function(page, shot) {
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.top.own button')].filter(e=>{const r=e.getBoundingClientRect();return !e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}).map(e=>e.title)),[]);
     assert.ok(await page.evaluate(()=>{const panel=document.querySelector(".App-menu__left,.mobile-misc-tools-container");return !panel || panel.getBoundingClientRect().top>=document.querySelector(".top.own").getBoundingClientRect().bottom}));
   }
-  await page.tap('.setup-dock button');
+  await page.tap('.setup-dock [aria-label=Settings]');
   await page.waitForSelector('.setup');
   console.log('PASS: controls, drawing, restore, pen palette at seven widths; Settings opens');
 }

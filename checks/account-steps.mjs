@@ -27,10 +27,10 @@ export default async function(first,shot) {
   };
   const verify = async page => assert.deepEqual(await page.evaluate(async()=>{
     const m=window.moreganize,s=m.now().state, f=[...s.nodes.values()].find(n=>n.meta.name==='Calculus.txt');
-    return [s.fields.get('app').get('test-edit'),await (await m.getBlob(f.id)).text()];
-  }),['edited','slope and tangent']);
+    return [s.fields.get('app').get('test-edit'),s.fields.get('app').get('resume-test'),await (await m.getBlob(f.id)).text()];
+  }),['edited','offline','slope and tangent']);
   await first.evaluate(()=>window.moreganize.bringFile(new File(['slope and tangent'],'Calculus.txt',{type:'text/plain'})));
-  await open(first); await shot('local-account');
+  await open(first); await first.click('[data-mode=create]'); await shot('local-account');
   await first.type('.account [name=name]','student');
   await first.type('.account [name=repeat]','example only 123');
   assert.equal(await first.$('[name=school]'),null);
@@ -45,8 +45,17 @@ export default async function(first,shot) {
   await first.evaluate(()=>window.moreganize.commit('user',[{op:'set',node:'app',field:'test-edit',value:'edited'}]));
   await first.waitForFunction(()=>document.querySelector('.account [role=status]').textContent.startsWith('Save pending'));
   await saved(first);
+  // Losing access to the launcher must not permanently disable sync.
+  await first.setOfflineMode(true);
+  try {
+    await first.evaluate(()=>window.moreganize.commit('user',[{op:'set',node:'app',field:'resume-test',value:'offline'}]));
+    await first.waitForSelector('.account [role=alert]');
+    assert.match(await first.$eval('.account [role=alert]',el=>el.textContent),/launcher/i);
+  } finally { await first.setOfflineMode(false); }
+  await saved(first);
+  console.log('PASS: automatic save and sync resumed after losing the Mac launcher');
   const second=await newProfile();
-  await second.click('.account .row:nth-of-type(2) button:nth-child(2)');
+  await second.click('[data-mode=login]');
   await second.type('.account [name=name]','student');
   await login(second,'incorrect password'); await second.waitForSelector('.account [role=alert]');
   assert.equal(await second.evaluate(()=>window.moreganize.now().state.nodes.size),0);
@@ -57,11 +66,11 @@ export default async function(first,shot) {
   await second.waitForSelector('.account form');
   await second.browserContext().close();
   const third=await newProfile();
-  await third.click('.account .row:nth-of-type(2) button:last-child');
+  await third.click('[data-mode=file]');
   await third.$eval('[name=file]',(input,bytes)=>{
     const data = new DataTransfer(); data.items.add(new File([Uint8Array.from(bytes)],'backup.mgz')); input.files=data.files;
   },[...stored().subarray(64)]);
-  await login(third,'example only 123'); await third.waitForSelector('.account h3'); await verify(third);
+  await login(third,'example only 123'); await third.waitForSelector('.account [role=status]'); await verify(third);
   await third.browserContext().close();
   await first.bringToFront();
   await first.click('.account .row:nth-of-type(2) button:first-child');
