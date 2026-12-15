@@ -58,7 +58,7 @@ export async function accountRequest(name: string, save?: { revision: string; pr
 export class MissingBoard extends Error {}
 const boardService = 'https://moreganize-board-sync-81b9.pomidium-apps-81b9.workers.dev';
 export async function boardRequest(token: string, path: string, body?: Blob, setup?: string) {
-  if (!/^\/(header|create|changes\?after=\d+|(?:change|block)\/[a-f0-9]{64})$/.test(path)) throw Error('Unknown sync request.');
+  if (!/^\/(header|create|delete-account|changes\?after=\d+|(?:change|block)\/[a-f0-9]{64})$/.test(path)) throw Error('Unknown sync request.');
   const r = await fetch(boardService + path, {method: body ? 'POST' : 'GET', body,
     headers: {Authorization:'Bearer ' + token, ...(setup ? {'X-Setup':setup} : {})},
     credentials:'omit', redirect:'error', cache:'no-store', signal:AbortSignal.timeout(60_000)});

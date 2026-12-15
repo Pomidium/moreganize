@@ -412,6 +412,7 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void }) {
           <label className="btn" style={{ margin: 0 }}>Merge a copy<input type="file" accept="application/json" hidden onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} /></label>
         </div>
         <div role="status" className="hint">{dataNote}</div>
+        <a className="btn plain" href="?reset=1">Reset Moreganize…</a>
 
       </div>
     </div>

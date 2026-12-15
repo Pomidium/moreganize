@@ -11,6 +11,7 @@ const mac=process.argv.includes('--mac');
 assert.ok(!(stage && mac),'Choose either staged clients or Mac + hosted');
 const service='https://moreganize-board-sync-81b9.pomidium-apps-81b9.workers.dev';
 const backend=service;
+let erased=false;
 const site='https://pomidium.github.io/moreganize/';
 const setup=JSON.parse(readFileSync(homedir()+'/Library/Application Support/Moreganize/board-setup.json')).SETUP;
 const name='check-'+randomBytes(12).toString('hex'), password=randomBytes(24).toString('hex');
@@ -122,6 +123,21 @@ try {
  const fresh=await launch(false);await synced(fresh);await verify(fresh);
  console.log('PASS offline edits, reload + sign-in on both clients, clean third restore, exact file SHA-256');
  console.log('PASS automatic two-way encrypted sync',mac?'Mac launcher + live Pages app':stage?'staged app':'live Pages app','live Worker');
+ if(process.argv.includes('--reset-trial')){
+   // Only the disposable account generated in this run, from an isolated context.
+   await a.browserContext().close();await b.browserContext().close();
+   await fresh.goto(site+'?reset=1',{waitUntil:'networkidle0'});
+   await fresh.waitForSelector('[name=confirm]');
+   assert.ok(await fresh.$eval('input[type=checkbox]',e=>e.checked));
+   assert.ok(await fresh.$eval('[name=name]',(e,n)=>e.value===n,name));
+   await fresh.type('[name=password]',password);await fresh.type('[name=confirm]','ERASE');
+   await fresh.click('form .go');
+   await fresh.waitForFunction(()=>document.querySelector('h2')?.innerText==='Reset complete');
+   assert.match(await fresh.$eval('[role=status]',e=>e.innerText),/Cloud account deletion verified/);
+   erased=true;
+   console.log('PASS disposable cloud account deleted with verified absence');
+ }
+
 } finally {
  await browser.close();
  if(mac && existsSync(trialFile)){
@@ -129,7 +145,8 @@ try {
    console.log('Temporary Mac copy removed:',!existsSync(trialFile));
  }
  const r=await fetch(backend+'/clear-test',{method:'POST',headers:{authorization:'Bearer '+token,'X-Setup':setup},body:randomBytes(32)});
- console.log('Temporary trial removed:',r.status===204?'yes':r.status);
+ console.log('Temporary trial removed:',r.status===204||erased&&r.status===404?'yes':r.status);
+ if(erased)assert.equal(r.status,404);
  if(![204,404].includes(r.status))process.exitCode=1;
 }
 

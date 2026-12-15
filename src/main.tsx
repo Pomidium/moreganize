@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import "./theme.css";
+import { Reset } from "./Reset.tsx";
 import { App } from "./App.tsx";
 import * as store from "./store.ts";
 import * as w from "./world.ts";
@@ -12,7 +13,9 @@ window.EXCALIDRAW_ASSET_PATH = new URL("./", location.href).href; // the whitebo
 // An open handle on the running system, for tinkering from the console.
 window.moreganize = { ...store, ...w, google, readPictureSure, ask: (q: string) => ask(w.world, q), take: (n: Parameters<typeof take>[1]) => take(w.world, n) };
 
-void store.load().then(() => {
+if (new URLSearchParams(location.search).get('reset')==='1') {
+  createRoot(document.getElementById('root')!).render(<Reset/>);
+} else void store.load().then(() => {
   createRoot(document.getElementById("root")!).render(<App />);
   google.start();
 }, (error) => {

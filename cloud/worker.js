@@ -45,6 +45,14 @@ export class BoardStorage {
       return reply(201);
     }
     if (!account) return reply(404);
+    // Require the authenticated account's exact current header. A delayed
+    // confirmation cannot remove a newly registered board with the same login.
+    if (path === '/delete-account' && post) {
+      if (!sql('SELECT 1 FROM accounts WHERE owner=? AND header=?',owner,body).length) return reply(409);
+      sql('DELETE FROM blocks WHERE owner=?',owner);
+      sql('DELETE FROM accounts WHERE owner=?',owner);
+      return reply(204);
+    }
     if (path === '/clear-test' && post && account.trial) {
       sql('DELETE FROM blocks WHERE owner=?',owner); sql('DELETE FROM accounts WHERE owner=?',owner); return reply(204);
     }
