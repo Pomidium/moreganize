@@ -26,6 +26,32 @@ export const PRESETS: Record<Settings["provider"], { baseUrl: string; model: str
   anthropic: { baseUrl: "https://api.anthropic.com/v1", model: "", label: "Anthropic" },
 };
 
+// Explicit paired-model shortcuts. Radius's account default still comes from /config.
+export const MODEL_PAIRS = {
+  radius: ["claude-sonnet-5-5", PRESETS.radius.model],
+  openai: ["gpt-4.1", "gpt-4.1-mini"],
+  anthropic: ["claude-sonnet-4-5", "claude-haiku-4-5"],
+} as const;
+
+/** Keep machine-readable failure reasons separate from labels and response bodies. */
+export class ProviderError extends Error {
+  readonly kind: 'catalog' | 'response' | 'stream' | 'notice';
+  readonly status: number;
+  readonly detail: string;
+
+  constructor(kind: ProviderError['kind'], detail: string, status = 0) {
+    super(kind === 'response' ? `The AI provider answered ${status}: ${detail}` :
+      kind === 'stream' ? `The AI provider failed: ${detail}` : detail);
+    this.kind = kind;
+    this.status = status;
+    this.detail = detail;
+  }
+
+  get refused() {
+    return this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 429;
+  }
+}
+
 // Only show actionable, local descriptions. Provider errors can echo user input.
 export function radiusProblem(status:number){
   switch(status){
@@ -49,9 +75,12 @@ export async function modelList(s: Settings, request: Request): Promise<string[]
   const get=(path:string)=>request(base+path,{headers,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
   let r=await get(radius?'/config':'/models');
   if(radius && r.status===404)r=await get('/models');
-  if(radius && !r.ok)throw Error(r.status===400?radiusProblem(401):radiusProblem(r.status));
-  if (r.status===401) throw Error("Key refused");
-  if (!r.ok) throw Error("Model list unavailable");
+  if (!r.ok) {
+    // Radius documents 400 as an invalid bearer on catalog requests.
+    const status = radius && r.status === 400 ? 401 : r.status;
+    const detail = radius ? radiusProblem(status) : status === 401 ? 'Key refused' : 'Model list unavailable';
+    throw new ProviderError('catalog', detail, status);
+  }
   const json = await r.json();
   const list: unknown = json.data ?? json.models ?? json;
   const ids = new Set<string>();
@@ -60,7 +89,7 @@ export async function modelList(s: Settings, request: Request): Promise<string[]
     const id = typeof item === "string" ? item : item?.id;
     if (typeof id === "string" && id.trim()) ids.add(id.trim());
   }
-  if (!ids.size) throw Error(radius?'Radius returned no enabled chat models. Check your organization’s model permissions.':'No model IDs returned');
+  if (!ids.size) throw new ProviderError('catalog',radius?'Radius returned no enabled chat models. Check your organization’s model permissions.':'No model IDs returned');
   if(radius && ids.has(json.defaultModel))return [json.defaultModel,...[...ids].filter(id=>id!==json.defaultModel).sort()];
   return [...ids].sort();
 }
@@ -89,10 +118,10 @@ function tokenLimit(ask: Ask, s: Settings) {
 }
 
 async function fail(r: Response, s: Settings): Promise<never> {
-  if(s.provider==='radius')throw Error(`The AI provider answered ${r.status}: ${radiusProblem(r.status)}`);
+  if(s.provider==='radius')throw new ProviderError('response', radiusProblem(r.status), r.status);
   const body = (await r.text()).slice(0, 300);
   const hint = s.thinking && [400,422].includes(r.status) ? " If this model doesn't support thinking levels, choose Model default in Settings." : "";
-  throw new Error(`The AI provider answered ${r.status}: ${body}${hint}`);
+  throw new ProviderError('response', body + hint, r.status);
 }
 
 // ---- Radius (pi-messages): POST {model, context, options}, answer is a stream of events ----
@@ -137,9 +166,9 @@ export function readRadius(stream: string, model: string): Reply {
       usage = e.usage ?? e.message?.usage; stopReason = e.reason ?? e.message?.stopReason;
       if(Array.isArray(e.message?.content))e.message.content.forEach((part:Record<string,unknown>,index:number)=>{content[index]=part});
     }
-    else if (e.type === "error") throw new Error("The AI provider failed: " + (e.errorMessage ?? e.reason ?? "unknown"));
+    else if (e.type === "error") throw new ProviderError('stream', String(e.errorMessage ?? e.reason ?? 'unknown'));
   }
-  if(content.length && !finished)throw Error('Radius stopped before the response was complete. Please retry.');
+  if(content.length && !finished)throw new ProviderError('notice', 'Radius stopped before the response was complete. Please retry.');
   const parts = content.filter(Boolean);
   return {
     text: parts.filter((p) => p.type === "text").map((p) => p.text as string).join("\n").trim(),

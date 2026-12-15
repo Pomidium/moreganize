@@ -39,6 +39,8 @@ The gate classes what leaves: inside, read, own (its Drive folder, the user's ca
 reach, work. reach and work are refused; anything unrecognised is reach.
 
 ## Parts
+
+Use [the tested change map](ARCHITECTURE.md) for current owners and checks. The inventory below is historical, not exhaustive.
 Every file kept by hand is named here once. Folders: `kernel/` the core (no screen, no network), `model/` its decision policy,
 `src/` the app, `public/` what is served as it is, `scripts/` what the build needs, `checks/` the app driven for real.
 
@@ -74,7 +76,7 @@ Every file kept by hand is named here once. Folders: `kernel/` the core (no scre
 | scripts/assets.mjs | copies the word recogniser out of node_modules into public/ocr, before every build | - |
 | scripts/icons.mjs, public/ | the icons (made from icon.svg), the home-screen manifest, the whiteboard's fonts | - |
 | kernel/calc.ts, src/Calculator.tsx | the calculator | calc.ts: yes |
-| src/App.tsx, Panels.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
+| src/App.tsx, Panels.tsx, Settings.tsx, theme.css | ask bar, detail, due list, settings, the look | no |
 | src/setup.ts, setup.test.ts | the setup checklist: each line read from what is so (settings, the provider's last answer, Google's last sync) | yes |
 | src/HandPad.tsx | the strip to write on with the Pencil, for any text field | no |
 | src/Widget.tsx | the panel a tool the agent built runs in | no |
@@ -273,10 +275,9 @@ services played from fixtures (mail bodies as bytes, as Apps Script hands them o
 - Not checked: a real camera photo, Safari, the iPad's camera, handwriting (the recogniser reads print).
 
 ## Setup checklist
-The first open brings Settings up by itself as the welcome (once: `mg.setup.seen`); the checklist stays at its top, and
-the menu reads "Settings · n to set up" while anything is left. src/setup.ts decides the lines from facts, never ticks:
+First open starts the separate guide (`src/useSetupGuide.ts` and `src/Onboarding.tsx`), not Settings. Both use `src/useConnections.ts`; `src/setup.ts` derives checklist lines from facts, never ticks:
 - **AI key**: not added; added, not tried; works; refused. It is ticked only when the provider has answered with these
-  very settings (provider, address, model, key): `tried` in src/store.ts notes every answer, from Test and from ordinary
+  very settings (provider, address, model, key): `tried` in src/providerAccess.ts notes every answer, from Test and from ordinary
   use, so a key that later stops working shows as needing a look. A refusal is the provider's own 4xx; a lost network,
   a busy provider (429) or a broken one (5xx) changes nothing. What is kept (`mg.key.check`) has a short hash, not the key.
 - **Google**: not chosen; Not connected (a choice: skipped, not left); or, per way, its steps and then Mail, Classroom,

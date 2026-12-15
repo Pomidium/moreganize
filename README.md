@@ -144,8 +144,9 @@ TypeScript handles browser APIs, string/Map adapters, library calls, UI, agent t
 
 ## How it is built
 
-One set of events is stored; everything shown is computed from it. `DESIGN.md` has the objects, the ten laws, which
-are proved (in Truss, `model/`) and which are tested, what has been measured, and under **Parts** a line for every file.
+[Find the right file and regression check](ARCHITECTURE.md) · [Contributor instructions](AGENTS.md)
+
+One set of events is stored; everything shown is computed from it. [DESIGN.md](DESIGN.md) explains the event laws, proofs, and historical measurements.
 
 | Folder | What is in it |
 |---|---|
@@ -162,6 +163,7 @@ it refuses anything another person would receive, and anything it does not recog
     npm install
     npm test                 # the laws, the agent, the scanner core, the Google sources
     npm run build            # the app, in dist/
+    npm run verify           # regression groups on that build, with disposable browser profiles
     DEVICE=1 node checks/shot.mjs checks/tablet-steps.mjs  # tablet accounts, keyboard and layout
     node checks/shot.mjs checks/e2e-steps.mjs      # the app driven in Chrome (see DESIGN.md for the rest)
 

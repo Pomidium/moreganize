@@ -1,7 +1,13 @@
 // Compare the visible strokes with stored events, including across a canvas teardown.
 import assert from 'node:assert/strict';
 export default async function(page) {
-  const pause = ms => new Promise(r => setTimeout(r,ms));
+  // Undo/redo first changes Excalidraw, then the debounced journal. Wait for
+  // agreement, not an arbitrary sleep. Keep the immediate teardown cases below.
+  const saved = expected => page.waitForFunction(ids => {
+    const fields = window.moreganize.now().state.fields.get('board:home');
+    const ink = [...fields ?? []].filter(([k,v]) => k.startsWith('ink:') && v).map(([k]) => k.slice(4)).sort();
+    return JSON.stringify(ink) === JSON.stringify(ids);
+  }, {timeout:5000}, expected);
   const stroke = async () => {
     await page.evaluate(() => window.moreganize.canvas.setActiveTool({type:'freedraw'}));
     await page.mouse.move(450,360);
@@ -14,9 +20,10 @@ export default async function(page) {
     return [...fields ?? []].filter(([k,v]) => k.startsWith('ink:') && v).map(([k]) => k.slice(4)).sort();
   });
   const scene = () => page.evaluate(() => window.moreganize.canvas.getSceneElements().map(e => e.id).sort());
-  await stroke(); await pause(650);
+  await stroke();
   const first = await scene();
   assert.equal(first.length,1);
+  await saved(first);
   assert.deepEqual(await ink(),first);
   const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
   for (const redo of [false,true]) {
@@ -25,15 +32,15 @@ export default async function(page) {
     await page.keyboard.press('z');
     if (redo) await page.keyboard.up('Shift');
     await page.keyboard.up(modifier);
-    await pause(650);
     const expected = redo ? first : [];
+    await saved(expected);
     assert.deepEqual(await scene(),expected);
     assert.deepEqual(await ink(),expected);
   }
   await stroke();
   const last = await scene();
   await page.evaluate(() => document.querySelector('[aria-label=Graph]').click());
-  await pause(650);
+  await saved(last);
   assert.equal(last.length,2);
   assert.deepEqual(await ink(),last);
   await page.reload({waitUntil:'networkidle0'});

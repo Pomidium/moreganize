@@ -13,7 +13,8 @@
     "build": "node scripts/assets.mjs && tsc --noEmit && vite build",
     "postbuild": "node scripts/build-drawing-companion.mjs",
     "preview": "vite preview",
-    "test": "node --test checks/account-cap.test.mjs composio/personal.test.mjs kernel/test.ts kernel/*.test.ts src/*.test.ts src/drawing/*.test.ts src/scanner/*.test.ts src/sources/*.test.ts reader/*.test.ts && node checks/semantic.mjs",
+    "test": "node --test checks/*.test.mjs composio/personal.test.mjs kernel/test.ts kernel/*.test.ts src/*.test.ts src/drawing/*.test.ts src/scanner/*.test.ts src/sources/*.test.ts reader/*.test.ts && node checks/semantic.mjs",
+    "verify": "node checks/verify.mjs",
     "assets": "node scripts/assets.mjs"
   },
   "dependencies": {

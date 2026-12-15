@@ -15,5 +15,9 @@ export default async function(page){
   assert.equal(new URL(page.url()).search,'');
   await page.click('.guide header button');await page.reload();await page.waitForSelector('canvas.interactive');
   assert.equal(await page.$('.guide'),null);
+  await page.goto(new URL('?setup=ai',page.url()).href);
+  await page.waitForSelector('.guide[open] [data-line=key] [name=ai-key]');
+  assert.equal(new URL(page.url()).search,'');
+  assert.equal(await page.evaluate(()=>window.moreganize.now().state.fields.get('app').get('keep-me')),'here');
   console.log('PASS: setup link opens sync after completed onboarding, no code, preserved work and normal next launch');
 }

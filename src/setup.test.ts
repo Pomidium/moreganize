@@ -1,10 +1,10 @@
 // Run: node --test src/setup.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checklist, left, keySig, type Facts, type Mark } from "./setup.ts";
-import type { Settings } from "./providers.ts";
+import { checklist, left, keySig, savedModelCheck, type Facts, type Mark } from "./setup.ts";
+import { PRESETS, type Settings } from "./providers.ts";
 
-const S: Settings = { provider: "radius", baseUrl: "https://radius.pi.dev/v1", key: "", model: "claude-haiku-5-5", googleClientId: "" };
+const S: Settings = { provider: "radius", baseUrl: PRESETS.radius.baseUrl, key: "", model: PRESETS.radius.model, googleClientId: "" };
 const facts = (s: Partial<Settings> = {}, more: Partial<Facts> = {}): Facts => ({ s: { ...S, ...s }, key: null, google: { state: "off", problems: [] }, signedIn: false, things: 0, ios: false, home: false, ...more });
 const line = (f: Facts, id: string) => checklist(f).find((l) => l.id === id)!;
 const marks = (f: Facts, id: string) => Object.fromEntries((line(f, id).parts ?? []).map((p) => [p.title.split(/[ ,:]/)[0], p.mark])) as Record<string, Mark>;
@@ -99,4 +99,15 @@ test('school onboarding: a code, an empty check, actual imports and a stale coll
   report.classroom.received=true;
   assert.equal(line(facts(s,{google}),'google').mark,'done');
   assert.equal(line(facts(s,{google:{...google,state:'trouble',problems:['gmail: Updates are late.']}}),'google').mark,'trouble');
+});
+
+test("savedModelCheck rejects stale and failed checks consistently with checklist", () => {
+  const active: Settings = { ...S, key: "sk-abc", fastModel: "claude-haiku-5-5" };
+  const ok = { sig: keySig(active), ok: true, note: "" };
+  const bad = { sig: keySig(active), ok: false, note: "It answered 401: invalid" };
+  assert.equal(savedModelCheck(active, ok, "strong").status, "verified");
+  assert.equal(savedModelCheck(active, bad, "strong").status, "refused");
+  assert.equal(savedModelCheck({ ...active, baseUrl: PRESETS.openai.baseUrl }, ok, "strong").status, "untested");
+  assert.equal(savedModelCheck({ ...active, model: "other" }, bad, "strong").status, "untested");
+  assert.equal(savedModelCheck({ ...active, fastModel: "" }, ok, "fast").status, "untested");
 });

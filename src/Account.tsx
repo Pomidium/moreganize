@@ -281,10 +281,12 @@ export function useAccount(inGuide = false) {
     localStorage.setItem(nameKey,name);
     setAccount(linked); setLinked(true); await exchange(linked);
   });
+  const state = backupState(busy,!!error,!!account,!!account?.revision,version!==saved,linked,!!syncError,version===synced);
+  const isSynced = state === "Synced";
   const status = {
     Working:"Working…", Failure:"Needs attention", Browser:"This browser", Portable:"Portable copy",
     Pending:"Save pending", Local:"Saved on "+locationLabel, Paused:"Sync paused", Synced:"Synced", Sending:"Sync pending",
-  }[backupState(busy,!!error,!!account,!!account?.revision,version!==saved,linked,!!syncError,version===synced)];
+  }[state];
   const panel = visible && <div className="sheet account" onClick={close} onKeyDown={e => { if (e.key === "Escape") close(); }}>
     <div ref={box} className="box" onInput={()=>setReport('')} role="dialog" aria-label="Account" onClick={e => e.stopPropagation()}>
       <div className="row spread"><h2>Moreganize account</h2><button className="btn plain" disabled={busy} onClick={close}>{inGuide ? "Back to setup" : "Close"}</button></div>
@@ -295,7 +297,7 @@ export function useAccount(inGuide = false) {
       {account ? <>
         <h3>{account.name ? `Signed in as ${account.name}` : "Portable board"}</h3>
         {linked&&<section className="next-device">
-          <strong>{status==='Synced'?'Your board is synced.':'Wait for “Synced” before switching devices.'}</strong>
+          <strong>{isSynced?'Your board is synced.':'Wait for “Synced” before switching devices.'}</strong>
           <p>On your other device, open Moreganize and tap <b>Account → Sign in</b>. Enter <b>{account.name}</b> and your password.</p>
           <p className="hint">After a full reload, sign in again to resume automatic sync.</p>
         </section>}
@@ -344,5 +346,5 @@ export function useAccount(inGuide = false) {
   const guideForm = !account && !localStorage.getItem(ownerKey) && !localStorage.getItem(nameKey) ?
     <GuideLogin busy={busy} error={error} begin={begin} clear={()=>setError('')}/> :
     !account && localStorage.getItem(nameKey) ? <div className="account"><AccountForm mode="login" busy={busy} error={error} begin={data=>begin(data,'login')}/></div> : null;
-  return { panel, status, guideForm, busy, username:account?.name, connected:!!account && linked, syncProblem:!!syncError, signedOut:!account&&!!localStorage.getItem(nameKey), open: () => show(true) };
+  return { panel, status, isSynced, guideForm, busy, username:account?.name, connected:!!account && linked, syncProblem:!!syncError, signedOut:!account&&!!localStorage.getItem(nameKey), open: () => show(true) };
 }

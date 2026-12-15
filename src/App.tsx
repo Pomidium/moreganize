@@ -6,7 +6,7 @@ import {deadlineChanges,pendingHints,tomorrowAssignments} from "../kernel/assign
 import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find, titleOf, words } from "../kernel/find.ts";
-import { ask, type Turn, boardTitle, HOME, placeNew, posField, pagesOf, coverOps, nextSheet, notebookParent, boardPaper, stampSaved } from "./agent.ts";
+import { ask, type Turn, boardTitle, HOME, placeNew, coverOps, boardPaper, stampSaved } from "./agent.ts";
 import { useUpdates } from './updates.ts';
 import { Onboarding } from "./Onboarding.tsx";
 import { Contents } from "./Contents.tsx";
@@ -15,15 +15,18 @@ import { Library } from "./Library.tsx";
 import { Calculator } from "./Calculator.tsx";
 import { Tools, CustomTool } from "./Tools.tsx";
 import { Widget } from "./Widget.tsx";
-import { HandPad, isTextField, typeInto, nameOf } from "./HandPad.tsx";
+import { HandPad, nameOf } from "./HandPad.tsx";
 import { Board, Graph, type BoardHandle, type Picked } from "./Board.tsx";
-import { Detail, Due, SettingsSheet, dueNow, suggestions } from "./Panels.tsx";
+import { Detail, Due, dueNow, suggestions } from "./Panels.tsx";
+import { SettingsSheet } from "./Settings.tsx";
 import { BookReader, PageHits, type Location } from "./BookReader.tsx";
 import { searchBooks } from "./books.ts";
 import { pageNumber, type Hit } from "./pages.ts";
 import { Scanner } from "./Scanner.tsx";
 import type { Tier } from "./providers.ts";
-import { useFlip } from "./useFlip.ts";
+import { useNotebook } from "./useNotebook.ts";
+import { usePenInput } from "./usePenInput.ts";
+import { useSetupGuide } from "./useSetupGuide.ts";
 import { useViewport } from "./viewport.ts";
 import { useAccount } from "./Account.tsx";
 import { GoogleStatus } from "./Google.tsx";
@@ -52,7 +55,6 @@ function Action({ name, label }: { name: keyof typeof icons; label?:string }) {
 export function App() {
   const { state, index, associations, neural } = useStore();
   const saveWarning=useSaveWarning();
-  const updates=useUpdates(()=>{handle.current?.flush();deskHandle.current?.flush();});
 
   const nextGroup = associations && [...associations.questions.values()].flat().filter(g=>g.ids.length>1).sort((a,b)=>b.ids.length-a.ids.length)[0];
   const board = field(state, "app", "board") || HOME;
@@ -70,16 +72,20 @@ export function App() {
   const [book, setBook] = useState<Location | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [due, setDue] = useState(false);
-  const [setupLink,setSetupLink] = useState(()=>new URLSearchParams(location.search).get('setup'));
-  const [guide, setGuide] = useState(() => ['sync','all','ai'].includes(setupLink??'') || localStorage.getItem("mg.setup.seen")!=="2");
-  useEffect(() => {
-    if (!setupLink) return;
-    const url = new URL(location.href);
-    url.searchParams.delete('setup');
-    history.replaceState(history.state, '', url);
-  }, [setupLink]);
+  const handle = useRef<BoardHandle | null>(null);
+  const notebook = useNotebook({
+    state,
+    board,
+    mode,
+    boardHandle: handle,
+    onClearSelection: () => { setOpen(null); setPicked({ ink: [] }); },
+    onShowBoard: () => setMode("board"),
+    onStopDrawing: () => setDrawing(false),
+  });
+  const updates=useUpdates(()=>{handle.current?.flush();notebook.flushDesk();});
+  const setupGuide = useSetupGuide();
   const [sheet, setSheet] = useState(false);
-  const account = useAccount(guide);
+  const account = useAccount(setupGuide.open);
   const closeSheet = () => setSheet(false);
   const [scanning, setScanning] = useState(false);
   const [tier,setTier] = useState<Tier>("strong");
@@ -101,29 +107,7 @@ export function App() {
   const [tools, setTools] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [widget, setWidget] = useState<string | null>(null);
-  // Ask is a native Scribble target. The optional transcription pad is for other fields only.
-  const [penField, setPenField] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
-  const askBox = useRef<HTMLInputElement>(null);
-  const [pencilRequest, setPencilRequest] = useState(false);
-  useEffect(() => {
-    let lastPen = false;
-    const down = (e: PointerEvent) => {
-      lastPen = e.pointerType === "pen";
-      // Never cancel a Pencil event on the input: Safari owns the strokes and caret.
-      setPencilRequest(lastPen && e.target === askBox.current);
-      if (e.target === askBox.current) setPenField(null);
-    };
-    const openPad = (target: EventTarget | null) => {
-      if (target !== askBox.current && isTextField(target)) setPenField(target);
-    };
-    const up = (e: PointerEvent) => { if (e.pointerType === "pen") openPad(e.target); };
-    const focus = (e: FocusEvent) => {
-      if (e.target === askBox.current) setPenField(null);
-      else if (lastPen) openPad(e.target);
-    };
-    document.addEventListener("pointerdown", down, true); document.addEventListener("pointerup", up, true); document.addEventListener("focusin", focus);
-    return () => { document.removeEventListener("pointerdown", down, true); document.removeEventListener("pointerup", up, true); document.removeEventListener("focusin", focus); };
-  }, []);
+  const pen = usePenInput();
   const [chosen, setChosen] = useState<File[] | null>(null); // files picked with + Add, waiting for "what is it?"
   const [about, setAbout] = useState("");
   // what the agent can bring up
@@ -139,7 +123,6 @@ export function App() {
   }), []);
   const { app, toolbar, narrow } = useViewport();
   const turns = useRef<Turn[]>([]); // the last few exchanges, so a follow-up can say "them"
-  const handle = useRef<BoardHandle | null>(null);
   const [clip,setClip]=useState<InkClip|null>(null);
   const pendingWriting=useRef<{board:string;ids:string[]}|null>(null);
   const jumpWriting=(id:string)=>{
@@ -165,7 +148,7 @@ export function App() {
     try {
       if(!ids.length)throw Error();
       const image=await h.inkImage(ids);if(!image)throw Error();
-      setClip({board,ids,image,name:boardTitle(state,board)+(writing?' · Page '+(pageAt+1):'')});
+      setClip({board,ids,image,name:boardTitle(state,board)+(notebook.writing?' · Page '+(notebook.pageAt+1):'')});
     } catch {setStatus({text:'Select some handwritten strokes, or draw on this page first.'});}
   };
   const files = useRef<HTMLInputElement>(null);
@@ -201,7 +184,7 @@ export function App() {
       const tag = !useInk && /^#[\w/-]+$/.test(q) ? q.slice(1).toLowerCase() : "";
       const clues=!tag&&!useInk&&visualQuery(q);
       if(clues){
-        askBox.current?.blur();
+        pen.askBox.current?.blur();
         const controller=new AbortController();visual.current=controller;
         const progress=(n:number,hits:Hit[])=>setStatus({text:`Checking pages on this device · ${n} checked`,hits});
         progress(0,[]);
@@ -242,7 +225,7 @@ export function App() {
           : !tag && !words(q).length ? "Enter a word with at least two letters or a #tag."
           : "No matches. Try a shorter search or a #tag.";
         // Collapse the editing field before showing results, not between a press and release on a match.
-        if (askBox.current?.value.trim() === q) askBox.current.blur();
+        if (pen.askBox.current?.value.trim() === q) pen.askBox.current.blur();
         setStatus({ hits, matches, batch, text: (capped ? "AI limit reached or unavailable · Local search. " : "") + message + missing + pending });
       } else {
         const image = useInk ? await handle.current?.inkImage(picked.ink) : null;
@@ -276,77 +259,6 @@ export function App() {
     setStatus({ text: failed.length ? summary + " Could not add " + failed.join("; ") : summary, error: !!failed.length });
   };
 
-  // notebooks: the page in front, its neighbours, a fresh page
-  const here = state.nodes.get(board);
-  const nb = here?.meta.notebook;
-  const [unfolded, unfold] = useState<string>();
-  const [contents, showContents] = useState(false);
-  const desk = mode==='board' && !nb && unfolded && state.fields.get(unfolded)?.get(posField(board)) ? unfolded : undefined;
-  const activeBook = nb || desk;
-  const pages = activeBook ? pagesOf(state, activeBook) : [];
-  const lastSheet = desk && state.fields.get(desk)?.get('at');
-  const sheetId = desk ? (lastSheet && pages.includes(lastSheet) ? lastSheet : pages[0]) : board;
-  const pageAt = pages.indexOf(sheetId);
-  const deskHandle = useRef<BoardHandle|null>(null);
-  useEffect(()=>{unfold(undefined);showContents(false);},[mode,board]);
-  const openHere = (id:string) => {
-    const snapshot = now().state;
-    if (!pagesOf(snapshot,id).length) {
-      const node = nextSheet(snapshot,id);
-      commit('user',[{op:'add',node},{op:'set',node:id,field:'at',value:node.id}]);
-    }
-    setOpen(null); setPicked({ink:[]}); unfold(id);
-  };
-  // Full-page and on-board views use the same sheets; only full-page navigates.
-  const browse = () => {
-    (desk ? deskHandle : handle).current?.flush();
-    showContents(true);
-  };
-  const parent = notebookParent(state,board);
-  const writing = !!nb && mode === "board";
-  const turn = (to?: string) => {
-    if (!activeBook || !state.nodes.has(activeBook)) return;
-    const made = to ? undefined : nextSheet(now().state,activeBook);
-    const page = to || made!.id;
-    setPicked({ink:[]}); setOpen(null);
-    commit("user", [
-      ...(made ? [{op:"add" as const,node:made}] : []),
-      {op:"set",node:activeBook,field:"at",value:page},
-      ...(desk ? [] : [{op:"set" as const,node:"app",field:"board",value:page}]),
-    ]);
-  };
-  const flip = (direction: -1 | 1) => {
-    if (pageAt < 0 || pageAt + direction < 0) return;
-    turn(pages[pageAt + direction]);
-  };
-  const swipe = useFlip(flip);
-  const closeNotebook = () => {
-    if (!nb) return;
-    setOpen(null); setPicked({ink:[]}); setDrawing(false);
-    commit("user", [...coverOps(world,nb),{op:"set",node:"app",field:"board",value:parent}]);
-  };
-  const openNotebook = (id: string) => {
-    const snapshot = now().state;
-    const pages = pagesOf(snapshot,id);
-    const last = snapshot.fields.get(id)?.get("at");
-    const made = pages.length ? undefined : nextSheet(snapshot,id);
-    const to = last && pages.includes(last) ? last : pages[0] || made!.id;
-    commit("user", [...coverOps(world,id), ...(made ? [{op:"add" as const,node:made}] : []),
-      {op:"set",node:id,field:"at",value:to},{op:"set",node:"app",field:"board",value:to}]);
-    setOpen(null); setPicked({ink:[]}); setMode("board");
-  };
-  useEffect(()=>{
-    if (!writing && !desk) return;
-    const key = (e:KeyboardEvent) => {
-      if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,[contenteditable=true]')) return;
-      if (document.querySelector('.sheet,.book-reader,.scanner,.panel,.dropdown-menu,.excalidraw-textEditorContainer textarea')) return;
-      if (e.key !== 'PageUp' && e.key !== 'PageDown') return;
-      e.preventDefault(); e.stopPropagation(); flip(e.key === 'PageUp' ? -1 : 1);
-    };
-    window.addEventListener('keydown',key,true);
-    return ()=>window.removeEventListener('keydown',key,true);
-  });
-
   // A board can stay open overnight without a single edit.
   const [, refreshTime] = useState(0);
   useEffect(() => {
@@ -371,7 +283,7 @@ export function App() {
   const top = (
     <div ref={toolbar} className="top own">
       <nav className="dock setup-dock" aria-label="Settings and setup">
-        <button className="btn" title="Setup guide" aria-label="Setup" onClick={() => setGuide(true)}><Action name="Setup" /></button>
+        <button className="btn" title="Setup guide" aria-label="Setup" onClick={setupGuide.show}><Action name="Setup" /></button>
         <button className="btn" title="Settings" aria-label="Settings" onClick={() => setSheet(true)}><Action name="Settings" /></button>
         <button className="btn" title={"Account · " + account.status} aria-label={account.signedOut?"Sign in":"Account"} onClick={account.open}><Action name="Account" label={account.signedOut?"Sign in":"Account"} /></button>
         <GoogleStatus />
@@ -379,15 +291,15 @@ export function App() {
         {mode === "board" && <button className="btn draw-trigger" title="Just draw" aria-label="Just draw" onClick={() => { handle.current?.draw(); setDrawing(true); }}><Action name="Just draw" /></button>}
       </nav>
       <div className="board-heading">
-      <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board) + (nb && field(state,board,"pageTitle") ? " · "+field(state,board,"pageTitle") : "")}</span>
-      {nb && mode === "board" && (
-        <span className="pager" {...swipe}>
-          <button className="btn plain back-board" title={"Back to " + boardTitle(state,parent)} onClick={closeNotebook}>← Board</button>
-          <button className="btn plain" aria-label="previous page" disabled={pageAt <= 0} onClick={() => flip(-1)}>‹</button>
-          <span className="n" aria-live="polite">{pageAt + 1} / {pages.length}</span>
-          <button className="btn plain" aria-label="next page" title={pageAt===pages.length-1?"Turn to a fresh page":"Next page"} onClick={() => flip(1)}>›</button>
-          <button className="btn plain" onClick={browse}>Contents</button>
-          <button className="btn plain append-page" title="Append a blank page" onClick={() => turn()}>+ Page</button>
+      <span className="title" style={{ marginRight: 4 }}>{mode === "graph" ? "graph" : boardTitle(state, board) + (notebook.nb && field(state,board,"pageTitle") ? " · "+field(state,board,"pageTitle") : "")}</span>
+      {notebook.nb && mode === "board" && (
+        <span className="pager" {...notebook.swipe}>
+          <button className="btn plain back-board" title={"Back to " + boardTitle(state,notebook.parent)} onClick={notebook.closeNotebook}>← Board</button>
+          <button className="btn plain" aria-label="previous page" disabled={notebook.pageAt <= 0} onClick={() => notebook.flip(-1)}>‹</button>
+          <span className="n" aria-live="polite">{notebook.pageAt + 1} / {notebook.pages.length}</span>
+          <button className="btn plain" aria-label="next page" title={notebook.pageAt===notebook.pages.length-1?"Turn to a fresh page":"Next page"} onClick={() => notebook.flip(1)}>›</button>
+          <button className="btn plain" onClick={notebook.browse}>Contents</button>
+          <button className="btn plain append-page" title="Append a blank page" onClick={() => notebook.turn()}>+ Page</button>
         </span>
       )}
       </div>
@@ -409,19 +321,19 @@ export function App() {
       {nextGroup && <MainMenu.Item onSelect={()=>setOpen(nextGroup.ids[0])}>Review #{nextGroup.tag} · {nextGroup.ids.length} items</MainMenu.Item>}
       <MainMenu.Item onSelect={() => commit("user", [{ op: "set", node: "app", field: "board", value: HOME }])}>Board: home</MainMenu.Item>
       {boards.map((b) => <MainMenu.Item key={b.id} onSelect={() => commit("user", [{ op: "set", node: "app", field: "board", value: b.id }])}>Board: {b.title}</MainMenu.Item>)}
-      {notebooks.map((n) => <MainMenu.Item key={n.id} onSelect={() => openNotebook(n.id)}>Notebook: {titleOf(state, n)}</MainMenu.Item>)}
+      {notebooks.map((n) => <MainMenu.Item key={n.id} onSelect={() => notebook.openNotebook(n.id)}>Notebook: {titleOf(state, n)}</MainMenu.Item>)}
       <MainMenu.Separator />
       <MainMenu.Item onSelect={() => setTools(true)}>Tools & notebooks</MainMenu.Item>
       <MainMenu.Item onSelect={() => setCalcOpen(true)}>Calculator</MainMenu.Item>
       {[...state.nodes.values()].filter((n) => n.kind === "widget").map((n) => <MainMenu.Item key={n.id} onSelect={() => setWidget(n.id)}>{titleOf(state, n)}</MainMenu.Item>)}
       <MainMenu.Item onSelect={account.open}>Account · {account.status}</MainMenu.Item>
-      <MainMenu.Item onSelect={() => setGuide(true)}>Setup guide</MainMenu.Item>
+      <MainMenu.Item onSelect={setupGuide.show}>Setup guide</MainMenu.Item>
       <MainMenu.Item onSelect={() => setSheet(true)}>Settings</MainMenu.Item>
     </>
   );
 
   return (
-    <div ref={app} className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + " tworow" + (writing ? " notebook" : "") + (drawing ? " drawing-only" : "")} onDragOver={(e) => e.preventDefault()} onDropCapture={(e) => {
+    <div ref={app} className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + " tworow" + (notebook.writing ? " notebook" : "") + (drawing ? " drawing-only" : "")} onDragOver={(e) => e.preventDefault()} onDropCapture={(e) => {
       if (!e.dataTransfer.files.length) return;
       e.preventDefault(); e.stopPropagation();
       if (chosen) setChosen([...chosen, ...e.dataTransfer.files]);
@@ -430,49 +342,49 @@ export function App() {
     }}>
       <div className="stage">
         {mode === "board"
-          ? <Board unfolded={desk} inline={openHere} key={board} board={board} state={state} openNotebook={openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
+          ? <Board unfolded={notebook.desk} inline={notebook.openHere} key={board} board={board} state={state} openNotebook={notebook.openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
             const jump=pendingWriting.current;
             if(jump?.board===board){pendingWriting.current=null;h.focus(jump.ids,true);}
           }} menu={menu} paper={boardPaper(state,board)} />
           : <Graph key={neural === "ready" ? "semantic" : associations ? "reviewed" : "pending"} state={state} onPick={setOpen} />}
-        {desk && sheetId && <section className="desk-book" aria-label="Open notebook on board">
+        {notebook.desk && notebook.sheetId && <section className="desk-book" aria-label="Open notebook on board">
           <header>
-            <strong>{boardTitle(state,sheetId)}{field(state,sheetId,'pageTitle') ? ' · '+field(state,sheetId,'pageTitle') : ''}</strong>
-            <button onClick={browse}>Contents</button>
-            <button aria-label="Previous sheet" disabled={pageAt<=0} onClick={()=>flip(-1)}>‹</button>
-            <span>{pageAt+1} / {pages.length}</span>
-            <button aria-label="Next sheet" onClick={()=>flip(1)}>›</button>
-            <button onClick={()=>openNotebook(desk)} aria-label="Expand notebook" title="Full page">⤢</button>
-            <button onClick={()=>unfold(undefined)} aria-label="Close notebook">×</button>
+            <strong>{boardTitle(state,notebook.sheetId)}{field(state,notebook.sheetId,'pageTitle') ? ' · '+field(state,notebook.sheetId,'pageTitle') : ''}</strong>
+            <button onClick={notebook.browse}>Contents</button>
+            <button aria-label="Previous sheet" disabled={notebook.pageAt<=0} onClick={()=>notebook.flip(-1)}>‹</button>
+            <span>{notebook.pageAt+1} / {notebook.pages.length}</span>
+            <button aria-label="Next sheet" onClick={()=>notebook.flip(1)}>›</button>
+            <button onClick={()=>notebook.openNotebook(notebook.desk!)} aria-label="Expand notebook" title="Full page">⤢</button>
+            <button onClick={notebook.closeDesk} aria-label="Close notebook">×</button>
           </header>
-          <Board embedded key={sheetId} board={sheetId} state={state} openNotebook={openNotebook}
-            onPick={p=>{if(p.node)setOpen(p.node);}} handle={h=>{deskHandle.current=h;}} menu={null} paper={boardPaper(state,sheetId)} />
+          <Board embedded key={notebook.sheetId} board={notebook.sheetId} state={state} openNotebook={notebook.openNotebook}
+            onPick={p=>{if(p.node)setOpen(p.node);}} handle={notebook.setDeskHandle} menu={null} paper={boardPaper(state,notebook.sheetId)} />
         </section>}
-        {writing && <>
-          <button className="leaf-edge previous" aria-label="Turn back" disabled={pageAt<=0} onClick={()=>flip(-1)} {...swipe} />
-          <button className="leaf-edge forward" aria-label="Turn forward" onClick={()=>flip(1)} {...swipe} />
+        {notebook.writing && <>
+          <button className="leaf-edge previous" aria-label="Turn back" disabled={notebook.pageAt<=0} onClick={()=>notebook.flip(-1)} {...notebook.swipe} />
+          <button className="leaf-edge forward" aria-label="Turn forward" onClick={()=>notebook.flip(1)} {...notebook.swipe} />
         </>}
       </div>
       {top}
-      {updates.ready && !updates.later && !saveWarning && !sheet && !guide && !busy && !chosen && !account.panel && !scanning && !drawing && !text && !open && !organizing && !libraryOpen && !tools &&
+      {updates.ready && !updates.later && !saveWarning && !sheet && !setupGuide.open && !busy && !chosen && !account.panel && !scanning && !drawing && !text && !open && !organizing && !libraryOpen && !tools &&
         <aside className="update-bar"><span role="status">{updates.message}</span>
           <button className="btn" disabled={updates.saving} onClick={updates.refresh}>Refresh</button>
           <button className="btn plain" onClick={updates.postpone}>Later</button>
         </aside>}
       {saveWarning&&<div className="unsaved-banner" role="alert">Not saved yet. Keep this tab open and free up storage. Retrying automatically.</div>}
-      {contents && activeBook && sheetId && <Contents state={state} nb={activeBook} board={sheetId} turn={turn}
-        pinned={id=>(desk ? deskHandle : handle).current?.focus([id])} close={()=>showContents(false)} />}
+      {notebook.contents && notebook.activeBook && notebook.sheetId && <Contents state={state} nb={notebook.activeBook} board={notebook.sheetId} turn={notebook.turn}
+        pinned={notebook.focusSheetCard} close={notebook.closeContents} />}
       {drawing && <button className="btn show-controls" aria-label="Show controls" onClick={() => setDrawing(false)}><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none"><path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5" /></svg></button>}
       {due && <Due state={state} hints={hints} materials={associations?.materials} nextDay={nextDay} read={(id,title)=>setBook({id,title})} onChange={(text, batch) => setStatus({ text, batch })} onClose={() => setDue(false)} onShow={showOnBoard} />}
-      {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onWriting={()=>jumpWriting(open)} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={openNotebook} onOpenWidget={setWidget}
+      {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onWriting={()=>jumpWriting(open)} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={notebook.openNotebook} onOpenWidget={setWidget}
         onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
       {organizing && <Organizer close={()=>setOrganizing(false)} board={id=>{setOrganizing(false);showOnBoard(id);}}
-        open={id=>{setOrganizing(false);if(state.nodes.get(id)?.kind==='notebook')openNotebook(id);else setOpen(id);}}/>}
+        open={id=>{setOrganizing(false);if(state.nodes.get(id)?.kind==='notebook')notebook.openNotebook(id);else setOpen(id);}}/>}
       {libraryOpen && <Library close={()=>setLibraryOpen(false)}
         detail={id=>{setLibraryOpen(false);setDue(false);setOpen(id);}}
         read={({id,title})=>setBook({id,title})}
-        notebook={id=>{setLibraryOpen(false);openNotebook(id);}}
+        notebook={id=>{setLibraryOpen(false);notebook.openNotebook(id);}}
         add={()=>{setLibraryOpen(false);files.current?.click();}} />}
       {clip&&<IndexInk clip={clip} close={()=>setClip(null)} saved={batch=>{setClip(null);setStatus({text:'Handwriting saved. Search for its words in Library.',batch});}}/>}
       {tools && <Tools indexInk={mode==='board'?indexInk:undefined} account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={(id,onBoard) => {
@@ -481,8 +393,8 @@ export function App() {
         if (id === HOME || node?.kind === "board") commit("user", [{ op: "set", node: "app", field: "board", value: id }]);
         else if (node?.kind === "notebook" && onBoard) {
           commit('user',coverOps(world,id));
-          openHere(id);
-        } else if (node?.kind === "notebook") openNotebook(id);
+          notebook.openHere(id);
+        } else if (node?.kind === "notebook") notebook.openNotebook(id);
         else if (node?.kind === "widget") { setCalcOpen(false); setWidget(id); }
         else if (node) {
           const ops = stampSaved(world,node), batch = crypto.randomUUID();
@@ -519,9 +431,9 @@ export function App() {
         )}
 
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
-          <input ref={askBox} type="text" className={pencilRequest ? "writing" : undefined} value={text}
-            onBlur={() => setPencilRequest(false)}
-            onChange={(e) => { setPencilRequest(false); setText(e.target.value); if (status?.matches && !status.batch) setStatus(null); }} placeholder={hasKey ? "Ask for anything you have, or say what to do with it" : "Search by word or #tag"} aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
+          <input ref={pen.askBox} type="text" className={pen.pencilRequest ? "writing" : undefined} value={text}
+            onBlur={pen.clearPencilRequest}
+            onChange={(e) => { pen.clearPencilRequest(); setText(e.target.value); if (status?.matches && !status.batch) setStatus(null); }} placeholder={hasKey ? "Ask for anything you have, or say what to do with it" : "Search by word or #tag"} aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
           {hasKey && ai.fastModel && <select className="btn tier" aria-label="Model for this request" disabled={busy} value={tier} onChange={e=>setTier(e.target.value as Tier)}>
             <option value="strong">Strong</option><option value="fast">Fast</option>
           </select>}
@@ -542,19 +454,19 @@ export function App() {
         </div>
       )}
       {book && <BookReader at={book} switchFile={next=>{setBook(next);setOpen(next.id);}} close={()=>setBook(null)}/>}
-      {penField && (
+      {pen.penField && (
         <div className="handpad-float">
-          <HandPad field={penField} label={nameOf(penField)} onClose={() => setPenField(null)}
-            onText={(t) => { if (!typeInto(penField, t)) setPenField(null); }}
-            onEnter={() => { const f = penField; if (f.form) f.form.requestSubmit(); else f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); setPenField(null); }} />
+          <HandPad field={pen.penField} label={nameOf(pen.penField)} onClose={pen.closePad}
+            onText={pen.insertPenText}
+            onEnter={pen.submitPenField} />
         </div>
       )}
       {account.panel}
-      {guide && !account.panel && !chosen && <Onboarding account={account} start={setupLink} consumed={()=>setSetupLink(null)} close={()=>{setSetupLink(null);setGuide(false);}}
+      {setupGuide.open && !account.panel && !chosen && <Onboarding account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
         opened={id=>{
           const item=now().state.nodes.get(id);
-          setMode('board');setOpen(null);unfold(undefined);
-          if(item?.kind==='notebook')openNotebook(id);
+          setMode('board');setOpen(null);notebook.closeDesk();
+          if(item?.kind==='notebook')notebook.openNotebook(id);
           else commit('user',[{op:'set',node:'app',field:'board',value:id}]);
         }}
         add={()=>files.current?.click()} busy={busy} message={status?.text}/>}

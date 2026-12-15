@@ -1,6 +1,6 @@
 // The setup checklist: what the app can be given by its user, and where each stands.
 // Every line is read from what is so (the settings, the provider's last answer, Google's last sync), never from a tick.
-import { PRESETS, type Settings } from "./providers.ts";
+import { modelFor, PRESETS, type Settings, type Tier } from "./providers.ts";
 import { isScriptUrl } from "./sources/appsScript.ts";
 import { pairing, selectedWay, type DeliveryReport } from "./sources/composio.ts";
 import { parseCode } from "./sources/reader.ts";
@@ -19,6 +19,19 @@ export const keySig = (s: Settings) => {
   return [s.provider, s.baseUrl, s.model, ...(s.thinking ? [s.thinking] : []), s.key.length, h.toString(36)].join("|");
 };
 
+export type SavedCheck =
+  | { status: "untested" }
+  | { status: "verified"; check: KeyCheck }
+  | { status: "refused"; check: KeyCheck };
+
+/** One shared rule for whether a saved key check still applies to the current settings and tier. */
+export function savedModelCheck(s: Settings, check: KeyCheck | null, tier: Tier = "strong"): SavedCheck {
+  const model = tier === "fast" ? s.fastModel?.trim() : s.model.trim();
+  if (!s.key || !model || !check) return { status: "untested" };
+  if (check.sig !== keySig(modelFor(s, tier))) return { status: "untested" };
+  return check.ok ? { status: "verified", check } : { status: "refused", check };
+}
+
 export type Facts = {
   s: Settings;
   key: KeyCheck | null;
@@ -35,9 +48,9 @@ function keyLine(f: Facts): Line {
   const s = f.s, base = { id: "key", title: "AI key", to: "key" } as const;
   if (!s.key) return { ...base, mark: "todo", say: "Not added. Until it is, asking is a plain word search and handwriting is not read." };
   if (!s.model) return { ...base, mark: "todo", say: "Key added. Choose your Strong model." };
-  const known = f.key && f.key.sig === keySig(s) ? f.key : null;
-  if (!known) return { ...base, mark: "todo", say: "Key added, not tried yet.", act: "try" };
-  if (!known.ok) return { ...base, mark: "trouble", say: "The provider refused it. " + known.note, act: "try" };
+  const saved = savedModelCheck(s, f.key, "strong");
+  if (saved.status === "untested") return { ...base, mark: "todo", say: "Key added, not tried yet.", act: "try" };
+  if (saved.status === "refused") return { ...base, mark: "trouble", say: "The provider refused it. " + saved.check.note, act: "try" };
   return { ...base, mark: "done", say: `Strong works: ${PRESETS[s.provider].label.split(" (")[0]}, ${s.model}.` };
 }
 

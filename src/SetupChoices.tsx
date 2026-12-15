@@ -1,30 +1,19 @@
 import {useState} from 'react';
-import type {useConnections} from './Panels.tsx';
-import {modelFor, PRESETS, type Settings, type Tier} from './providers.ts';
-import {keySig, type Mark} from './setup.ts';
-import {commit, keyCheck, now} from './store.ts';
+import {catalogText, guideTestStatus, isTesting} from './connectionState.ts';
+import type {Connections} from './useConnections.ts';
+import {MODEL_PAIRS, PRESETS, type Settings} from './providers.ts';
+import {commit, now} from './store.ts';
 import {HOME,notebookId,workspaceOps} from './agent.ts';
 import {slug} from '../kernel/sort.ts';
 
-type Connections = ReturnType<typeof useConnections>;
 const sources = {
   radius: {name:'Radius', url:'', help:'Use a Radius API key with Gateway access. Signing in to another app doesn’t sign you in here. Paste just the key, without “Bearer”.'},
   anthropic: {name:'Anthropic (Claude)', url:'https://platform.claude.com/keys/api-keys', help:'Sign in to the Claude Console, choose Create Key and copy it here.'},
   openai: {name:'OpenAI', url:'https://platform.openai.com/api-keys', help:'Sign in to the OpenAI Platform, choose Create new secret key and copy it here. A ChatGPT subscription is separate.'},
 };
-const recommendations = {
-  radius:['claude-sonnet-5-5','claude-haiku-5-5'],
-  openai:['gpt-4.1','gpt-4.1-mini'],
-  anthropic:['claude-sonnet-4-5','claude-haiku-4-5'],
-};
-export function checkTier(s:Settings,tier:Tier):Mark {
-  const check=keyCheck(tier);
-  if(!s.key || !s.model || !check || check.sig!==keySig(modelFor(s,tier)))return 'todo';
-  return check.ok?'done':'trouble';
-}
 
 export function ProviderStep({c,choose}:{c:Connections;choose():void}) {
-  const {s,up,loadModels,catalogNote}=c;
+  const {s,up,loadModels,catalog}=c;
   // A draft never replaces a working connection or sends a key just because
   // the user browsed the other providers and then skipped this step.
   const [provider,setProvider]=useState(s.provider);
@@ -34,7 +23,8 @@ export function ProviderStep({c,choose}:{c:Connections;choose():void}) {
   const [attempted,setAttempted]=useState(false);
   const info=sources[provider];
   const custom=address!==PRESETS[provider].baseUrl;
-  const saving=catalogNote==='Loading…';
+  const saving=catalog.status==='pending';
+  const catalogMessage=catalogText(catalog);
   async function save(manual=false){
     try{
       const url=new URL(address);
@@ -60,7 +50,7 @@ export function ProviderStep({c,choose}:{c:Connections;choose():void}) {
       });
       choose();return;
     }
-    const [strong,fast]=recommendations[provider];
+    const [strong,fast]=MODEL_PAIRS[provider];
     if((!config.model || (!s.key && !s.fastModel && config.model===PRESETS[provider].model)) && !custom && list.includes(strong))up({model:strong,fastModel:list.includes(fast)?fast:undefined});
     else if(!config.model && list.length===1)up({model:list[0]});
     choose();
@@ -77,28 +67,30 @@ export function ProviderStep({c,choose}:{c:Connections;choose():void}) {
       <p className="hint">This key lets Moreganize use your AI account. It stays on this device and goes only to {custom?address:info.name}. Add it separately on each device. Your provider may charge for AI use.</p>
       <button className="btn primary find-models" disabled={!key || !address} onClick={()=>void save()}>{saving?'Looking for models…':'Save key and continue'}</button>
     </fieldset>
-    <p role="status">{problem || (attempted && catalogNote) || (key && key===s.key && address===s.baseUrl && 'Key saved. Test your models next.')}</p>
-    {attempted && catalogNote.startsWith('No model list') && <button className="btn" onClick={()=>void save(true)}>Save key and enter models myself</button>}
+    <p role="status">{problem || (attempted && catalogMessage) || (key && key===s.key && address===s.baseUrl && 'Key saved. Test your models next.')}</p>
+    {attempted && catalog.status==='manual' && <button className="btn" onClick={()=>void save(true)}>Save key and enter models myself</button>}
   </>;
 }
 
 export function ModelStep({c,back}:{c:Connections;back():void}){
-  const {s,up,models,loadModels,catalogNote,test,notes}=c;
+  const {s,up,models,loadModels,catalog,test,tests,tierStatus}=c;
   if(!s.key)return <><p>You can skip this step. To turn on AI, add a key first.</p><button className="btn primary" onClick={back}>Add AI key</button></>;
-  const waiting=Object.values(notes).includes('Asking…');
-  const [strong,fast]=recommendations[s.provider];
+  const waiting=isTesting(tests);
+  const catalogPending=catalog.status==='pending';
+  const catalogMessage=catalogText(catalog);
+  const [strong,fast]=MODEL_PAIRS[s.provider];
   const recommended=s.provider!=='radius' && models.includes(strong) && s.baseUrl===PRESETS[s.provider].baseUrl;
   return <>
     <p>A model is the part of the AI service that answers you. {s.model ? <>Keep the choices below and tap <b>Test AI</b>. You can change them later.</> : <>Choose one for questions. You can leave the second choice blank.</>}</p>
-    <fieldset disabled={waiting || catalogNote==='Loading…'} className="guide-fields">
+    <fieldset disabled={waiting || catalogPending} className="guide-fields">
       {s.provider==='radius' && models.length>0 && <button className="btn" onClick={()=>up({model:models[0],fastModel:undefined,thinking:undefined,fastThinking:undefined})}>Use one Radius model for both tasks</button>}
       {recommended && <button className="btn" onClick={()=>up({model:strong, fastModel:models.includes(fast)?fast:undefined,thinking:undefined,fastThinking:undefined})}>Use recommended choices</button>}
-      {!models.length && <button className="btn" disabled={catalogNote==='Loading…'} onClick={()=>void loadModels()}>Find available models</button>}
-      {catalogNote && <p className="hint">{catalogNote}</p>}
+      {!models.length && <button className="btn" disabled={catalogPending} onClick={()=>void loadModels()}>Find available models</button>}
+      {catalogMessage && <p className="hint">{catalogMessage}</p>}
       {(['strong','fast'] as const).map(tier=>{
         const quick=tier==='fast', name=quick?'Fast':'Strong', value=(quick?s.fastModel:s.model)||'';
         const change=(v:string)=>up(quick?{fastModel:v.trim(),fastThinking:undefined}:{model:v.trim(),thinking:undefined});
-        const mark=checkTier(s,tier);
+        const mark=tierStatus(tier);
         return <div className="guide-tier" key={tier}>
           <label>{name} · {quick?'Filing and scans':'Questions and handwriting'}
             {models.length ? <select className="field" aria-label={name+' model'} value={value} onChange={e=>change(e.target.value)}>
@@ -107,7 +99,7 @@ export function ModelStep({c,back}:{c:Connections;back():void}){
               {models.map(id=><option key={id} value={id}>{id}</option>)}
             </select>:<input className="field" aria-label={name+' model'} placeholder={quick?'Leave blank to use Strong':'Model name from your provider'} autoCapitalize="none" spellCheck={false} value={value} onChange={e=>change(e.target.value)}/>}
           </label>
-          {value && <span className="hint" role="status">{notes[tier]==='Asking…'?'Testing…':notes[tier]&&!notes[tier]?.startsWith('Reply:')?(s.provider==='radius'?notes[tier]:'No reply. Check your key, model and internet connection.'):mark==='done'?'✓ Answered successfully':mark==='trouble'?'Not accepted. Check the key and model.':'Not tested yet'}</span>}
+          {value && <span className="hint" role="status">{guideTestStatus(s.provider,mark,tests[tier])}</span>}
         </div>;
       })}
       <p className="hint">Testing sends a short question, not your files. Your provider may charge for {s.fastModel?'two requests':'one request'}.</p>

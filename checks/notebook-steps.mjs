@@ -17,6 +17,8 @@ export default async function(page,shot) {
   await page.click('[aria-label="next page"]');await paper(2);assert.deepEqual(await ids(),[]);
   await swipe(page,'.pager',-95);await paper(3);
   await page.keyboard.press('PageUp');await paper(2);
+  await page.keyboard.press('PageDown');await paper(3);
+  await page.keyboard.press('PageUp');await paper(2);
   await page.click('.back-board'); await page.waitForSelector('.cover-page',{visible:true});await wait(500);await shot('nb-cover');
   assert.equal(await page.$eval('.board-heading .title',e=>e.textContent),'Lab board');
   await page.click('.cover-turns button:first-child'); await page.waitForSelector('.cover-page canvas');await shot('nb-preview');

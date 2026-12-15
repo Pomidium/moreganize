@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {notebookId,workspaceOps} from './agent.ts';
 import {commit,now} from './store.ts';
-import { checkTier, ModelStep, ProviderStep, WorkspaceStep } from "./SetupChoices.tsx";
+import { ModelStep, ProviderStep, WorkspaceStep } from "./SetupChoices.tsx";
 import { ConnectGoogle } from './Google.tsx';
-import { useConnections } from './Panels.tsx';
+import { markSetupSeen } from './useSetupGuide.ts';
+import { useConnections } from './useConnections.ts';
 import type { useAccount } from './Account.tsx';
 import type { Mark } from './setup.ts';
 import './onboarding.css';
@@ -28,7 +29,7 @@ type Props = {
 };
 export function Onboarding({account, start, consumed, opened, add, close, busy, message}:Props) {
   const connections=useConnections();
-  const {s,lines,notes,catalogNote}=connections;
+  const {s,lines,catalog,tierStatus}=connections;
   const ios=lines.find(l=>l.id==='home');
   const steps:Step[]=['home','account','key','models','google','first'];
   const [progress,setProgress] = useState<Progress>(()=>{
@@ -41,15 +42,14 @@ export function Onboarding({account, start, consumed, opened, add, close, busy, 
   const [forgetful,warn] = useState(false);
   const index = progress.at==='review' ? steps.length : Math.max(0,steps.indexOf(progress.at));
   const current:Step|undefined = steps[index];
-  const working = (current==='account' && account.busy) || catalogNote==='Loading…' || Object.values(notes).includes('Asking…');
+  const working = (current==='account' && account.busy) || connections.busy;
   // A saved key, an available list and a working model are different things.
-  const result=(tier:'strong'|'fast')=>notes[tier] && notes[tier]!=='Asking…' && !notes[tier]?.startsWith('Reply:') ? 'trouble' : checkTier(s,tier);
-  const main=result('strong'), fast=result('fast');
+  const main=tierStatus('strong'), fast=tierStatus('fast');
   function mark(id:Step):Mark {
     let live:Mark;
     if(id==='home')live=progress.at!=='home'?'done':'todo';
-    else if(id==='account')live=account.syncProblem?'trouble':account.status==='Synced'?'done':'todo';
-    else if(id==='key')live=main==='done'?'done':catalogNote.startsWith('Key not accepted')?'trouble':main;
+    else if(id==='account')live=account.syncProblem?'trouble':account.isSynced?'done':'todo';
+    else if(id==='key')live=main==='done'?'done':catalog.status==='refused'?'trouble':main;
     else if(id==='models')live=main==='done' && s.fastModel ? fast : main;
     else live=lines.find(l=>l.id===id)!.mark;
     return live==='todo' && progress.skipped.includes(id) ? 'skipped' : live;
@@ -74,7 +74,7 @@ export function Onboarding({account, start, consumed, opened, add, close, busy, 
   }
   function leave() {
     if (working) return;
-    try { localStorage.setItem(storage,JSON.stringify(progress)); localStorage.setItem('mg.setup.seen','2'); } catch { /* Board still opens. */ }
+    try { localStorage.setItem(storage,JSON.stringify(progress)); markSetupSeen(); } catch { /* Board still opens. */ }
     close();
   }
   const dialog = useRef<HTMLDialogElement>(null);
