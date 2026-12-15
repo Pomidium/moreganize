@@ -55,7 +55,7 @@ export function ProviderStep({c,choose}:{c:Connections;choose():void}) {
     choose();
   }
   return <>
-    <p>AI can answer questions about your work and read handwriting. Skip it and you can still write, organize and search.</p>
+    <p>Choose the AI service you use. You’ll need a private code called an API key, not your password. If you don’t have an AI account, skip this step.</p>
     <fieldset disabled={saving} className="guide-fields">
       <label>AI service<select className="field" aria-label="AI service" value={provider} onChange={e=>{
         const p=e.target.value as Settings['provider'];setProvider(p);setAddress(p===s.provider?s.baseUrl:PRESETS[p].baseUrl);setKey(p===s.provider?s.key:'');setProblem('');setAttempted(false);
@@ -64,7 +64,7 @@ export function ProviderStep({c,choose}:{c:Connections;choose():void}) {
       {!custom && <><p className="hint">{info.help}</p>{info.url && <a className="key-link" target="_blank" rel="noreferrer" href={info.url}>Get a key from {info.name} ↗</a>}</>}
       <label>API key<input className="field" name="ai-key" type="password" placeholder="Paste your key here" autoComplete="off" autoCapitalize="none" spellCheck={false} value={key} onChange={e=>{setKey(e.target.value.trim());setProblem('');setAttempted(false);}}/></label>
       <p className="hint">This key lets Moreganize use your AI account. It stays on this device and goes only to {custom?address:info.name}. Add it separately on each device. Your provider may charge for AI use.</p>
-      <button className="btn primary find-models" disabled={!key || !address} onClick={()=>void save()}>{saving?'Looking for models…':'Save key & find models'}</button>
+      <button className="btn primary find-models" disabled={!key || !address} onClick={()=>void save()}>{saving?'Looking for models…':'Save key and continue'}</button>
     </fieldset>
     <p role="status">{problem || (attempted && catalogNote) || (key && key===s.key && address===s.baseUrl && 'Key saved. Test your models next.')}</p>
     {attempted && catalogNote.startsWith('No model list') && <button className="btn" onClick={()=>void save(true)}>Save key and enter models myself</button>}
@@ -78,7 +78,7 @@ export function ModelStep({c,back}:{c:Connections;back():void}){
   const [strong,fast]=recommendations[s.provider];
   const recommended=models.includes(strong) && s.baseUrl===PRESETS[s.provider].baseUrl;
   return <>
-    <p>Choose how Moreganize handles questions and everyday tasks. One model can do both.</p>
+    <p>A model is the part of the AI service that answers you. {s.model ? <>Keep the choices below and tap <b>Test AI</b>. You can change them later.</> : <>Choose one for questions. You can leave the second choice blank.</>}</p>
     <fieldset disabled={waiting || catalogNote==='Loading…'} className="guide-fields">
       {recommended && <button className="btn" onClick={()=>up({model:strong, fastModel:models.includes(fast)?fast:undefined,thinking:undefined,fastThinking:undefined})}>Use recommended choices</button>}
       {!models.length && <button className="btn" disabled={catalogNote==='Loading…'} onClick={()=>void loadModels()}>Find available models</button>}
@@ -99,7 +99,7 @@ export function ModelStep({c,back}:{c:Connections;back():void}){
         </div>;
       })}
       <p className="hint">Testing sends a short question, not your files. Your provider may charge for {s.fastModel?'two requests':'one request'}.</p>
-      <button className="btn primary test-models" disabled={!s.model} onClick={async()=>{await test('strong');if(s.fastModel)await test('fast');}}>{waiting?'Testing…':'Test my choices'}</button>
+      <button className="btn primary test-models" disabled={!s.model} onClick={async()=>{await test('strong');if(s.fastModel)await test('fast');}}>{waiting?'Testing…':'Test AI'}</button>
       <button className="btn plain" onClick={back}>Change key</button>
     </fieldset>
   </>;
@@ -112,7 +112,7 @@ export function WorkspaceStep({opened,add,busy}:{opened(id:string):void;add():vo
   const title=name.trim(), id=kind==='board'?'board:'+slug(title):notebookId(title);
   const duplicate=now().state.nodes.has(id)||id===HOME;
   return <>
-    <p>Use a notebook for pages of writing, or a board for an open space to draw and arrange files. You can also start with a document.</p>
+    <p>For writing, leave Lined notebook selected. Type a name and tap Create notebook. Or bring in a file you already have.</p>
     <button className="btn choose-file" disabled={busy} onClick={add}>Import a file</button>
     <form onSubmit={e=>{
       e.preventDefault();if(!slug(title)||duplicate||busy)return;

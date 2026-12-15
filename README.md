@@ -1,6 +1,6 @@
 # moreganize
 
-**First run:** Setup walks through Welcome, account sync, an AI key, model choices, school imports, a first workspace and review. [Open the full guide](https://pomidium.github.io/moreganize/?setup=all) or [go straight to AI](https://pomidium.github.io/moreganize/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
+**First run:** Tap **Start a notebook** to write immediately, **Open board** for a blank canvas on first use, or **Guide me through setup** for Welcome, account sync, an AI key, model choices, school imports, a first workspace and review. [Open the full guide](https://pomidium.github.io/moreganize/?setup=all) or [go straight to AI](https://pomidium.github.io/moreganize/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
 
 
 ## ▶ Open the app: https://pomidium.github.io/moreganize/
@@ -61,7 +61,7 @@ Choose **Create account** in Setup on any device. Pick a username and a password
 
 ## Set it up
 
-On first open, choose **Create account**, **Sign in**, or **Use this device only**. You can skip any step. Return with **Setup** on the board.
+In the guide, under **Your devices**, choose **Create account**, **Sign in**, or **Use this device only**. You can skip any step. Return with **Setup** on the board.
 
 - **AI key.** Radius, any OpenAI-compatible provider, or Anthropic. Choose **Strong** for requests and entity creation and **Fast** for automatic filing, dates and scan transcription. Each has its own thinking level. Leave Fast blank to reuse Strong. The Ask bar can override the default for one AI request; the final content check still uses Strong. Without a key,
   asking still works as a plain word search. The text of what you ask about is sent to that provider.

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export default async function(page, shot) {
   page.setDefaultTimeout(6000);
   await shot('first-board');
+  await page.click('.guide .advance');
   await page.click('[data-step=first]');
   const [chooser] = await Promise.all([page.waitForFileChooser(), page.click('.guide [data-line=first] button')]);
   await chooser.cancel();await page.click('.guide header button');

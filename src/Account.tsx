@@ -84,13 +84,13 @@ function AccountForm({mode,busy,error,begin}:{mode:Mode;busy:boolean;error:strin
     mark(undefined);void begin(data);
   }} onInput={e=>{if((e.target as HTMLInputElement).name===invalid?.name)mark(undefined);}}>
     {backup?<p>Download an encrypted copy of this browser’s board and files. No account or internet needed. Save it somewhere separate from this device.</p>:creating ?
-      <p>New here? Choose a username and password. Already set up on another device? Tap Sign in.</p>
+      <p>Make up a username, not an email address. Use the same name and password on your other devices.</p>
       : <p>{mode==='login'?'Sign in to bring your saved work here. Anything already on this board will be added to your account.':'Choose a .mgz file. Check only leaves this board unchanged. Import & merge adds the saved work to this board.'}</p>}
     {backup?null:mode==='file'? <><input type="file" name="file" aria-label="Account file" required/>{hint('file')}</> : <>
       <label>Username<input className="field" name="name" required defaultValue={localStorage.getItem(nameKey)||''} placeholder={creating?'Choose a username, e.g. study_notes':'Your Moreganize username'} autoCorrect="off" spellCheck={false} autoCapitalize="none" autoComplete="username"/></label>{hint('name')}
     </>}
     <label>Password<input className="field" name="password" type={showPassword?'text':'password'} required minLength={10} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete={newPassword?'new-password':'current-password'} placeholder={newPassword?'At least 10 characters':'Your password'}/></label>{hint('password')}
-    {newPassword&&<><label>Confirm password<input className="field" name="repeat" type={showPassword?'text':'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="new-password" required/></label>{hint('repeat')}</>}
+    {newPassword&&<><label>Type the same password again<input className="field" name="repeat" type={showPassword?'text':'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="new-password" required/></label>{hint('repeat')}</>}
     <label className="row"><input type="checkbox" checked={showPassword} onChange={e=>reveal(e.target.checked)}/>Show password</label>
     {newPassword&&<p className="hint">Keep your password safe. We can’t reset it.</p>}
     {error&&<p role="alert" className="hint problem">{error}</p>}
@@ -100,12 +100,13 @@ function AccountForm({mode,busy,error,begin}:{mode:Mode;busy:boolean;error:strin
 }
 
 function GuideLogin({busy,error,begin,clear}:{busy:boolean;error:string;begin:(data:FormData,mode:Mode)=>Promise<void>;clear():void}) {
-  const [mode,setMode]=useState<'create'|'login'>('create');
+  const [mode,setMode]=useState<'create'|'login'>();
   return <div className="account">
+    {!mode && <p>For one device, choose <b>Use this device only</b>. Your work stays in this browser. Clearing its data can erase it.</p>}
     <div className="account-modes" role="group" aria-label="Choose how to sync">
-      {(['create','login'] as const).map(m=><button key={m} className="btn" data-mode={m} aria-pressed={mode===m} disabled={busy} onClick={()=>{clear();setMode(m);}}>{m==='create'?'Create account':'Sign in'}</button>)}
+      {(['create','login'] as const).map(m=><button key={m} className="btn" data-mode={m} aria-pressed={mode===m} disabled={busy} onClick={()=>{clear();setMode(m);}}>{m==='create'?'Create account':'Sign in'}<small>{m==='create'?'I’m new to Moreganize':'I already have an account'}</small></button>)}
     </div>
-    <AccountForm key={mode} mode={mode} busy={busy} error={error} begin={data=>begin(data,mode)}/>
+    {mode && <AccountForm key={mode} mode={mode} busy={busy} error={error} begin={data=>begin(data,mode)}/>}
   </div>;
 }
 

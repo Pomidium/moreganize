@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 export default async function(page){
   page.setDefaultTimeout(5000);
   await page.setViewport({width:375,height:700,hasTouch:true});
-  await page.click('.guide .advance');await page.waitForSelector('.guide .account-entry');
+  await page.click('.guide .advance');await page.click('[data-mode=create]');await page.waitForSelector('.guide .account-entry');
   const submit=async name=>{
     await page.click('.account-entry .go');
     await page.waitForSelector('.account-entry [role=alert]');

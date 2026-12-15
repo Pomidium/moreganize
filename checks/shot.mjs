@@ -15,7 +15,7 @@ const independent = ['binder-steps','notebook-steps','recovery-steps','organizer
   'restore-day-steps','account-steps','storage-scale-steps','school-year-steps','ink-steps','markup-steps',
   'scan-batch','ipad-steps','signup-steps','guide-steps','setup-steps','onboard-school-steps','polish-steps','limits-steps','draw-steps','guide-ai-steps','direct-setup-steps','reset-steps'];
 const slot=independent.findIndex(name=>process.argv[2]===`checks/${name}.mjs`);
-const port=slot<0?4517:4521+slot;
+const port=process.env.JOURNEY ? 4600+["surface","write","choices"].indexOf(process.env.JOURNEY) : slot<0?4517:4521+slot;
 const server = await preview({ preview: { host, port, strictPort: true }, logLevel: "silent" });
 const profile=mkdtempSync(join(tmpdir(),"mg-chrome-"));
 const browser = await puppeteer.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: "new", args: ["--no-sandbox", ...(process.env.CAMERA ? ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] : [])], userDataDir: profile });

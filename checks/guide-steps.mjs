@@ -30,7 +30,7 @@ export default async function(page,shot){
   await tap('form.box .btn.go');await page.waitForSelector('.guide [data-line=first][data-mark=done]');
   await tap('.guide footer .plain');await step('google');await advance();await step('first');
   await page.setViewport({width:1180,height:820,hasTouch:true});await step('first');await advance();
-  await page.waitForSelector('.guide-review');assert.equal(await page.$$eval('.guide-review',els=>els.length),4);
+  await page.waitForSelector('.guide-review');assert.equal(await page.$$eval('.guide-review',els=>els.length),3);
   await shot('guide-review');await advance();await reload();assert.equal(await page.$('.guide'),null);
   await tap('[aria-label=Setup]');await tap('.guide-review');await step('account');
   await page.setViewport({width:375,height:700,hasTouch:true});await step('account');await tap('[data-step=key]');await step('key');

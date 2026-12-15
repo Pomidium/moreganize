@@ -8,7 +8,7 @@ export default async function(page){
   });
   await page.evaluate(async()=>{await window.moreganize.ensureSaved('Check');await navigator.serviceWorker.ready;});
   await page.goto(new URL('?setup=sync',page.url()).href);
-  await page.waitForSelector('.guide[open] [data-line=account] [name=password]');
+  await page.waitForSelector('.guide[open] [data-line=account] [data-mode=login]');await page.click('[data-mode=login]');await page.waitForSelector('[name=password]');
   assert.equal(await page.title(),'Sync your work · Moreganize');
   assert.equal(await page.$('[name=setup]'),null);
   assert.equal(await page.evaluate(()=>window.moreganize.now().state.fields.get('app').get('keep-me')),'here');

@@ -39,7 +39,8 @@ const launch = async first => {
  p.setDefaultTimeout(18000);
  await p.goto(mac && first?'http://localhost:4173/':site,{waitUntil:'networkidle0'});
  await p.waitForSelector('.guide .advance');await p.click('.guide .advance');
- await p.waitForSelector('.guide .account-entry');
+ await p.waitForSelector('.guide [data-mode=create]');
+ if(first)await p.click('.guide [data-mode=create]');
  assert.equal(await p.$('[name=setup]'),null);
  if(!first)await p.click('.guide [data-mode=login]');
  await p.type('.guide [name=name]',name);await p.type('.guide [name=password]',password);

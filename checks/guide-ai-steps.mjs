@@ -30,7 +30,7 @@ export default async function(page,shot){
   badFast=false;await click('.test-models');await mark('models','done');
   await click('.advance');await page.waitForSelector('[data-line=google]');await click('.advance');
   await page.type('[name=workspace]','Biology');await click('.guide form .primary');await mark('first','done');await click('.advance');
-  await page.waitForSelector('.guide-review');assert.match(await page.$eval('.guide-body',e=>e.innerText),/AI key, AI models/);
+  await page.waitForSelector('.guide-review');assert.match(await page.$eval('.guide-body',e=>e.innerText),/Ask AI, Test AI/);
   assert.ok(!await page.evaluate(()=>localStorage.getItem('mg.guide.v3').includes('test-guide-only')));
   await click('.advance');await page.waitForSelector('.notebook canvas.interactive');
   await page.reload({waitUntil:'networkidle0'});await click('[aria-label=Setup]');await mark('models','done');await mark('first','done');

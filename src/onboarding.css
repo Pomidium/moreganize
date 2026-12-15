@@ -64,3 +64,20 @@
 
 .guide nav .review-tab {margin-top:8px;}
 @media(max-width:690px),(max-height:530px){.guide nav .review-tab {margin:0;}.guide nav button {min-width:0;}.guide nav b {flex:none;}}
+.guide .guide-frame.welcome {width:min(540px,94vw);height:auto;max-height:94dvh;}
+.guide .welcome nav,.guide .welcome .guide-kicker,.guide .welcome footer>button {display:none;}
+.guide .welcome .guide-layout {display:flex;flex:0 1 auto;}
+.guide .welcome footer,.guide .welcome footer div,.guide .welcome .btn.advance,.guide .start-notebook {width:100%;}
+.guide .welcome .advance {background:#233f66;color:white;}
+.guide .guide-body {line-height:1.4;}
+.guide .welcome summary {margin-top:12px;}
+.guide .account-modes {display:grid;grid-template-columns:1fr;gap:10px;}
+.guide .account-modes .btn {height:auto;white-space:normal;padding:10px;text-align:left;display:block;font-size:17px;}
+.guide .account-modes small {display:block;font-size:15px;font-weight:400;}
+@media(max-width:540px){.guide .guide-frame.welcome {width:100%;max-height:var(--visible-height,100dvh);}.guide .welcome .guide-body{flex:auto;}.guide header strong span {display:none;}}
+.guide .account .account-modes {background:none;padding:0;}
+.guide .account .account-modes button {background:#18283c;border:1px solid #6585ac;color:#e4f0ff;}
+.guide .account .account-modes button[aria-pressed=true],.guide .account .account-modes button:hover {background:#25446d;border-color:#a9d4ff;}
+.guide .account-modes button::after {content:'›';position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:26px;}
+.guide .account .account-modes button {position:relative;padding-right:34px;}
+.guide .account-modes button[aria-pressed=true]::after {content:'✓';font-size:18px;}
