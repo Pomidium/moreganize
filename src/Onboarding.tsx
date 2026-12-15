@@ -19,14 +19,17 @@ function readProgress(start:Step):Progress {
 }
 
 type Props = {
-  account: ReturnType<typeof useAccount>;
+  account: ReturnType<typeof useAccount>; directSync:boolean;
   add():void; close():void; busy:boolean; message?:string;
 };
-export function Onboarding({account, add, close, busy, message}:Props) {
+export function Onboarding({account, directSync, add, close, busy, message}:Props) {
   const lines = setupNow();
   const steps:Step[] = ['account','first'];
   if (lines.some(l=>l.id==='home' && l.mark!=='done')) steps.unshift('home');
-  const [progress,setProgress] = useState(()=>readProgress(steps[0]));
+  const [progress,setProgress] = useState<Progress>(()=>{
+    const saved=readProgress(steps[0]);
+    return directSync ? {...saved,at:'account'} : saved;
+  });
   const [forgetful,warn] = useState(false);
   const index = progress.at==='review' ? steps.length : Math.max(0,steps.indexOf(progress.at));
   const current:Step|undefined = steps[index];
@@ -58,8 +61,11 @@ export function Onboarding({account, add, close, busy, message}:Props) {
     return ()=>el.close();
   },[]);
   useLayoutEffect(()=>{
+    const previousTitle=document.title;
+    document.title=current==='account'?'Sync your work · Moreganize':'Setup · Moreganize';
     body.current!.scrollTop=0;
     body.current!.focus({preventScroll:true});
+    return ()=>{document.title=previousTitle;};
   },[current]);
   const next = steps[index+1];
   const ready = current && mark(current)==='done';
