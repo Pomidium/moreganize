@@ -40,17 +40,25 @@ self.addEventListener("install", (event) => {
       const r = await fetch(f, opts);
       if (validAsset(r, false)) await cache.put(toURL(f), r);
     }));
-    // Wait for open tabs to close before retiring their cached chunks.
+    // Switch future navigations only after the new shell is complete. Never
+    // reload a live drawing or signup form to force it onto another release.
+    await self.skipWaiting();
   })().catch(async (error) => { await caches.delete(CACHE); throw error; }));
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
+    // A pinned tab may still need its old lazy imports. Keep one previous
+    // release while tabs are open; retire older copies on the next install.
+    const old = [];
     for (const name of await caches.keys()) {
       if (name === CACHE) continue;
       const legacy = /^moreganize-[a-f0-9]{12}$/.test(name);
-      if (name.startsWith(PREFIX) || (legacy && await (await caches.open(name)).match(self.registration.scope))) await caches.delete(name);
+      if (name.startsWith(PREFIX) || (legacy && await (await caches.open(name)).match(self.registration.scope))) old.push(name);
     }
+    const tabs = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    if (tabs.some(tab=>tab.url.startsWith(self.registration.scope))) old.pop();
+    for (const name of old) await caches.delete(name);
     await self.clients.claim();
   })());
 });
@@ -77,7 +85,20 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Only intercept known static app files; never cache unrelated dynamic same-origin responses.
-  if (!known.has(clean)) return;
+  if (!known.has(clean)) {
+    // Only fall back for versioned static assets, never a document or user data.
+    if (/^assets\/[^/]+-[\w-]{8}\.(js|css|wasm|onnx)$/.test(rel)) {
+      event.respondWith((async()=>{
+        for (const name of await caches.keys()) {
+          if (name === CACHE || !(name.startsWith(PREFIX) || /^moreganize-[a-f0-9]{12}$/.test(name))) continue;
+          const hit = await (await caches.open(name)).match(clean);
+          if (hit) return hit;
+        }
+        return fetch(req);
+      })());
+    }
+    return;
+  }
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
