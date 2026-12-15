@@ -9,10 +9,3 @@ const pairs = [
 ];
 mkdirSync("public/ocr", { recursive: true });
 for (const [from, to] of pairs) if (!existsSync(to)) cpSync(from, to);
-
-// Only the Mac helper's public sources. Never zip the project, local state or account files.
-import { zipSync } from 'fflate';
-import { readFileSync,writeFileSync } from 'node:fs';
-const setupFiles=['Connect Composio.command','Sign in to Composio For You.command','composio/setup.html','composio/setup.mjs','composio/personal.mjs','composio/relay.ts','composio/relay.jsonc','composio/worker.ts','composio/collect.ts','src/sources/parse.ts'];
-const bundle=Object.fromEntries(setupFiles.map(file=>['Moreganize Setup/'+file,[readFileSync(file),{os:3,attrs:(file.endsWith('.command')?0o100755:0o100644)<<16}]]));
-writeFileSync('public/Moreganize-Mac-Setup.zip',zipSync(bundle));

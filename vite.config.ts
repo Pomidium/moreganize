@@ -1,3 +1,4 @@
+import { schoolSetup } from './composio/setup.mjs';
 import { accounts } from "./scripts/accounts.mjs";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
@@ -20,7 +21,7 @@ function offline(): Plugin {
       };
       walk("");
       // left out: the worker itself, sourcemaps, OS metadata, and non-English whiteboard menus (lazy-cached if ever used)
-      const isLocale = (f: string) => /^assets\/(?!en-)[a-z]{2,3}-[A-Z][A-Za-z]+-[\w-]+\.js$/.test(f);
+      const isLocale = (f: string) => /^assets\/(?!en-)[a-z]{2,3}-[A-Z][A-Za-z]+-[A-Z0-9]{8}-[\w-]+\.js$/.test(f);
       const clean = files.filter((f) => f !== "sw.js" && !f.endsWith(".map") && !/(^|\/)\.DS_Store$/.test(f)).sort();
       const keep = clean.filter((f) => !isLocale(f));
       const lazy = clean.filter(isLocale);
@@ -42,4 +43,14 @@ function offline(): Plugin {
   };
 }
 
-export default defineConfig({ base: "./", plugins: [react(), accounts(), offline()], build: { target: "es2022", chunkSizeWarningLimit: 4000 } });
+export default defineConfig({ base: "./", plugins: [react(), accounts(), offline(), {
+  name:'moreganize-local-school',
+  configurePreviewServer(server){
+    if(process.platform==='darwin' && server.config.preview.port===4173 && !process.env.MOREGANIZE_ACCOUNTS_DIR){
+      let handler:ReturnType<typeof schoolSetup>;
+      server.middlewares.use('/__moreganize/school',(req,res,next)=>{
+        try{handler??=schoolSetup();void handler(req,res).catch(next);}catch(error){next(error);}
+      });
+    }
+  }
+}], build: { target: "es2022", chunkSizeWarningLimit: 4000 } });

@@ -17,7 +17,8 @@ export default async function(page,shot){
   await page.setViewport({width:820,height:1180,deviceScaleFactor:1,hasTouch:true});await shot('onboarding');
   await page.click('.guide .advance');
   await tap('[data-step=google]');await tap('.guide-body summary');await page.waitForSelector('.school-guide');await new Promise(r=>setTimeout(r,700));await shot('school-guide');
-  assert.match(await page.$eval('.school-guide a',e=>e.href),/Moreganize-Mac-Setup.zip$/);
+  assert.equal(await page.$eval('.school-guide a',e=>e.href),'http://localhost:4173/__moreganize/school');
+  assert.equal(await page.$('.school-guide [download]'),null);
   await page.type('[aria-label="Composio pairing code"]',`cp1.${host}.${'x'.repeat(43)}`);
   await tap('.connect .row .btn');await page.waitForSelector('[data-service=gmail]');
   assert.match(await page.$eval('.school-status',e=>e.innerText),/no items received/);
@@ -26,5 +27,5 @@ export default async function(page,shot){
   assert.equal(await page.$$eval('.school-status [data-service]',els=>els.filter(e=>e.innerText.includes('Items received')).length),2);
   await tap('.connect .row .btn');await page.waitForFunction(()=>document.querySelector('.school-status').innerText.includes('Items received'));
   assert.equal(await mark(),'done');assert.equal(attempt,3);
-  console.log('PASS: Welcome → Mac download → private pairing → empty checks → both services delivered → no repeats');
+  console.log('PASS: Welcome → Mac setup → private pairing → empty checks → both services delivered → no repeats');
 }

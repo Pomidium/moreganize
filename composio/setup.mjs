@@ -1,15 +1,15 @@
 // Local Mac wizard. The browser sees account labels and progress, never deployment keys.
-import {createServer} from 'node:http';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {existsSync,readFileSync,writeFileSync,mkdirSync,copyFileSync,rmSync,mkdtempSync} from 'node:fs';
 import {homedir,tmpdir} from 'node:os';
-import {fileURLToPath} from 'node:url';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {home,cli,run,load,save,accounts,check,relay} from './personal.mjs';
-process.chdir(fileURLToPath(new URL('..',import.meta.url)));
+
 const secret=()=>randomBytes(32).toString('base64url');
-const label='org.moreganize.personal',domain='gui/'+process.getuid(),plist=homedir()+'/Library/LaunchAgents/'+label+'.plist';
+const label='org.moreganize.personal',domain='gui/'+process.getuid?.(),plist=homedir()+'/Library/LaunchAgents/'+label+'.plist';
 const wrangler=(...args)=>run('npx',['--yes','wrangler@4.173.1',...args],{timeout:240000,env:{...process.env,NO_COLOR:'1',WRANGLER_SEND_METRICS:'false'}});
+// Mounted only by the local Mac preview. Nothing runs on a visit to this page.
+export function schoolSetup(){
 const state={steps:[],ids:{},choices:{}};
 let config=load('connection.json');
 function fail(message){throw Object.assign(Error(message),{friendly:true})}
@@ -46,8 +46,8 @@ async function deploy(){
 const step=(title,detail,action,button,extra={})=>({title,detail,action,button,...extra});
 async function inspect(){
   const steps=state.steps=[];state.ids={};state.ready=false;state.verified=false;
-  if(!existsSync(cli))return steps.push(step('Install Composio','Adds the official helper on this Mac. No browser plugins or shell changes.','install','Install helper'));
-  if(!await run(cli,['whoami']).then(()=>true,()=>false))return steps.push(step('Sign in to Composio','Use For You, not a developer project. Compare the browser code with Terminal, then return here.','login','Sign in'));
+  if(!existsSync(cli))return steps.push(step('Install Composio','Follow the official Mac installation instructions, then return here and click Check again.','install','Open Composio instructions'));
+  if(!await run(cli,['whoami']).then(()=>true,()=>false))return steps.push(step('Sign in to Composio','Use Composio For You, not an API key. Compare the browser code with the Mac app window before approving.','login','Sign in'));
   steps.push(step('Composio For You','Signed in on this Mac.'));
   await Promise.all(['gmail','classroom'].map(async(service,i)=>{
     const title=i?'Google Classroom':'Gmail';
@@ -91,9 +91,11 @@ async function action(name,index){
   if(!current)fail('Check again to refresh this step.');
   if(name==='delivery')return delivery();
   if(name==='install'){
-    const installer=await run('curl',['-fsSL','https://composio.dev/install']);
-    const dir=mkdtempSync(tmpdir()+'/mg-helper-');try{writeFileSync(dir+'/install',installer);await run('/bin/sh',[dir+'/install'],{timeout:240000,env:{...process.env,COMPOSIO_INSTALL_PLUGINS:'0',COMPOSIO_INSTALL_SHELL:'none'}})}finally{rmSync(dir,{recursive:true,force:true})}
-  }else if(name==='login'){await open(process.cwd()+'/Sign in to Composio For You.command');return 'Finish signing in, then click Check again.'}
+    await open('https://docs.composio.dev/');return 'Install the Composio CLI, then choose Check again.';
+  }else if(name==='login'){try{await new Promise((resolve,reject)=>{
+    const login=spawn(cli,['login','--no-skill-install'],{timeout:300000,stdio:'inherit'});
+    login.once('error',reject);login.once('exit',code=>code===0?resolve():reject(Error()));
+  })}catch{fail('Sign-in did not finish. Check the Composio window, then try again.')}}
   else if(name==='manage'||name==='dashboard'){await open(name==='manage'?'https://composio.dev/for-you':'https://dash.cloudflare.com/');return 'Return here and click Check again.'}
   else if(name.startsWith('link-')){
     const slug=name==='link-gmail'?'gmail':'google_classroom';
@@ -111,17 +113,20 @@ async function action(name,index){
   return inspect();
 }
 const nonce=secret(),html=readFileSync('composio/setup.html','utf8').replaceAll('__NONCE__',nonce);
-let busy=false,origin,timer;
-function expire(){clearTimeout(timer);timer=setTimeout(()=>server.close(),30*60000)}
-const server=createServer(async(req,res)=>{
-  res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`);
-  if('http://'+req.headers.host!==origin||req.url!=='/'+nonce){res.writeHead(404);return res.end()}
+let busy=false;
+return async (req,res)=>{
+  const origin='http://localhost:4173';
+  if(req.headers.host!=='localhost:4173'||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.url!=='/'){
+    res.writeHead(404);return res.end();
+  }
+  res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'`);
+  res.setHeader('Cross-Origin-Resource-Policy','same-origin');
   if(req.method==='GET'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)}
   if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-setup']!==nonce||busy){res.writeHead(403);return res.end()}
-  busy=true;expire();let message,error;
+  busy=true;let message,error;
   try{message=await action(req.headers['x-action'],Number(req.headers['x-index']))}
   catch(e){error=e.friendly?e.message:'Could not finish this step. Check your connection and browser approval. If setting up Cloudflare, open Workers & Pages and choose a workers.dev address. Your progress is saved.'}
   finally{busy=false}
   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({steps:state.steps,ready:state.ready,saved:!!config,enabled:config?.enabled,message:typeof message==='string'?message:'',error}));
-});
-server.listen(0,'127.0.0.1',()=>{origin='http://127.0.0.1:'+server.address().port;expire();console.log('Moreganize setup is open in your browser. Close this window when done.');if(process.argv.includes('--test-browser'))console.log(origin+'/'+nonce);else open(origin+'/'+nonce).catch(()=>console.log('Open '+origin+'/'+nonce))});
+};
+}

@@ -27,7 +27,7 @@ export function validate(d:Delivery, after:number) {
     if (!p || !Number.isFinite(p.checked) || ![15,30,60,120,360].includes(p.minutes)) throw Error('Missing Composio schedule.');
     if(p.error) issues.push(`${name}: ${p.error}`);
     else if(!p.checked) issues.push(`${name}: Waiting for the first delivery.`);
-    else if(Date.now()-p.checked > (p.minutes*2+15)*60000) issues.push(`${name}: ${d.collector==='mac'?'Updates are late. Wake the Mac and reopen Connect Composio.':'Cloud checks are overdue. Check the Worker schedule.'}`);
+    else if(Date.now()-p.checked > (p.minutes*2+15)*60000) issues.push(`${name}: ${d.collector==='mac'?'Updates are late. Wake the Mac and reopen Moreganize school setup.':'Cloud checks are overdue. Check the Worker schedule.'}`);
   }
   return issues;
 }

@@ -70,7 +70,7 @@ In the guide, under **Your devices**, choose **Create account**, **Sign in**, or
   **Thinking level** under Model controls reasoning effort for supported models. Higher levels can take longer and cost more. Use **Test** after changing it. **Model default** sends no effort override.
 - **AI usage & privacy.** The default is 50 model requests per browser per local day, including retries, tests and review calls. Zero disables model calls. This is not a spending limit; set one with your provider. Automatic AI filing and scan image uploads are separate opt-ins, reset on provider or key changes. Local filing and text recognition remain available.
 - **Google** (mail, Classroom, calendar), four ways, all read-only; Settings walks through each:
-  - **Composio (recommended)**: double-click `Connect Composio.command` on the Mac. Use Composio For You and Cloudflare. The Mac checks Gmail and Classroom while awake. Your devices can get the latest copy even when the Mac is off. Includes no Calendar or Drive. See [setup and data handling](composio/README.md).
+  - **Composio (recommended)**: open **School setup** with the Mac app running and select **Check my connections**. No API key is needed. Use Composio For You and Cloudflare. The Mac checks Gmail and Classroom while awake. Your devices can get the latest copy even when the Mac is off. Includes no Calendar or Drive. See [setup and data handling](composio/README.md).
   - *Your own script*: paste a small script into script.google.com and deploy it. No Google Cloud, no payment details.
   - *Google Cloud client ID*: for school imports and explicitly saving an attachment to your Drive. Some accounts are asked
     for payment details; someone else can make the ID for you.

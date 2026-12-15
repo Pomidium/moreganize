@@ -50,7 +50,7 @@ export async function relay(c,body){
   if(!body&&r.ok){const d=await r.json();if(d.source===c.OWNER&&d.version===1&&d.collector==='mac')return d;}
   throw Error('Private store did not answer');
 }
-const summary=({checked,minutes,pending,error})=>({checked,minutes,pending,error:error?'Open Connect Composio on your Mac to check your school sign-in.':undefined});
+const summary=({checked,minutes,pending,error})=>({checked,minutes,pending,error:error?'Open Moreganize school setup on your Mac to check your school sign-in.':undefined});
 export async function cycle(c,old,get,send,now){
   const p=old?.progress??initial(c,now),seen=new Set(old?.seen??[]),items=[],done=[];
   const before=[p.gmail.checked,p.classroom.checked];

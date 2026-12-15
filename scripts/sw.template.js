@@ -77,7 +77,7 @@ self.addEventListener("fetch", (event) => {
   const known = getAllowed();
 
   if (req.mode === "navigate") {
-    // Serve known non-HTML static downloads directly (e.g. Moreganize-Mac-Setup.zip) instead of index.html.
+    // Serve known non-HTML static downloads directly instead of index.html.
     if (clean !== scope && clean !== scope + "index.html" && known.has(clean)) {
       event.respondWith((async () => (await (await caches.open(CACHE)).match(clean)) ?? fetch(req))());
       return;

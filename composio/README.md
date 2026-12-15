@@ -1,6 +1,6 @@
 # School sync · start here on a Mac
 
-1. Double-click **Connect Composio.command** in the Moreganize folder. Keep Terminal open during setup. Use Node 22.18 or 24+; if prompted, install the current LTS and double-click again.
+1. Start the local Moreganize app on the Mac. Open [School setup](http://localhost:4173/__moreganize/school) and choose **Check my connections**. This page runs only on the Mac, not on GitHub Pages.
 2. Use **Composio For You** with your own account. You don’t need a developer project, API key or IDs. Approve only permissions you are comfortable with. The helper only makes Google reads, but the provider may ask for broader access. If a school blocks access, stop and check its policy. The checks show the inbox address and one class; confirm both are yours. An empty list is not proof of message or assignment access.
 3. Sign in to your own Cloudflare account. If asked, choose a workers.dev address under Workers & Pages. Use one account. Check usage limits and charges. If permitted to store school data, confirm **Create private sync & start**. Wait for the first delivery, then choose **Copy private pairing code**.
 4. On each device open Moreganize → Settings → Google → Composio. Paste and tap **Check and sync**. On iPad, use Universal Clipboard if available or transfer privately via your password manager. Anyone with the code can read the stored items. Close the setup tab and Terminal when finished.

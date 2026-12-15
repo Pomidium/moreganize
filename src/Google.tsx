@@ -22,7 +22,8 @@ export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: 
   const chosen = way();
   const origin = location.origin;
   const [draft, setDraft] = useState<string | null>(null);
-  const setupURL=new URL('./Moreganize-Mac-Setup.zip',location.href).href;
+  const setupURL='http://localhost:4173/__moreganize/school';
+  const tablet=/iPad|iPhone|Android/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   const [copied, setCopied] = useState("");
   useEffect(prepare, [s.googleClientId, chosen]);
   // the script's key is made up here, once, and written into the script that is copied
@@ -50,11 +51,13 @@ export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: 
             <details open={!pairing(s.composioCode)}>
               <summary>1 · Start automatic checks on a Mac</summary>
               <p>Already have a pairing code? Go straight to step 2.</p>
-              <a className="btn" href={setupURL} download>Download Mac setup</a>
-              {navigator.clipboard&&<button className="btn plain" onClick={()=>copy('Mac link',setupURL)}>{copied==='Mac link'?'Link copied':'Copy link for Mac'}</button>}
+              <p>No Composio API key needed. This uses your Mac’s existing Composio sign-in.</p>
+              {tablet ? <p>On your Mac, open Moreganize and choose <b>Settings → Google → Open school setup</b>. Then come back here.</p> :
+                <a className="btn" href={setupURL} target="_blank" rel="noreferrer">Open school setup</a>}
+              <p className="hint">If the page won’t open, open the Moreganize folder on your Mac and double-click <b>Open moreganize.command</b>. Keep that window open and try again. The website alone can’t run school checks.</p>
               <ol>
-                <li>On your Mac, unzip the download and double-click <b>Connect Composio.command</b>. Leave the window open. If asked, install Node.js LTS and reopen the helper.</li>
-                <li>Sign in to <b>Composio For You</b>. Verify the school address and sample class. Sign in to Cloudflare only if your school allows storing school data there.</li>
+                <li>Choose <b>Check my connections</b>. This checks one inbox message and one class.</li>
+                <li>Sign in to <b>Composio For You</b> if asked. Verify the school address and sample class. Sign in to Cloudflare only if your school allows storing school data there.</li>
                 <li>Choose <b>Create private sync & start</b>. After the first delivery, copy the private pairing code.</li>
               </ol>
               <p className="hint">Keep your Mac signed in and awake for new checks. Reopen the same helper to resume checks or copy a lost code. Your iPad can still read the last delivery while the Mac sleeps.</p>
