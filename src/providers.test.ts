@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { complete, thinkingLevels, type Settings, type Ask } from './providers.ts';
+import { complete, modelList, PRESETS, readRadius, thinkingLevels, type Settings, type Ask } from './providers.ts';
 import { keySig } from './setup.ts';
 
 const ask: Ask = { system:'test', tools:[], messages:[{role:'user',text:'hello'}], maxTokens:20 };
@@ -38,3 +38,25 @@ for (const provider of ['radius','openai','anthropic'] as const) {
     assert.deepEqual(seen,[['deep','high'],['cheap','low'],['cheap',undefined],['deep','high']]);
   });
 }
+
+const radiusConfig:Settings={provider:'radius',baseUrl:PRESETS.radius.baseUrl,key:'fixture',model:'old',googleClientId:''};
+test('Radius chooses the enabled account default, filtering out non-chat and disabled models',async()=>{
+  const ids=await modelList(radiusConfig,async(url,init)=>{
+    assert.equal(url,'https://radius.pi.dev/v1/config');assert.equal(init?.cache,'no-store');
+    return Response.json({defaultModel:'work',models:[{id:'alpha'},{id:'hidden',enabled:false},{id:'work',type:'chat'},{id:'draw',type:'image'}]});
+  });
+  assert.deepEqual(ids,['work','alpha']);
+});
+test('Radius never treats a refused key as a missing list or reveals the response body',async()=>{
+  for(const status of [400,401,402,403,429]){
+    let calls=0;
+    await assert.rejects(modelList(radiusConfig,async()=>{calls++;return new Response('private text',{status})}),e=>e instanceof Error && !e.message.includes('private text') && /Key not accepted|credit|Gateway|limiting requests/.test(e.message));
+    assert.equal(calls,1);
+  }
+});
+test('Radius accepts final and delta responses without duplicating text',()=>{
+  const event=(obj:object)=>'data: '+JSON.stringify(obj)+'\r\n\r\n';
+  const delta=event({type:'text_delta',contentIndex:0,delta:'ready'});
+  assert.throws(()=>readRadius(delta,'work'),/before the response was complete/);
+  for(const stream of [delta+event({type:'done'}),delta+event({type:'text_end',contentIndex:0,content:'ready'})+event({type:'done'}),event({type:'done',message:{content:[{type:'text',text:'ready'}]}})])assert.equal(readRadius(stream,'work').text,'ready');
+});

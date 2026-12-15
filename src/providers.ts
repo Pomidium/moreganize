@@ -26,22 +26,42 @@ export const PRESETS: Record<Settings["provider"], { baseUrl: string; model: str
   anthropic: { baseUrl: "https://api.anthropic.com/v1", model: "", label: "Anthropic" },
 };
 
+// Only show actionable, local descriptions. Provider errors can echo user input.
+export function radiusProblem(status:number){
+  switch(status){
+    case 400:case 422:return 'Radius could not use these settings. Reload the models and choose Model default for thinking.';
+    case 401:return 'Key not accepted. Paste a current Radius API key, not a password or a Composio code.';
+    case 402:return 'Radius requires credit. Check billing for your Radius account.';
+    case 403:return 'Radius denied access. Check that your key has Gateway access and the model is allowed.';
+    case 404:return 'Radius could not find that model. Reload the list and choose a listed model.';
+    case 429:return 'Radius is limiting requests. Wait a moment, then retry.';
+    default:return 'Radius is unavailable right now. Try again later.';
+  }
+}
+
 /** Optional, explicitly requested provider list. Manual IDs also work on providers without a catalog. */
 export async function modelList(s: Settings, request: Request): Promise<string[]> {
   const headers: Record<string,string> = s.provider === "anthropic"
     ? { "x-api-key":s.key, "anthropic-version":"2023-06-01", "anthropic-dangerous-direct-browser-access":"true" }
     : { authorization:"Bearer " + s.key };
-  const r = await request(s.baseUrl.replace(/\/+$/,"") + "/models",{headers,redirect:"error",signal:AbortSignal.timeout(12000)});
+  const base=s.baseUrl.replace(/\/+$/,"");
+  const radius=s.provider==='radius' && base===PRESETS.radius.baseUrl;
+  const get=(path:string)=>request(base+path,{headers,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
+  let r=await get(radius?'/config':'/models');
+  if(radius && r.status===404)r=await get('/models');
+  if(radius && !r.ok)throw Error(r.status===400?radiusProblem(401):radiusProblem(r.status));
   if (r.status===401) throw Error("Key refused");
   if (!r.ok) throw Error("Model list unavailable");
   const json = await r.json();
   const list: unknown = json.data ?? json.models ?? json;
   const ids = new Set<string>();
   if (Array.isArray(list)) for (const item of list) {
+    if(radius && (item?.enabled===false || (item?.type && item.type!=='chat')))continue;
     const id = typeof item === "string" ? item : item?.id;
     if (typeof id === "string" && id.trim()) ids.add(id.trim());
   }
-  if (!ids.size) throw Error("No model IDs returned");
+  if (!ids.size) throw Error(radius?'Radius returned no enabled chat models. Check your organization’s model permissions.':'No model IDs returned');
+  if(radius && ids.has(json.defaultModel))return [json.defaultModel,...[...ids].filter(id=>id!==json.defaultModel).sort()];
   return [...ids].sort();
 }
 
@@ -69,6 +89,7 @@ function tokenLimit(ask: Ask, s: Settings) {
 }
 
 async function fail(r: Response, s: Settings): Promise<never> {
+  if(s.provider==='radius')throw Error(`The AI provider answered ${r.status}: ${radiusProblem(r.status)}`);
   const body = (await r.text()).slice(0, 300);
   const hint = s.thinking && [400,422].includes(r.status) ? " If this model doesn't support thinking levels, choose Model default in Settings." : "";
   throw new Error(`The AI provider answered ${r.status}: ${body}${hint}`);
@@ -100,19 +121,25 @@ async function radius(ask: Ask, s: Settings, base: string, request: Request): Pr
 
 export function readRadius(stream: string, model: string): Reply {
   const content: Record<string, unknown>[] = [];
-  let usage: unknown, stopReason = "stop";
+  let usage: unknown, stopReason = "stop", finished=false;
   for (const chunk of stream.replace(/\r\n/g, "\n").split("\n\n")) {
     const line = chunk.split("\n").find((l) => l.startsWith("data:"));
     const data = line?.slice(5).trim();
     if (!data || data === "[DONE]") continue;
     const e = JSON.parse(data);
     const i = e.contentIndex as number;
-    if (e.type === "text_end") content[i] = { type: "text", text: e.content, textSignature: e.contentSignature };
+    if(e.type==='text_delta' && typeof e.delta==='string')content[i]={type:'text',text:String(content[i]?.text??'')+e.delta};
+    else if (e.type === "text_end") content[i] = { type: "text", text: e.content ?? content[i]?.text, textSignature: e.contentSignature };
     else if (e.type === "thinking_end") content[i] = { type: "thinking", thinking: e.content, thinkingSignature: e.contentSignature, redacted: e.redacted };
     else if (e.type === "toolcall_end") content[i] = e.toolCall;
-    else if (e.type === "done") { usage = e.usage; stopReason = e.reason; }
+    else if (e.type === "done") {
+      finished=true;
+      usage = e.usage ?? e.message?.usage; stopReason = e.reason ?? e.message?.stopReason;
+      if(Array.isArray(e.message?.content))e.message.content.forEach((part:Record<string,unknown>,index:number)=>{content[index]=part});
+    }
     else if (e.type === "error") throw new Error("The AI provider failed: " + (e.errorMessage ?? e.reason ?? "unknown"));
   }
+  if(content.length && !finished)throw Error('Radius stopped before the response was complete. Please retry.');
   const parts = content.filter(Boolean);
   return {
     text: parts.filter((p) => p.type === "text").map((p) => p.text as string).join("\n").trim(),

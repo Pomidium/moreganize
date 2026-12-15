@@ -9,7 +9,7 @@ import { slug } from "../kernel/sort.ts";
 import { day, titleOf, aboutOf } from "../kernel/find.ts";
 import { describe, userFiled } from "./world.ts";
 import { semanticEnabled, enableSemantic, commit, getBlob, exportDatabase, now, settings, saveSettings, mergeIn, request, keyCheck, tried } from "./store.ts";
-import { complete, modelFor, modelList, PRESETS, thinkingLabels, thinkingLevels, type Settings, type Tier } from "./providers.ts";
+import { complete, modelFor, modelList, radiusProblem, PRESETS, thinkingLabels, thinkingLevels, type Settings, type Tier } from "./providers.ts";
 import { when } from "./cards.ts";
 import { request as providerRequest } from "./gate.ts";
 import { ConnectGoogle, HandIn } from "./Google.tsx";
@@ -301,6 +301,10 @@ export function useConnections() {
       setModels(list); setCatalogNote(''); return list;
     } catch (e) {
       if (revision.current !== id) return;
+      if(config.provider==='radius'){
+        const known=e instanceof Error && /^(Radius |Key not accepted)/.test(e.message);
+        setCatalogNote(known?e.message:'Couldn’t reach Radius. Check your connection and try again.');return;
+      }
       if(e instanceof Error && e.message==='Key refused') {
         setCatalogNote('Key not accepted. Check the provider and paste the key again.');
         return;
@@ -315,12 +319,25 @@ export function useConnections() {
     };
     note("Asking…");
     try {
-      const r = await tried(s, complete({ tier, system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: 20 }, s, request).then(reply=>{
-        if(!reply.text.trim())throw Error('No text returned. Check model support.');
+      const r = await tried(s, complete({ tier, system: "Reply with the single word: ready", tools: [], messages: [{ role: "user", text: "ready?" }], maxTokens: s.provider==="radius" ? 1024 : 20 }, s, request).then(reply=>{
+        if(!reply.text.trim())throw Error(s.provider==='radius'?'Radius returned no text. Try another model or use Model default for thinking.':'No text returned. Check model support.');
         return reply;
       }),tier);
       note(r.text ? "Reply: " + r.text.slice(0,60) : "No text returned. Check model support.");
-    } catch (e) { note(e instanceof Error ? e.message : String(e)); }
+    } catch (e) {
+      const msg=e instanceof Error ? e.message : String(e);
+      if(s.provider!=='radius')note(msg);
+      else if(/^The AI provider answered \d+: /.test(msg))note(msg.replace(/^The AI provider answered \d+: /,''));
+      else if(msg.startsWith('The AI provider failed:')){
+        if(/billing|insufficient (credit|balance)|payment required|\b402\b/i.test(msg))note(radiusProblem(402));
+        else if(/rate limit|\b429\b/i.test(msg))note(radiusProblem(429));
+        else if(/forbidden|permission denied|\b403\b/i.test(msg))note(radiusProblem(403));
+        else note('Radius could not run this model. Try another from the list or check your Radius account.');
+      }
+      else if(/^(Daily AI limit|AI requests disabled|Could not check the daily|Radius returned no text|Radius stopped before)/.test(msg))note(msg);
+      else if(e instanceof TypeError || (e instanceof Error && e.name==='TimeoutError'))note('Couldn’t reach Radius. Check your connection and retry.');
+      else note('Radius could not finish this request. Reload the available models and test another one.');
+    }
   };
   const modelRow = (tier: Tier) => {
     const fast = tier === "fast", label = fast ? "Fast" : "Strong";
@@ -358,7 +375,7 @@ export function useConnections() {
         <label><span className="label">Address</span><input className="field" value={s.baseUrl} onChange={(e) => up({ baseUrl: e.target.value.trim() })} autoCapitalize="none" /></label>
         <div className="row model-actions">
           <button className="btn" disabled={!s.key || !s.baseUrl || catalogNote === "Loading…"} onClick={()=>void loadModels()}>Load models</button>
-          {s.provider === "radius" && <button className="btn" onClick={()=>up({model:"claude-sonnet-5-5",fastModel:"claude-haiku-5-5",thinking:undefined,fastThinking:undefined})}>Use Sonnet + Haiku</button>}
+          {s.provider === "radius" && models.includes("claude-sonnet-5-5") && models.includes("claude-haiku-5-5") && <button className="btn" onClick={()=>up({model:"claude-sonnet-5-5",fastModel:"claude-haiku-5-5",thinking:undefined,fastThinking:undefined})}>Use Sonnet + Haiku</button>}
         </div>
         {catalogNote && <div role="status" className="hint">{catalogNote}</div>}
   </>;

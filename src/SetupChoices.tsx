@@ -8,7 +8,7 @@ import {slug} from '../kernel/sort.ts';
 
 type Connections = ReturnType<typeof useConnections>;
 const sources = {
-  radius: {name:'Radius', url:'', help:'Use the key issued with your Radius account. If you don’t have one, ask the person who manages your Radius access or choose a different provider.'},
+  radius: {name:'Radius', url:'', help:'Use a Radius API key with Gateway access. Signing in to another app doesn’t sign you in here. Paste just the key, without “Bearer”.'},
   anthropic: {name:'Anthropic (Claude)', url:'https://platform.claude.com/keys/api-keys', help:'Sign in to the Claude Console, choose Create Key and copy it here.'},
   openai: {name:'OpenAI', url:'https://platform.openai.com/api-keys', help:'Sign in to the OpenAI Platform, choose Create new secret key and copy it here. A ChatGPT subscription is separate.'},
 };
@@ -49,6 +49,17 @@ export function ProviderStep({c,choose}:{c:Connections;choose():void}) {
     setAttempted(true);
     const list=await loadModels(config,patch);
     if(!list)return;
+    if(provider==='radius' && !custom){
+      // A team may expose only its own models. Never force a public model ID.
+      const fresh=!s.key || changed;
+      const replace=fresh || !list.includes(config.model);
+      const dropFast=!!config.fastModel && !list.includes(config.fastModel);
+      if(replace || dropFast)up({
+        ...(replace?{model:list[0],thinking:undefined}:{}),
+        ...(dropFast?{fastModel:undefined,fastThinking:undefined}:{}),
+      });
+      choose();return;
+    }
     const [strong,fast]=recommendations[provider];
     if((!config.model || (!s.key && !s.fastModel && config.model===PRESETS[provider].model)) && !custom && list.includes(strong))up({model:strong,fastModel:list.includes(fast)?fast:undefined});
     else if(!config.model && list.length===1)up({model:list[0]});
@@ -76,10 +87,11 @@ export function ModelStep({c,back}:{c:Connections;back():void}){
   if(!s.key)return <><p>You can skip this step. To turn on AI, add a key first.</p><button className="btn primary" onClick={back}>Add AI key</button></>;
   const waiting=Object.values(notes).includes('Asking…');
   const [strong,fast]=recommendations[s.provider];
-  const recommended=models.includes(strong) && s.baseUrl===PRESETS[s.provider].baseUrl;
+  const recommended=s.provider!=='radius' && models.includes(strong) && s.baseUrl===PRESETS[s.provider].baseUrl;
   return <>
     <p>A model is the part of the AI service that answers you. {s.model ? <>Keep the choices below and tap <b>Test AI</b>. You can change them later.</> : <>Choose one for questions. You can leave the second choice blank.</>}</p>
     <fieldset disabled={waiting || catalogNote==='Loading…'} className="guide-fields">
+      {s.provider==='radius' && models.length>0 && <button className="btn" onClick={()=>up({model:models[0],fastModel:undefined,thinking:undefined,fastThinking:undefined})}>Use one Radius model for both tasks</button>}
       {recommended && <button className="btn" onClick={()=>up({model:strong, fastModel:models.includes(fast)?fast:undefined,thinking:undefined,fastThinking:undefined})}>Use recommended choices</button>}
       {!models.length && <button className="btn" disabled={catalogNote==='Loading…'} onClick={()=>void loadModels()}>Find available models</button>}
       {catalogNote && <p className="hint">{catalogNote}</p>}
@@ -95,7 +107,7 @@ export function ModelStep({c,back}:{c:Connections;back():void}){
               {models.map(id=><option key={id} value={id}>{id}</option>)}
             </select>:<input className="field" aria-label={name+' model'} placeholder={quick?'Leave blank to use Strong':'Model name from your provider'} autoCapitalize="none" spellCheck={false} value={value} onChange={e=>change(e.target.value)}/>}
           </label>
-          {value && <span className="hint" role="status">{notes[tier]==='Asking…'?'Testing…':notes[tier]&&!notes[tier]?.startsWith('Reply:')?'No reply. Check your key, model and internet connection.':mark==='done'?'✓ Answered successfully':mark==='trouble'?'Not accepted. Check the key and model.':'Not tested yet'}</span>}
+          {value && <span className="hint" role="status">{notes[tier]==='Asking…'?'Testing…':notes[tier]&&!notes[tier]?.startsWith('Reply:')?(s.provider==='radius'?notes[tier]:'No reply. Check your key, model and internet connection.'):mark==='done'?'✓ Answered successfully':mark==='trouble'?'Not accepted. Check the key and model.':'Not tested yet'}</span>}
         </div>;
       })}
       <p className="hint">Testing sends a short question, not your files. Your provider may charge for {s.fastModel?'two requests':'one request'}.</p>

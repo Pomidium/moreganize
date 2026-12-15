@@ -13,7 +13,7 @@ const host = process.env.DEVICE ? '127.0.0.1' : 'localhost';
 const independent = ['binder-steps','notebook-steps','recovery-steps','organizer-steps','organizer-stress-steps',
   'organizer-power-steps','simple-steps','offline-day-steps','merge-day-steps','attachment-recovery-steps',
   'restore-day-steps','account-steps','storage-scale-steps','school-year-steps','ink-steps','markup-steps',
-  'scan-batch','ipad-steps','signup-steps','guide-steps','setup-steps','onboard-school-steps','polish-steps','limits-steps','draw-steps','guide-ai-steps','direct-setup-steps','reset-steps'];
+  'scan-batch','ipad-steps','signup-steps','guide-steps','setup-steps','onboard-school-steps','polish-steps','limits-steps','draw-steps','guide-ai-steps','direct-setup-steps','reset-steps','radius-steps'];
 const slot=independent.findIndex(name=>process.argv[2]===`checks/${name}.mjs`);
 const port=process.env.JOURNEY ? 4600+["surface","write","choices"].indexOf(process.env.JOURNEY) : slot<0?4517:4521+slot;
 const server = await preview({ preview: { host, port, strictPort: true }, logLevel: "silent" });
