@@ -366,7 +366,7 @@ export function useConnections() {
   return {s, up, lines, modelRow, test, providerFields, googleFields, models, loadModels, catalogNote, notes};
 }
 
-export function SettingsSheet(props: { onAccount(): void; onClose(): void }) {
+export function SettingsSheet(props: { updates: ReturnType<typeof import('./updates.ts').useUpdates>; onAccount(): void; onClose(): void }) {
   const {s, up, lines, modelRow, test, providerFields, googleFields} = useConnections();
   const box = useRef<HTMLDivElement>(null);
   const [dataNote, setDataNote] = useState("");
@@ -394,6 +394,10 @@ export function SettingsSheet(props: { onAccount(): void; onClose(): void }) {
       <div className="box" ref={box} onClick={(e) => e.stopPropagation()}>
         <div className="row spread"><h2>Settings</h2><button className="btn plain" onClick={props.onClose}>Close</button></div>
         <button className="btn" onClick={props.onAccount}>Account & backup</button>
+        <div className="update-check">
+          <button className="btn" disabled={props.updates.saving} onClick={props.updates.ready ? props.updates.refresh : props.updates.check}>{props.updates.ready?'Refresh to update':'Check for updates'}</button>
+          <span role="status">{props.updates.message}</span>
+        </div>
         <section className="setup" aria-label="Connection status">
           <div className="label">Connections</div>
           {lines.filter(l=>l.id==='key'||l.id==='google').map((l) => (

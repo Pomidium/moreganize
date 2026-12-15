@@ -11,7 +11,7 @@ const server=createServer((req,res)=>{
   const asset=`assets/index-${version}.js`;
   if(path==='/'){
     res.setHeader('Content-Type','text/html');
-    return res.end(`<script src="./${asset}"></script><input id="draft">`);
+    return res.end(`<html data-release="${version}"><script src="./${asset}"></script><input id="draft">`);
   }
   res.setHeader('Content-Type','text/javascript');
   if(path==='/sw.js')return res.end(template.replace('__VERSION__',version).replace('__FILES__',JSON.stringify(['./','./'+asset])).replace('__LAZY__','[]'));

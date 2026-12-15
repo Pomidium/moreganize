@@ -24,4 +24,4 @@ if (new URLSearchParams(location.search).get('reset')==='1') {
 });
 
 // Kept on the device so it opens with no network (only in the built app).
-if (import.meta.env.PROD && "serviceWorker" in navigator) void navigator.serviceWorker.register("./sw.js").catch(() => {});
+if (import.meta.env.PROD && new URLSearchParams(location.search).get("reset")==="1" && "serviceWorker" in navigator) void navigator.serviceWorker.register("./sw.js").catch(() => {});

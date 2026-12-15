@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { MainMenu } from "@excalidraw/excalidraw";
 import { find, titleOf, words } from "../kernel/find.ts";
 import { ask, type Turn, boardTitle, HOME, placeNew, posField, pagesOf, coverOps, nextSheet, notebookParent, boardPaper, stampSaved } from "./agent.ts";
+import { useUpdates } from './updates.ts';
 import { Onboarding } from "./Onboarding.tsx";
 import { Contents } from "./Contents.tsx";
 import { Organizer } from "./Organizer.tsx";
@@ -51,6 +52,7 @@ function Action({ name, label }: { name: keyof typeof icons; label?:string }) {
 export function App() {
   const { state, index, associations, neural } = useStore();
   const saveWarning=useSaveWarning();
+  const updates=useUpdates(()=>{handle.current?.flush();deskHandle.current?.flush();});
 
   const nextGroup = associations && [...associations.questions.values()].flat().filter(g=>g.ids.length>1).sort((a,b)=>b.ids.length-a.ids.length)[0];
   const board = field(state, "app", "board") || HOME;
@@ -452,6 +454,11 @@ export function App() {
         </>}
       </div>
       {top}
+      {updates.ready && !updates.later && !saveWarning && !sheet && !guide && !busy && !chosen && !account.panel && !scanning && !drawing && !text && !open && !organizing && !libraryOpen && !tools &&
+        <aside className="update-bar"><span role="status">{updates.message}</span>
+          <button className="btn" disabled={updates.saving} onClick={updates.refresh}>Refresh</button>
+          <button className="btn plain" onClick={updates.postpone}>Later</button>
+        </aside>}
       {saveWarning&&<div className="unsaved-banner" role="alert">Not saved yet. Keep this tab open and free up storage. Retrying automatically.</div>}
       {contents && activeBook && sheetId && <Contents state={state} nb={activeBook} board={sheetId} turn={turn}
         pinned={id=>(desk ? deskHandle : handle).current?.focus([id])} close={()=>showContents(false)} />}
@@ -551,7 +558,7 @@ export function App() {
           else commit('user',[{op:'set',node:'app',field:'board',value:id}]);
         }}
         add={()=>files.current?.click()} busy={busy} message={status?.text}/>}
-      {sheet && <SettingsSheet onAccount={() => { closeSheet(); account.open(); }} onClose={closeSheet} />}
+      {sheet && <SettingsSheet updates={updates} onAccount={() => { closeSheet(); account.open(); }} onClose={closeSheet} />}
       {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(id, count, pdf) => {
         setScanning(false); setMode("board");
         setStatus({ text: pdf ? `Saved ${count} page${count === 1 ? "" : "s"} as one PDF.` : "Scan saved and filed." });

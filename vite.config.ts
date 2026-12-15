@@ -28,8 +28,11 @@ function offline(): Plugin {
       for (const f of clean) hash.update(f).update(readFileSync(join(root, f)));
       const list = keep.map((f) => (f === "index.html" ? "./" : "./" + f));
       const lazyList = lazy.map((f) => "./" + f);
+      const release = hash.digest("hex").slice(0, 12);
+      const html = join(root, 'index.html');
+      writeFileSync(html, readFileSync(html,'utf8').replace('<html ', `<html data-release="${release}" `));
       const sw = readFileSync("scripts/sw.template.js", "utf8")
-        .replace("__VERSION__", () => hash.digest("hex").slice(0, 12))
+        .replace("__VERSION__", () => release)
         .replace("__FILES__", () => JSON.stringify(list))
         .replace("__LAZY__", () => JSON.stringify(lazyList));
       writeFileSync(join(root, "sw.js"), sw);

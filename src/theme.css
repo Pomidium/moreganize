@@ -623,3 +623,6 @@ label.row { min-height: 36px; }
 .account .verify-copy {margin:4px 8px 4px 0;}
 
 .unsaved-banner {position:fixed;z-index:1000;top:env(safe-area-inset-top,0);left:50%;transform:translateX(-50%);width:max-content;max-width:96vw;background:#ffdb9e;color:#33220a;padding:6px 14px;border-radius:0 0 8px 8px;font-weight:600;text-align:center;pointer-events:none;}
+.update-bar,.update-check {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:16px var(--font-prose);}
+.update-bar {position:fixed;z-index:15;bottom:calc(84px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);max-width:94vw;width:max-content;background:#18283c;color:white;padding:8px 14px;border-radius:14px;box-shadow:0 5px 24px #0007;}
+.update-bar .btn,.update-check .btn {min-height:44px;}

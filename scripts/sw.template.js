@@ -5,6 +5,9 @@ const FILES = __FILES__;
 const LAZY = __LAZY__;
 const PREFIX = "moreganize-" + encodeURIComponent(new URL(self.registration.scope).pathname) + "-";
 const CACHE = PREFIX + VERSION;
+self.addEventListener('message', event => {
+  if (event.data === 'moreganize-release') event.ports[0]?.postMessage(VERSION);
+});
 
 const toURL = (f) => new URL(f, self.registration.scope).href;
 let allowed;
@@ -31,7 +34,7 @@ self.addEventListener("install", (event) => {
         if (f === "./") {
           const html = await r.clone().text();
           const entry = FILES.find((name) => /^\.\/assets\/index-[\w-]+\.js$/.test(name) && html.includes('src="' + name + '"'));
-          if (!entry) throw new Error("App and offline assets are from different releases");
+          if (!entry || !html.includes('data-release="' + VERSION + '"')) throw new Error("App and offline assets are from different releases");
         }
         await cache.put(toURL(f), r);
       }));

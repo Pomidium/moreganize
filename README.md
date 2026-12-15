@@ -1,5 +1,7 @@
 # moreganize
 
+**Updates:** Keep the same bookmark. When **Update ready** appears, tap **Refresh** after finishing any open forms, or choose **Later** and go to **Settings → Refresh to update** when convenient. **Settings → Check for updates** checks manually. Never clear site data to update.
+
 **First run:** Tap **Start a notebook** to write immediately, **Open board** for a blank canvas on first use, or **Guide me through setup** for Welcome, account sync, an AI key, model choices, school imports, a first workspace and review. [Open the full guide](https://pomidium.github.io/moreganize/?setup=all) or [go straight to AI](https://pomidium.github.io/moreganize/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
 
 
