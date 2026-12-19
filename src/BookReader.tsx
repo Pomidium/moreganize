@@ -1,3 +1,5 @@
+import {packetFor} from '../kernel/packets.ts';
+import {packetPDF} from './packetPDF.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { titleOf } from '../kernel/find.ts';
@@ -37,6 +39,11 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
   const {state} = useStore();
   const files = useMemo(()=>[...state.nodes.values()].filter(n=>isBook(n)||isTextBook(n)||isImageFile(n)),[state.nodes]);
   const current = state.nodes.get(id);
+  const packet=packetFor(state,id),position=packet.indexOf(id);
+  const goSheet=(offset:number)=>{
+    const n=state.nodes.get(packet[position+offset]);
+    if(n)switchFile({id:n.id,title:titleOf(state,n)});
+  };
   const text = !!current && isTextBook(current), image = !!current && isImageFile(current);
   const [layers,setLayers] = useState<{host:HTMLDivElement;number:number}[]>([]);
   // Both leaves share a pen epoch. Reject a finger that was down during a
@@ -213,9 +220,9 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
   const download = async () => {
     setExporting(true);
     try {
-      const copy=await markedPdf(await pdfBytes(id),now().state.fields.get(id) ?? new Map());
+      const copy=packet.length>1?await packetPDF(state,packet,getBlob):await markedPdf(await pdfBytes(id),now().state.fields.get(id) ?? new Map());
       const link=document.createElement('a');link.href=URL.createObjectURL(copy);
-      link.download=title.replace(/\.pdf$/i,'')+' - marked.pdf';link.click();
+      link.download=title.replace(/\.pdf$/i,'')+(packet.length>1?' - packet.pdf':' - marked.pdf');link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),60000);
     } catch {setError('Could not make a marked PDF. Your annotations are still in Moreganize.');}
     finally {setExporting(false);}
@@ -243,6 +250,12 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
     </div>
     <div className="reader-nav">
     {doc && <form onSubmit={e=>{e.preventDefault();const n=Number(new FormData(e.currentTarget).get('page')); if(Number.isInteger(n)&&n>=1&&n<=doc.numPages)setPage(n);}}>
+      {packet.length>1&&<>
+        <button type="button" className="btn" aria-label="Previous packet sheet" disabled={position===0} onClick={()=>goSheet(-1)}>‹</button>
+        <span>Packet · {position+1} / {packet.length}</span>
+        <button type="button" className="btn" aria-label="Next packet sheet" disabled={position===packet.length-1} onClick={()=>goSheet(1)}>›</button>
+        <button type="button" className="btn packet-export" disabled={exporting} onClick={()=>void download()}>{exporting?'Preparing…':'Packet PDF ↓'}</button>
+      </>}
       {!image && <>
       <button className="btn" type="button" disabled={first<=1} onClick={()=>turn(-1)}>Previous</button>
       <label>{kind} <input key={page} className="field" name="page" aria-label={kind+" page"} type="number" inputMode="numeric" required min={1} max={doc.numPages} defaultValue={page}/> / {doc.numPages}</label>

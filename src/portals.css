@@ -1,0 +1,414 @@
+/* Live nested board portals & edge zoom-out controls.
+ * Uses Bubble UI dark glass theme variables from theme.css. */
+
+.portals-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.portals-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.board-portal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 330px;
+  height: 455px;
+  transform-origin: top left;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius, 11px);
+  background: var(--bubble-aqua-window, linear-gradient(165deg, #27445de8, #15263bf5 48%, #111f30f7));
+  border: 1px solid var(--bubble-edge, rgba(150, 213, 255, 0.24));
+  box-shadow: var(--bubble-window-shadow, 0 0 0 1px rgba(0, 5, 14, 0.48), 0 16px 46px rgba(0, 5, 14, 0.35));
+  overflow: hidden;
+  pointer-events: auto;
+  user-select: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.board-portal:hover {
+  border-color: color-mix(in srgb, var(--bubble-accent, #65dcff) 55%, var(--bubble-rim, #45637c));
+}
+
+.board-portal.drawing {
+  border-color: var(--bubble-accent, #65dcff);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--bubble-accent, #65dcff) 42%, transparent),
+    var(--bubble-window-shadow, 0 16px 46px rgba(0, 5, 14, 0.35));
+}
+
+.board-portal.drop-accept {
+  border-color: var(--success, #78efbc);
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--success, #78efbc) 55%, transparent),
+    0 16px 42px rgba(0, 5, 14, 0.45);
+}
+
+.board-portal.drop-cycle {
+  border-color: var(--error, #ff939c);
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--error, #ff939c) 55%, transparent),
+    0 16px 42px rgba(0, 5, 14, 0.45);
+}
+
+/* While dragging a card in Excalidraw, pass all pointer events through to the canvas. */
+.portals-layer.dragging-card .board-portal,
+.portals-layer.dragging-card .portal-edge-rail {
+  pointer-events: none;
+}
+
+.portal-header {
+  flex: none;
+  height: 44px;
+  padding: 6px 10px 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bubble-rail, linear-gradient(180deg, rgba(25, 43, 62, 0.92), rgba(25, 43, 62, 0.92)));
+  border-bottom: 1px solid var(--border-subtle, rgba(56, 84, 108, 0.38));
+}
+
+.portal-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.portal-title {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--foreground, #e3f2ff);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-stats {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--muted-foreground, #aac2d9);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-open-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.portal-surface {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background-color: var(--canvas-bg, #151d26);
+  --border: var(--canvas-dot, #314659);
+  overflow: hidden;
+}
+
+.portal-canvas-host {
+  position: absolute;
+  inset: 8px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.portal-canvas-host canvas {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.portal-empty-cue {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted-foreground, #aac2d9);
+  pointer-events: none;
+}
+
+.portal-target-ring {
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  border: 1.5px dashed color-mix(in srgb, var(--bubble-accent, #65dcff) 52%, transparent);
+  background: radial-gradient(circle, color-mix(in srgb, var(--bubble-accent, #65dcff) 14%, transparent), transparent 70%);
+}
+
+.portal-draw-zone {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+  z-index: 2;
+}
+
+.portal-drop-banner {
+  position: absolute;
+  inset: auto 12px 12px;
+  z-index: 3;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.portal-drop-banner.accept {
+  background: rgba(16, 48, 39, 0.88);
+  color: var(--success, #78efbc);
+  border: 1px solid color-mix(in srgb, var(--success, #78efbc) 55%, transparent);
+}
+
+.portal-drop-banner.cycle {
+  background: rgba(58, 20, 28, 0.9);
+  color: var(--error, #ff939c);
+  border: 1px solid color-mix(in srgb, var(--error, #ff939c) 55%, transparent);
+}
+
+.portal-footer {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  background: rgba(15, 25, 38, 0.88);
+  border-top: 1px solid var(--border-subtle, rgba(56, 84, 108, 0.38));
+}
+
+.portal-cue {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--muted-foreground, #aac2d9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-card-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.portal-pill {
+  max-width: 96px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(101, 220, 255, 0.12);
+  border: 1px solid rgba(101, 220, 255, 0.24);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  color: var(--foreground, #e3f2ff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-pill.more {
+  flex: none;
+  color: var(--muted-foreground, #aac2d9);
+}
+
+/* Recursive back control & breadcrumb bar inside child boards */
+.portal-nav {
+  position: absolute;
+  top: 72px;
+  left: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  background: var(--bubble-aqua-window, linear-gradient(165deg, #27445de8, #15263bf5));
+  border: 1px solid var(--bubble-edge, rgba(150, 213, 255, 0.24));
+  box-shadow: var(--bubble-float-shadow, 0 10px 30px rgba(0, 5, 14, 0.35));
+  pointer-events: auto;
+  max-width: calc(100% - 32px);
+}
+
+.portal-back-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+.portal-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.portal-crumb {
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+
+.portal-crumb::after {
+  content: "/";
+  margin-left: 6px;
+  color: var(--muted-foreground, #aac2d9);
+  opacity: 0.6;
+}
+
+.portal-crumb-here {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--foreground, #e3f2ff);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+
+.portal-nav-cue {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--muted-foreground, #aac2d9);
+  white-space: nowrap;
+  padding-right: 4px;
+}
+
+/* Deliberate edge zoom-out rails */
+.portal-edge-rail {
+  position: absolute;
+  top: 124px;
+  bottom: 112px;
+  width: 26px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.portal-edge-rail.left {
+  left: 0;
+  border-radius: 0 14px 14px 0;
+}
+
+.portal-edge-rail.right {
+  right: 0;
+  border-radius: 14px 0 0 14px;
+}
+
+.portal-edge-rail:hover,
+.portal-edge-rail.arming {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--bubble-accent, #65dcff) 24%, transparent),
+    color-mix(in srgb, var(--bubble-accent, #65dcff) 6%, transparent)
+  );
+}
+
+.portal-edge-rail.right:hover,
+.portal-edge-rail.right.arming {
+  background: linear-gradient(
+    270deg,
+    color-mix(in srgb, var(--bubble-accent, #65dcff) 24%, transparent),
+    color-mix(in srgb, var(--bubble-accent, #65dcff) 6%, transparent)
+  );
+}
+
+.portal-edge-pill {
+  position: relative;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  padding: 12px 4px;
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground, #aac2d9);
+  background: rgba(15, 25, 38, 0.72);
+  border: 1px solid var(--bubble-edge, rgba(150, 213, 255, 0.24));
+  overflow: hidden;
+  opacity: 0.45;
+  transition: opacity 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.portal-edge-rail.left .portal-edge-pill {
+  transform: rotate(180deg);
+}
+
+.portal-edge-rail:hover .portal-edge-pill,
+.portal-edge-rail.arming .portal-edge-pill {
+  opacity: 1;
+  color: var(--foreground, #e3f2ff);
+  border-color: var(--bubble-accent, #65dcff);
+}
+
+.portal-edge-bar {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--bubble-accent, #65dcff) 32%, transparent);
+  transform-origin: bottom center;
+  transform: scaleY(0);
+  pointer-events: none;
+}
+
+.portal-edge-rail.arming .portal-edge-bar {
+  transform: scaleY(1);
+  transition: transform 0.75s linear;
+}
+
+@media (max-width: 739px) {
+  .portal-nav {
+    top: 64px;
+    left: 8px;
+    gap: 4px;
+  }
+  .portal-nav-cue,
+  .portal-crumbs {
+    display: none;
+  }
+  .portal-edge-rail {
+    width: 18px;
+  }
+}
+
+/* Reserve the outer edge for the return gesture, clear of both docks. */
+.app:has(.portal-nav) .dock { --edge: max(28px, env(safe-area-inset-left)); }
+@media (max-width:640px) {
+  .app:has(.portal-nav) .dock { --edge: 16px; }
+  .portal-edge-rail { width: 15px; }
+  .portal-edge-pill { padding-inline: 0; font-size: 10px; }
+  .portal-nav-cue { display: none; }
+}

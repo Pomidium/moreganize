@@ -27,7 +27,7 @@ export default async function(page,shot){
   assert.equal(await page.$$eval('.guide nav [data-mark=skipped]',els=>els.length),4);
   const [chooser]=await Promise.all([page.waitForFileChooser(),tap('.guide-body button')]);await chooser.cancel();await step('first');
   await page.evaluate(()=>{const dt=new DataTransfer();dt.items.add(new File(['Study notes'],'Notes.txt',{type:'text/plain'}));const el=document.querySelector('input[multiple]');el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));});
-  await tap('form.box .btn.go');await page.waitForSelector('.guide [data-line=first][data-mark=done]');
+  assert.equal(await page.$('form.box'),null,'imports should not ask for a description');await page.waitForSelector('.guide [data-line=first][data-mark=done]');
   await tap('.guide footer .plain');await step('google');await advance();await step('first');
   await page.setViewport({width:1180,height:820,hasTouch:true});await step('first');await advance();
   await page.waitForSelector('.guide-review');assert.equal(await page.$$eval('.guide-review',els=>els.length),3);

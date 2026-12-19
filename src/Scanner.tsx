@@ -11,7 +11,6 @@ import {
   savedIdsOf,
   setSessionDraft,
   type Filter,
-  type SaveMode,
   type ScanPage,
   type StackProgress,
 } from "./scanner/stack.ts";
@@ -105,8 +104,7 @@ export function Scanner(props: {
   const [enlarged, enlarge] = useState(false);
   const [preview, setPreview] = useState("");
   const [about, setAbout] = useState(() => initialDraft?.about ?? "");
-  const [singlePdf, setSinglePdf] = useState(() => initialDraft?.singlePdf ?? false);
-  const [mode, setMode] = useState<SaveMode>(() => initialDraft?.mode ?? "packet");
+  const [moreOpen, setMoreOpen] = useState(() => Boolean(initialDraft?.pdfExport || initialDraft?.packetCommittedId));
   const [packetCommittedId, setPacketCommittedId] = useState(() => initialDraft?.packetCommittedId ?? "");
   const [progress, setProgress] = useState<StackProgress>(() => computeProgress(initialDraft?.pages ?? []));
   const [camera, setCamera] = useState<"asking" | "live" | "none">("asking");
@@ -117,14 +115,14 @@ export function Scanner(props: {
 
   const count = pages.length;
   const savedIds = savedIdsOf(pages);
-  const savedCount = pages.filter(p=>p.status==='saved').length;
-  const separateCommitted = pages.some(p=>!!p.committedId);
+  const savedCount = pages.filter((p) => p.status === "saved").length;
+  const separateCommitted = pages.some((p) => !!p.committedId);
   const failedCount = pages.filter((p) => p.status === "failed").length;
   const remainingCount = count - savedCount;
-  const isSeparate = (count > 1 && mode === "separate") || separateCommitted;
-  const pdf = !isSeparate && scanAsPdf(count, singlePdf);
-  const hasRecoverable = savedCount > 0 || failedCount > 0 || !!packetCommittedId;
-  const locked = !!packetCommittedId || !!current && (current.status === "saved" || !!current.committedId);
+  const isPdfRecovery = !!packetCommittedId;
+  const canExportPdf = count > 0 && !separateCommitted && !savedCount;
+  const hasRecoverable = savedCount > 0 || failedCount > 0 || separateCommitted || isPdfRecovery;
+  const locked = isPdfRecovery || (!!current && (current.status === "saved" || !!current.committedId));
 
   // Keep any partially-failed queue recoverable within the current session.
   useEffect(() => {
@@ -133,15 +131,14 @@ export function Scanner(props: {
         pages,
         index,
         about,
-        singlePdf,
-        mode: isSeparate ? "separate" : mode,
+        pdfExport: isPdfRecovery || moreOpen,
         packetCommittedId: packetCommittedId || undefined,
         warning,
       });
     } else if (!count) {
       clearSessionDraft();
     }
-  }, [hasRecoverable, pages, index, about, singlePdf, mode, isSeparate, packetCommittedId, warning, count]);
+  }, [hasRecoverable, pages, index, about, moreOpen, isPdfRecovery, packetCommittedId, warning, count]);
 
   // The live camera, when the device offers one; otherwise the system camera through the photo button.
   useEffect(() => {
@@ -256,7 +253,7 @@ export function Scanner(props: {
 
   const close = () => {
     if (hasRecoverable) {
-      if (isSeparate && remainingCount === 0 && savedCount > 0) {
+      if (!isPdfRecovery && remainingCount === 0 && savedCount > 0) {
         finishSeparated(savedIds);
         return;
       }
@@ -264,8 +261,7 @@ export function Scanner(props: {
         pages,
         index,
         about,
-        singlePdf,
-        mode: isSeparate ? "separate" : mode,
+        pdfExport: isPdfRecovery || moreOpen,
         packetCommittedId: packetCommittedId || undefined,
         warning,
       });
@@ -286,60 +282,62 @@ export function Scanner(props: {
     else props.onClose();
   };
 
-  const save = async () => {
-    if (!count || busy) return;
-    if (isSeparate) {
-      if (remainingCount === 0 && savedCount > 0) {
-        finishSeparated(savedIds);
-        return;
-      }
-      const bad = pages.findIndex((p) => p.status !== "saved" && !p.committedId && !usable(p.corners));
+  const saveSheets = async () => {
+    if (!count || busy || isPdfRecovery) return;
+    if (remainingCount === 0 && savedCount > 0) {
+      finishSeparated(savedIds);
+      return;
+    }
+    const bad = pages.findIndex((p) => p.status !== "saved" && !p.committedId && !usable(p.corners));
+    if (bad >= 0) {
+      select(bad);
+      warn(`Check the corners on page ${bad + 1}.`);
+      return;
+    }
+    warn("");
+    setMoreOpen(false);
+    const result = await fileSeparateSheets(pages, "", {
+      flatten: (p) => flatten(p),
+      readPage,
+      bringScan,
+      ensureSaved,
+      onPages: (next) => {
+        setPages(next);
+        setProgress(computeProgress(next));
+      },
+      onProgress: (prog, label) => {
+        setProgress(prog);
+        setBusy(label);
+      },
+    });
+    setBusy("");
+    setPages(result.pages);
+    setProgress(computeProgress(result.pages));
+    if (result.failedIndex >= 0) {
+      const msg = failureSummary(result.pages, result.failedIndex);
+      select(result.failedIndex);
+      warn(msg);
+      setSessionDraft({
+        pages: result.pages,
+        index: result.failedIndex,
+        about: "",
+        pdfExport: false,
+        warning: msg,
+      });
+    } else {
+      finishSeparated(result.savedIds);
+    }
+  };
+
+  const savePdf = async () => {
+    if (!count || busy || separateCommitted || savedCount > 0 || !scanAsPdf(count, true)) return;
+    if (!packetCommittedId) {
+      const bad = pages.findIndex((p) => !usable(p.corners));
       if (bad >= 0) {
         select(bad);
         warn(`Check the corners on page ${bad + 1}.`);
         return;
       }
-      warn("");
-      const result = await fileSeparateSheets(pages, about, {
-        flatten: (p) => flatten(p),
-        readPage,
-        bringScan,
-        ensureSaved,
-        onPages: (next) => {
-          setPages(next);
-          setProgress(computeProgress(next));
-        },
-        onProgress: (prog, label) => {
-          setProgress(prog);
-          setBusy(label);
-        },
-      });
-      setBusy("");
-      setPages(result.pages);
-      setProgress(computeProgress(result.pages));
-      if (result.failedIndex >= 0) {
-        const msg = failureSummary(result.pages, result.failedIndex);
-        select(result.failedIndex);
-        warn(msg);
-        setSessionDraft({
-          pages: result.pages,
-          index: result.failedIndex,
-          about,
-          singlePdf,
-          mode: "separate",
-          warning: msg,
-        });
-      } else {
-        finishSeparated(result.savedIds);
-      }
-      return;
-    }
-
-    const bad = pages.findIndex((p) => !usable(p.corners));
-    if (bad >= 0) {
-      select(bad);
-      warn(`Check the corners on page ${bad + 1}.`);
-      return;
     }
     warn("");
     let committed = packetCommittedId;
@@ -353,27 +351,27 @@ export function Scanner(props: {
           images.push(image);
           reads.push(await readPage(image));
         }
-        setBusy(pdf ? "Saving one PDF…" : "Saving photo…");
-        const file = pdf ? await (await import("./scanner/document.ts")).documentPdf(images) : images[0];
+        setBusy("Saving one PDF…");
+        const file = await (await import("./scanner/document.ts")).documentPdf(images);
         committed = await bringScan(file, reads, about);
         setPacketCommittedId(committed);
       } else {
-        setBusy(pdf ? "Finishing PDF save…" : "Finishing photo save…");
+        setBusy("Finishing PDF save…");
       }
       await ensureSaved("Scan");
       clearSessionDraft();
-      props.onSaved(committed, count, pdf);
+      props.onSaved(committed, count, true);
     } catch {
       const msg = "Could not finish saving. Your pages are still here. Check storage and try again.";
+      const failedPages = pages.map((p) => ({ ...p, status: "failed" as const }));
       setBusy("");
       warn(msg);
-      setPages(pages.map(p=>({...p,status:"failed"})));
+      setPages(failedPages);
       setSessionDraft({
-        pages,
+        pages: failedPages,
         index,
         about,
-        singlePdf,
-        mode,
+        pdfExport: true,
         packetCommittedId: committed || undefined,
         warning: msg,
       });
@@ -403,21 +401,21 @@ export function Scanner(props: {
               ? "Page found. Drag a corner to adjust."
               : "Check the edges. Drag corners to crop.");
 
-  const saveLabel = !isSeparate
-    ? pdf
-      ? `Save PDF · ${count}`
-      : "Save photo"
+  const saveLabel = isPdfRecovery
+    ? "Retry PDF"
     : remainingCount === 0 && savedCount > 0
       ? `Done · ${savedCount} saved`
       : savedCount > 0
         ? `Retry ${remainingCount} sheet${remainingCount === 1 ? "" : "s"}`
-        : `Save ${count} sheets`;
+        : count === 1
+          ? "Save"
+          : `Save ${count} sheets`;
 
   return (
     <div
       className="scanner"
-      data-mode={count <= 1 && !savedCount ? "single" : isSeparate ? "separate" : "packet"}
-      data-progress={isSeparate ? `${progress.saved}/${progress.total}` : undefined}
+      data-mode={isPdfRecovery ? "pdf" : "separate"}
+      data-progress={count > 0 && !isPdfRecovery ? `${progress.saved}/${progress.total}` : undefined}
     >
       <header>
         <span className="title">Scan</span>
@@ -441,9 +439,7 @@ export function Scanner(props: {
           <video ref={video} playsInline muted />
         ) : (
           <div className="empty">
-            {camera === "asking"
-              ? "Opening the camera…"
-              : "Take a photo or choose pictures. Save multiple pages as one PDF or separate sheets."}
+            {camera === "asking" ? "Opening the camera…" : "Take a photo or choose pictures."}
           </div>
         )}
         {enlarged && preview && (
@@ -503,6 +499,36 @@ export function Scanner(props: {
             )}
           </div>
         )}
+        {canExportPdf && (moreOpen || isPdfRecovery) && (
+          <div
+            className="scan-more"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              padding: "8px 18px",
+              borderTop: "1px solid var(--border)",
+              background: "var(--bubble-rail)",
+            }}
+          >
+            <input
+              className="field"
+              style={{ width: "min(280px, 100%)", height: 44 }}
+              disabled={isPdfRecovery}
+              value={about}
+              onChange={(e) => setAbout(e.target.value)}
+              placeholder="PDF name (optional)"
+              aria-label="PDF name"
+            />
+            {!isPdfRecovery && (
+              <button className="btn" onClick={savePdf}>
+                Save PDF · {count}
+              </button>
+            )}
+          </div>
+        )}
         <footer>
           {current ? (
             <>
@@ -532,7 +558,7 @@ export function Scanner(props: {
               </button>
               <button
                 className="btn"
-                disabled={!!packetCommittedId}
+                disabled={isPdfRecovery}
                 onClick={() => {
                   select(-1);
                   if (!hasRecoverable) warn("");
@@ -558,40 +584,18 @@ export function Scanner(props: {
           )}
           {count > 0 && (
             <>
-              <input
-                className="field"
-                disabled={!!packetCommittedId || separateCommitted}
-                value={about}
-                onChange={(e) => setAbout(e.target.value)}
-                placeholder={isSeparate ? "Note for each sheet (optional)" : "Document name (optional)"}
-                aria-label="what it is"
-              />
-              {count === 1 && !separateCommitted ? (
-                <select
-                  className="btn"
-                  aria-label="Save as"
-                  disabled={!!packetCommittedId}
-                  value={pdf ? "PDF" : "Photo"}
-                  onChange={(e) => setSinglePdf(e.target.value === "PDF")}
-                >
-                  <option>Photo</option>
-                  <option>PDF</option>
-                </select>
-              ) : (
-                <select
-                  className="btn"
-                  aria-label="Save as"
-                  disabled={separateCommitted || !!packetCommittedId}
-                  value={isSeparate ? "separate" : "packet"}
-                  onChange={(e) => setMode(e.target.value as SaveMode)}
-                >
-                  <option value="packet">One PDF</option>
-                  <option value="separate">Separate sheets</option>
-                </select>
-              )}
-              <button className="btn go" onClick={save}>
+              <button className="btn go" onClick={isPdfRecovery ? savePdf : saveSheets}>
                 {saveLabel}
               </button>
+              {canExportPdf && !isPdfRecovery && (
+                <button
+                  className={"btn plain" + (moreOpen ? " on" : "")}
+                  aria-expanded={moreOpen}
+                  onClick={() => setMoreOpen((v) => !v)}
+                >
+                  More
+                </button>
+              )}
             </>
           )}
         </footer>

@@ -1,3 +1,4 @@
+import {surfacePositions} from './surfacePositions.ts';
 import { papers } from "./drawing/papers.ts";
 import {assignmentSets} from "../kernel/assignments.ts";
 import { askFiler, acceptDate, checkReply, REQUEST, GUARD as REVIEW, FILING, REMINDER } from "../kernel/policy.generated.ts";
@@ -51,17 +52,21 @@ function placeCards(world: World, ids: string[], shape = "", heading = "", batch
   let y = Math.round(at.y - CARD.h);
   const height = Math.ceil(ids.length / cols) * dy;
   const moving = new Set(ids);
-  const occupied: number[] = [];
-  for (const [id, fields] of world.snap().state.fields) {
+  const occupied:{top:number;end:number}[]=[];
+  const {state}=world.snap();
+  for (const [id, fields] of state.fields) {
     const pos = fields.get(field);
     if (!pos || moving.has(id)) continue;
     const [ox, oy] = pos.split(",").map(Number);
-    if (ox < x + cols * dx && ox + dx > x && Number.isFinite(oy)) occupied.push(oy);
+    const surface=fields.get('desk:'+world.board())==='1'||state.nodes.get(id)?.kind==='board';
+    if (ox < x + cols * dx && ox + (surface?366:dx) > x && Number.isFinite(oy)) {
+      occupied.push({top:oy,end:oy+(surface?532:dy)});
+    }
   }
   // Sweep once, so even a crowded board has a free spot beyond the last row.
-  for (const top of occupied.sort((a,b) => a-b)) {
+  for (const {top,end} of occupied.sort((a,b) => a.top-b.top)) {
     if (top >= y + height) break;
-    y = Math.max(y, top + dy + (heading ? 64 : 0));
+    y = Math.max(y, end + (heading ? 64 : 0));
   }
   const ops: Op[] = ids.map((node, i) => ({ op: "set", node, field,
     value: (x + i % cols * dx) + "," + (y + Math.floor(i / cols) * dy) }));
@@ -198,8 +203,16 @@ export function notebookOps(id: string, title: string, paper: Paper): Op[] {
 }
 export const pageNode = (nb: string, title: string, n: number): Node => ({ id: `board:${nb}:${n}`, kind: "board", title: `${title} · ${n}`, text: "", meta: { notebook: nb, page: String(n) } });
 /** The same empty board or one-page notebook in Tools and first-run setup. */
-export function workspaceOps(kind:'board'|'notebook',id:string,title:string,paper:Paper):Op[] {
-  if(kind==='board') return [{op:'add',node:{id,kind,title,text:'',meta:{}}},{op:'set',node:id,field:'paper',value:paper}];
+export function workspaceOps(kind:'board'|'notebook',id:string,title:string,paper:Paper,context?:Pick<World,'snap'|'board'|'anchor'>):Op[] {
+  if(kind==='board') {
+    const ops:Op[]=[{op:'add',node:{id,kind,title,text:'',meta:{}}},{op:'set',node:id,field:'paper',value:paper}];
+    if(context){
+      const {state}=context.snap(), board=context.board(), parent=notebookParent(state,board);
+      if(id!==parent)ops.push({op:'set',node:id,field:'parentBoard',value:parent},
+        ...surfacePositions(state,parent,[id],parent===board?context.anchor():{x:0,y:0}));
+    }
+    return ops;
+  }
   const page=pageNode(id,title,1);
   return [...notebookOps(id,title,paper),{op:'add',node:page},{op:'set',node:id,field:'at',value:page.id}];
 }
@@ -368,7 +381,7 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const id = state.nodes.has(what) && what.startsWith("board:") ? what : "board:" + slug(name);
       if (!state.nodes.has(id) && kind !== "board") return `nothing is called "${what}". To make it, say kind: board or notebook.`;
       const ops: Op[] = [];
-      if (!state.nodes.has(id)) ops.push({ op: "add", node: { id, kind: "board", title: name, text: "", meta: {} } });
+      if (!state.nodes.has(id)) ops.push(...workspaceOps('board',id,name,paperType(str(a.paper)||'dots'),world));
       ops.push({ op: "set", node: "app", field: "board", value: id });
       put(ops);
       return "opened " + name;

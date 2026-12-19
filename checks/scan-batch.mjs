@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PDFDocument} from 'pdf-lib';
@@ -38,6 +38,9 @@ export default async function(page,shot) {
     await scan('Full page');await scan('Rotate');await page.waitForFunction(()=>{const i=document.querySelector('.scanner img.flat');return i?.naturalHeight>i?.naturalWidth});
     for(let i=0;i<3;i++) await scan('Rotate');
     await page.waitForFunction(()=>{const i=document.querySelector('.scanner img.flat');return i?.naturalWidth>i?.naturalHeight});
+    assert.equal(await page.$('.scanner input.field'),null,'PDF name input should be hidden behind More by default');
+    await scan('More');
+    await page.waitForSelector('.scanner input.field');
     await page.type('.scanner input.field','Test packet');
     for(const width of [375,820,1180]) {
       await page.setViewport({width,height:820,hasTouch:true});
@@ -51,7 +54,7 @@ export default async function(page,shot) {
     assert.equal(info.length,1);assert.equal(info[0].meta.pages,'2');assert.match(info[0].text,/geometry[\s\S]*biology/i);
     await page.click('.panel a[download]');
     const file=join(dir,'Test packet.pdf');
-    for(let i=0;i<100&&!existsSync(file);i++) await new Promise(r=>setTimeout(r,50));
+    for(let i=0;i<100&&(!existsSync(file)||statSync(file).size===0);i++) await new Promise(r=>setTimeout(r,50));
     const doc=await PDFDocument.load(readFileSync(file));
     assert.equal(doc.getPageCount(),2);
     assert.deepEqual(doc.getPages().map(p=>p.getWidth()>p.getHeight()),[true,false]);

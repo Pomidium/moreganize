@@ -1,3 +1,6 @@
+import {packetFor,inferPackets,correctPackets,batchFor} from '../kernel/packets.ts';
+import {surfacePositions} from './surfacePositions.ts';
+import {isBook,isImageFile} from './pages.ts';
 import {dailyLimit,usedToday} from './limits.ts';
 import {visualQuery} from '../kernel/visual.ts';
 import {searchVisual} from './visualSearch.ts';
@@ -93,6 +96,7 @@ export function App() {
   const visual=useRef<AbortController|null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
+  useEffect(()=>{setOpen(null);setPicked({ink:[]});setStatus(null);},[board]);
   const [hushed, setHushed] = useState("");
   const [organizing,setOrganizing]=useState<boolean|'School'>(false);
   useEffect(()=>{
@@ -103,13 +107,13 @@ export function App() {
     };
     window.addEventListener('keydown',shortcut,true);return ()=>window.removeEventListener('keydown',shortcut,true);
   },[]);
-  const [libraryOpen,setLibraryOpen] = useState<boolean | "papers">(false);
+  const [libraryOpen,setLibraryOpen] = useState(false);
   const [tools, setTools] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [widget, setWidget] = useState<string | null>(null);
   const pen = usePenInput();
-  const [chosen, setChosen] = useState<File[] | null>(null); // files picked with + Add, waiting for "what is it?"
-  const [about, setAbout] = useState("");
+  const pendingFiles=useRef<File[]>([]);
+  const recentPapers=useRef<{board:string;ids:string[]}>({board:'',ids:[]});
   // what the agent can bring up
   useEffect(() => setUi((what, id) => {
     setDrawing(false);
@@ -167,7 +171,62 @@ export function App() {
     setMode("board");
     requestAnimationFrame(() => handle.current?.focus(ids));
   };
+  const spread=(ids:string[],fresh=false,batch?:string)=>{
+    let s=now().state;
+    if(fresh){
+      const grouping=inferPackets(s,ids);
+      if(grouping.length){commit('agent',grouping);s=now().state;}
+    }
+    const papers=[...new Set(ids.flatMap(id=>packetFor(s,id)))].filter(id=>{
+      const n=s.nodes.get(id);return n&&(isImageFile(n)||isBook(n));
+    });
+    if(!papers.length||s.nodes.get(board)?.meta.notebook)return false;
+    const added=papers.filter(id=>!s.fields.get(id)?.get('at:'+board)||s.fields.get(id)?.get('desk:'+board)!=='1');
+    const ops=surfacePositions(s,board,added,world.anchor());
+    if(ops.length)commit('user',ops,batch);
+    const prev=recentPapers.current;
+    let view= papers.slice(0,6);
+    if(papers.length===1&&prev.board===board&&prev.ids.length&&added.length){
+      const previous=prev.ids.at(-1)!, fields=now().state.fields;
+      const point=(id:string)=>fields.get(id)?.get('at:'+board)?.split(',').map(Number);
+      const a=point(previous),b=point(papers[0]);
+      if(a&&b&&a[1]===b[1]&&Math.abs(a[0]-b[0])===366&&fields.get(previous)?.get('desk:'+board)==='1')
+        view=[previous,papers[0]];
+    }
+    recentPapers.current={board,ids:view.length===2&&papers.length===1?view:papers};
+    setOpen(null);setLibraryOpen(false);setDue(false);setPicked({ink:[]});
+    focusCards(view);
+    return true;
+  };
+  const correct=(id:string,join:boolean,selection?:string[])=>{
+    const s=now().state,group=packetFor(s,id);
+    const available=(key:string)=>{
+      const n=s.nodes.get(key);return n&&isImageFile(n)&&s.fields.get(key)?.get('at:'+board)&&s.fields.get(key)?.get('desk:'+board)==='1';
+    };
+    let ids=selection??[id];
+    if(join&&!selection){
+      const ordered=batchFor(s,id).filter(available);
+      const at=ordered.indexOf(id);
+      const candidates=[...ordered.slice(at+1),...ordered.slice(0,at).reverse()];
+      const neighbor=candidates.find(key=>!group.includes(key));
+      if(neighbor) ids=ordered.indexOf(neighbor)<at?[neighbor,id]:[id,neighbor];
+      else {
+        const coords=(key:string)=>s.fields.get(key)!.get('at:'+board)!.split(',').map(Number);
+        const [x,y]=coords(id);
+        const distance=(key:string)=>{const [a,b]=coords(key);return Math.hypot(a-x,b-y);};
+        const other=[...s.nodes.keys()].filter(key=>available(key)&&!group.includes(key)).sort((a,b)=>distance(a)-distance(b))[0];
+        if(other)ids=coords(other)[0]<x?[other,id]:[id,other];
+      }
+    }
+    if(!join)ids=ids.filter(key=>packetFor(s,key).length>1);
+    const ops=correctPackets(s,ids,join);
+    if(!ops.length){setStatus({text:join?'Bring two different photos onto the board first.':'These sheets are already separate.'});return;}
+    const batch=crypto.randomUUID();commit('user',ops,batch);
+    recentPapers.current={board,ids:[...new Set(ids.flatMap(key=>packetFor(now().state,key)).concat(group))]};
+    setOpen(null);setStatus({text:join?'Joined as one packet.':'Split into separate sheets.',batch});
+  };
   const showOnBoard = (id: string) => {
+    if(spread([id])){setStatus(null);return;}
     const ops = placeNew(world, [id]);
     if (ops.length) commit("user", ops);
     if (innerWidth < 740) setDue(false);
@@ -181,6 +240,13 @@ export function App() {
     setBusy(true); setStatus(null);
     let hits: Hit[] = [];
     try {
+      const action=!useInk&&/^(?:please )?(?:make (?:them |these |those |it )?)?(split|separate|combine|join|merge|group|keep together|one packet|one document)\b(?: (?:them|it|the|these|those|this|into|as|a|one|single|separate|pages?|sheets?|documents?|packets?|together|apart|please))*[.!?]*$/i.exec(q);
+      if(action){
+        const selected=picked.node?[picked.node]:recentPapers.current.board===board?recentPapers.current.ids:[];
+        const ids=(selected.length?selected:[...state.nodes.keys()]).filter(id=>state.fields.get(id)?.get('desk:'+board)==='1'&&state.fields.get(id)?.get('at:'+board)&&state.nodes.has(id)&&isImageFile(state.nodes.get(id)!));
+        if(!ids.length||(!selected.length&&ids.length>2)){setStatus({text:'Select a paper or retrieve the sheets you mean first.'});return;}
+        correct(ids[0],!/^split|^separate/i.test(action[1]),ids.length>1?ids:undefined);setText('');return;
+      }
       const tag = !useInk && /^#[\w/-]+$/.test(q) ? q.slice(1).toLowerCase() : "";
       const clues=!tag&&!useInk&&visualQuery(q);
       if(clues){
@@ -214,18 +280,20 @@ export function App() {
         // A standalone tag always searches locally.
         if (useInk) throw new Error("Reading handwriting needs an AI key: add one in Settings.");
         const cards = tag ? find(state, index, { all: [tag], limit: 6 })
-          : words(q).length ? find(state, index, { words: q, limit: 6 }) : [];
+          : words(q).length ? find(state, index, { words: q.replace(/^(?:please )?(?:pull up|bring up|show me|retrieve|open|find)(?: my| the)?\s+/i,''), limit: 6 }) : [];
         const matches = cards.map(c => c.id);
         const ops = placeNew(world, matches);
         const batch = ops.length ? crypto.randomUUID() : undefined;
         if (ops.length) commit("user", ops, batch);
-        if (matches.length) focusCards(matches);
+        const readyToWrite=matches.length&&spread(matches,false,batch);
+        if (matches.length&&!readyToWrite) focusCards(matches);
         const message = hits.length ? "Matching PDF pages · tap to open" : matches.length ? "Select a match to see details."
           : !state.nodes.size ? "No cards yet. Scan a page or use + Add to get started."
           : !tag && !words(q).length ? "Enter a word with at least two letters or a #tag."
           : "No matches. Try a shorter search or a #tag.";
         // Collapse the editing field before showing results, not between a press and release on a match.
         if (pen.askBox.current?.value.trim() === q) pen.askBox.current.blur();
+        if(readyToWrite&&!hits.length&&matches.every(id=>packetFor(now().state,matches[0]).includes(id))){setStatus(null);setText('');return;}
         setStatus({ hits, matches, batch, text: (capped ? "AI limit reached or unavailable · Local search. " : "") + message + missing + pending });
       } else {
         const image = useInk ? await handle.current?.inkImage(picked.ink) : null;
@@ -233,37 +301,49 @@ export function App() {
         setTier("strong");
         turns.current = [...turns.current.slice(-2), { q: q || "(a handwritten request)", a: out.status, ids: out.shown }];
         setStatus({ hits, text: out.status, batch: now().log.size && [...now().log.values()].some((e) => e.batch === out.batch) ? out.batch : undefined });
-        if (out.shown.length) focusCards(out.shown);
+        if (out.shown.length&&!spread(out.shown,false,out.batch)) focusCards(out.shown);
         setText(value => value.trim() === q ? "" : value);
       }
     } catch (e) { setStatus({ hits, text: e instanceof Error ? e.message : String(e), error: true }); }
     finally { visual.current=null;setBusy(false); }
   };
 
-  const addFiles = async (list: File[] | FileList | null, what = "") => {
+  const addFiles = async (list: File[]) => {
     if (!list?.length || busy) return;
     setBusy(true); setMode("board");
     const ids = new Set<string>(), failed: string[] = [];
     for (const file of [...list]) {
       setStatus({ text: "Adding " + file.name + "…" });
       try {
-        ids.add(await bringFile(file, what, (done, total) =>
+        ids.add(await bringFile(file, "", (done, total) =>
           setStatus({ text: `Indexing ${file.name} · ${done} / ${total} pages` })));
       } catch (e) {
         failed.push(file.name + ": " + (e instanceof Error ? e.message : String(e)));
       }
     }
+    const onDesk=ids.size&&spread([...ids],true);
+    if(ids.size&&!onDesk)focusCards([...ids]);
     let pending = false;
     if (ids.size) {
       try { await ensureSaved('Import'); }
       catch { pending = true; }
     }
     setBusy(false);
-    if (ids.size) focusCards([...ids]);
+
+    if(onDesk&&!failed.length&&!pending){setStatus(null);return;}
     const summary = ids.size ? `${ids.size} ${ids.size === 1 ? "card" : "cards"} on the board.` : "";
     setStatus({ text: summary + (failed.length ? " Could not add " + failed.join("; ") : "") +
       (pending ? " Save pending. Keep this tab open while Moreganize retries." : ""), error: pending || !!failed.length });
   };
+
+  const receive=(list:FileList|null)=>{
+    if(!list?.length)return;
+    if(busy)pendingFiles.current.push(...list);
+    else void addFiles([...list]);
+  };
+  useEffect(()=>{
+    if(!busy&&pendingFiles.current.length)void addFiles(pendingFiles.current.splice(0));
+  },[busy]);
 
   // A board can stay open overnight without a single edit.
   const [, refreshTime] = useState(0);
@@ -342,13 +422,11 @@ export function App() {
     <div ref={app} className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + " tworow" + (notebook.writing ? " notebook" : "") + (drawing ? " drawing-only" : "")} onDragOver={(e) => e.preventDefault()} onDropCapture={(e) => {
       if (!e.dataTransfer.files.length) return;
       e.preventDefault(); e.stopPropagation();
-      if (chosen) setChosen([...chosen, ...e.dataTransfer.files]);
-      else if (busy) { setChosen([...e.dataTransfer.files]); setAbout(""); }
-      else void addFiles(e.dataTransfer.files);
+      receive(e.dataTransfer.files);
     }}>
       <div className="stage">
         {mode === "board"
-          ? <Board unfolded={notebook.desk} inline={notebook.openHere} key={board} board={board} state={state} openNotebook={notebook.openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
+          ? <Board papers={{packet:id=>packetFor(state,id),correct,unfold:id=>spread([id]),open:id=>setBook({id,title:titleOf(state,state.nodes.get(id)!)})}} unfolded={notebook.desk} inline={notebook.openHere} key={board} board={board} state={state} openNotebook={notebook.openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
             const jump=pendingWriting.current;
             if(jump?.board===board){pendingWriting.current=null;h.focus(jump.ids,true);}
           }} menu={menu} paper={boardPaper(state,board)} />
@@ -372,7 +450,7 @@ export function App() {
         </>}
       </div>
       {top}
-      {updates.ready && !updates.later && !saveWarning && !sheet && !setupGuide.open && !busy && !chosen && !account.panel && !scanning && !drawing && !text && !open && !organizing && !libraryOpen && !tools &&
+      {updates.ready && !updates.later && !saveWarning && !sheet && !setupGuide.open && !busy && !account.panel && !scanning && !drawing && !text && !open && !organizing && !libraryOpen && !tools &&
         <aside className="update-bar"><span role="status">{updates.message}</span>
           <button className="btn" disabled={updates.saving} onClick={updates.refresh}>Refresh</button>
           <button className="btn plain" onClick={updates.postpone}>Later</button>
@@ -387,7 +465,7 @@ export function App() {
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
       {organizing && <Organizer school={organizing==='School'} setupSchool={()=>{setOrganizing(false);setupGuide.school();}} close={()=>setOrganizing(false)} board={id=>{setOrganizing(false);showOnBoard(id);}}
         open={id=>{setOrganizing(false);if(state.nodes.get(id)?.kind==='notebook')notebook.openNotebook(id);else setOpen(id);}}/>}
-      {libraryOpen && <Library backup={()=>{setLibraryOpen(false);account.open();}} papersOnly={libraryOpen==='papers'} scan={()=>{setLibraryOpen(false);setScanning(true);}} close={()=>setLibraryOpen(false)}
+      {libraryOpen && <Library desk={notebook.writing?undefined:id=>showOnBoard(id)} backup={()=>{setLibraryOpen(false);account.open();}} scan={()=>{setLibraryOpen(false);setScanning(true);}} close={()=>setLibraryOpen(false)}
         detail={id=>{setLibraryOpen(false);setDue(false);setOpen(id);}}
         read={({id,title})=>setBook({id,title})}
         notebook={id=>{setLibraryOpen(false);notebook.openNotebook(id);}}
@@ -396,7 +474,8 @@ export function App() {
       {tools && <Tools indexInk={mode==='board'?indexInk:undefined} account={() => { setTools(false); account.open(); }} state={state} board={board} close={() => setTools(false)} calculator={() => { setTools(false); setWidget(null); setCalcOpen(true); }} open={(id,onBoard) => {
         setTools(false); setOpen(null); setMode("board"); setDue(false);
         const node = now().state.nodes.get(id);
-        if (id === HOME || node?.kind === "board") commit("user", [{ op: "set", node: "app", field: "board", value: id }]);
+        if(node?.kind==='board'&&onBoard)focusCards([id]);
+        else if (id === HOME || node?.kind === "board") commit("user", [{ op: "set", node: "app", field: "board", value: id }]);
         else if (node?.kind === "notebook" && onBoard) {
           commit('user',coverOps(world,id));
           notebook.openHere(id);
@@ -447,19 +526,8 @@ export function App() {
           <button className="btn go" disabled={busy || !text.trim()}>{busy ? <span className="spin" /> : hasKey ? "Ask" : "Search"}</button>
         </form>
       </div>
-      <input ref={files} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) { setChosen([...e.target.files]); setAbout(""); } e.target.value = ""; }} />
-      {chosen && (
-        <div className="sheet" onClick={() => setChosen(null)}>
-          <form className="box" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (busy) return; const list = chosen; setChosen(null); void addFiles(list, about); }}>
-            <h2>{chosen.length === 1 ? chosen[0].name : `${chosen.length} files`}</h2>
-            <div className="hint">Say what {chosen.length === 1 ? "it is" : "they are"}, typed or written with the Pencil. Or leave it empty: it is read and sorted either way.</div>
-            <label><span className="label">What is it? (optional)</span>
-              <input className="field" autoFocus value={about} onChange={(e) => setAbout(e.target.value)} placeholder="e.g. bio lab handout, chapter 6" autoComplete="off" /></label>
-            <div className="row" style={{ marginTop: 16, justifyContent: "flex-end" }}><button type="button" className="btn plain" onClick={() => setChosen(null)}>Cancel</button><button className="btn go" disabled={busy}>{busy ? "Please wait…" : "Add"}</button></div>
-          </form>
-        </div>
-      )}
-      {book && <BookReader at={book} switchFile={next=>{setBook(next);setOpen(next.id);}} close={()=>setBook(null)}/>}
+      <input ref={files} type="file" multiple hidden onChange={e=>{receive(e.target.files);e.target.value='';}} />
+      {book && <BookReader at={book} switchFile={next=>{setBook(next);if(open)setOpen(next.id);}} close={()=>setBook(null)}/>}
       {pen.penField && (
         <div className="handpad-float">
           <HandPad field={pen.penField} label={nameOf(pen.penField)} onClose={pen.closePad}
@@ -468,7 +536,7 @@ export function App() {
         </div>
       )}
       {account.panel}
-      {setupGuide.open && !account.panel && !chosen && <Onboarding scan={()=>setScanning(true)} updates={updates} organize={school=>setOrganizing(school?'School':true)} account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
+      {setupGuide.open && !account.panel && <Onboarding scan={()=>setScanning(true)} updates={updates} organize={school=>setOrganizing(school?'School':true)} account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
         opened={id=>{
           const item=now().state.nodes.get(id);
           setMode('board');setOpen(null);notebook.closeDesk();
@@ -478,13 +546,14 @@ export function App() {
         add={()=>files.current?.click()} busy={busy} message={status?.text}/>}
       {sheet && <SettingsSheet updates={updates} onAccount={() => { closeSheet(); account.open(); }} onClose={closeSheet} />}
       {scanning && <Scanner onSeparated={ids=>{
-        setScanning(false); setMode('board'); focusCards(ids);
-        setLibraryOpen('papers');
-        setStatus({text:ids.length+(ids.length===1?' sheet':' sheets')+' saved on this device. Check Library → Papers for anything needing review.'});
+        setScanning(false); setMode('board');
+        if(!spread(ids,true))focusCards(ids);
+        setStatus(null);
+        void ensureSaved('Grouping').catch(()=>setStatus({text:'Photos saved. Keep this tab open until the board finishes saving.',error:true}));
       }} onClose={() => setScanning(false)} onSaved={(id, count, pdf) => {
         setScanning(false); setMode("board");
         setStatus({ text: pdf ? `Saved ${count} page${count === 1 ? "" : "s"} as one PDF.` : "Scan saved on this device. Find it in Library → Papers." });
-        focusCards([id]);
+        if(!spread([id]))focusCards([id]);
         if (pdf) setOpen(id);
       }} />}
     </div>

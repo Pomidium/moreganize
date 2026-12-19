@@ -2,8 +2,7 @@ import type { Corners } from "./scan.ts";
 
 export type Filter = "Sheet" | "Clean" | "Original";
 export type SheetStatus = "pending" | "reading" | "saving" | "saved" | "failed";
-export type SaveMode = "packet" | "separate";
-export type PageRead = { text: string; by: "device" | "ai"; uncertain?:boolean };
+export type PageRead = { text: string; by: "device" | "ai"; uncertain?: boolean };
 
 export type ScanPage = {
   id: string;
@@ -36,8 +35,7 @@ export type SessionDraft = {
   pages: ScanPage[];
   index: number;
   about: string;
-  singlePdf: boolean;
-  mode: SaveMode;
+  pdfExport?: boolean;
   packetCommittedId?: string;
   warning: string;
 };

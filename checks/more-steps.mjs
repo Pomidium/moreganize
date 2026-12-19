@@ -16,13 +16,18 @@ export default async function (page, shot) {
   const png = await mg(() => { const c = document.createElement("canvas"); c.width = 400; c.height = 300; const g = c.getContext("2d"); g.fillStyle = "#3a6"; g.fillRect(0, 0, 400, 300); g.fillStyle = "#fc3"; g.beginPath(); g.arc(200, 150, 80, 0, 7); g.fill(); return c.toDataURL("image/png").split(",")[1]; });
   writeFileSync("/tmp/mg/IMG_2231.png", Buffer.from(png, "base64"));
   await (await page.$('input[type=file][multiple]:not([accept])')).uploadFile("/tmp/mg/IMG_2231.png");
-  await page.waitForSelector(".sheet form input.field");
+  await page.waitForSelector('.paper-desk-sheet[data-loaded="1"]');
+  await page.click('.library-trigger');await page.waitForSelector('.library .paper-open');
+  await page.click('.library article:has(.paper-open) .library-title');
+  await page.waitForSelector('.panel.right [aria-label="what it is"]');
   await shot("m1-what-is-it");
-  await page.type(".sheet form input.field", "diagram of mitosis stages in a cell, from the lab"); await page.keyboard.press("Enter");
+  await page.type('.panel.right [aria-label="what it is"]', "diagram of mitosis stages in a cell, from the lab"); await page.keyboard.press("Enter");
   await page.waitForFunction(() => [...window.moreganize.now().state.nodes.values()].some((n) => n.kind === "file"), { timeout: 60000 }); await wait(600);
   const pic = await mg(async () => { const m = window.moreganize, s = m.now(); const n = [...s.state.nodes.values()].find((x) => x.kind === "file"); const blob = await m.getBlob(n.id);
-    return { title: n.title, ask: s.state.fields.get(n.id)?.get("ask"), type: n.meta.type, kept: blob instanceof Blob && blob.type, tags: [...s.state.tags.get(n.id)], found: [...(s.index.byWord.get("diagram") ?? [])].includes(n.id), on: !!s.state.fields.get(n.id)?.get("at:board:home") }; });
+    return { title: s.state.fields.get(n.id)?.get("title")||n.title, ask: s.state.fields.get(n.id)?.get("ask"), type: n.meta.type, kept: blob instanceof Blob && blob.type, tags: [...s.state.tags.get(n.id)], found: [...(s.index.byWord.get("diagram") ?? [])].includes(n.id), on: !!s.state.fields.get(n.id)?.get("at:board:home") }; });
   check("a picture is accepted, and what you say it is names it, files it and finds it", pic.kept === "image/png" && pic.title.startsWith("diagram of mitosis") && (pic.tags.includes("course/biology") || pic.ask === "course/biology") && pic.found && pic.on, JSON.stringify(pic));
+  await page.click('.panel.right .row button');
+  await page.click('.paper-desk-collapse');
   // said later, in the card's panel
   await mg(() => { const m = window.moreganize; m.commit("source", [{ op: "add", node: { id: "x1", kind: "file", title: "scan0007", text: "", meta: {} } }]); m.describe("x1", "polynomial roots practice, factor each equation"); });
   const later = await mg(() => { const s = window.moreganize.now().state; return { title: s.fields.get("x1").get("title"), tags: [...(s.tags.get("x1") ?? [])] }; });

@@ -3,8 +3,9 @@ import { useState } from "react";
 import type { State } from "../kernel/log.ts";
 import { titleOf } from "../kernel/find.ts";
 import { slug } from "../kernel/sort.ts";
-import { HOME, notebookId, workspaceOps, boardPaper, papers, type Paper } from "./agent.ts";
-import { commit,settings } from "./store.ts";
+import { HOME, notebookId, notebookParent, workspaceOps, boardPaper, papers, type Paper } from "./agent.ts";
+import { commit, settings } from "./store.ts";
+import { world } from "./world.ts";
 
 const fields = { check: "Checkbox", count: "Counter", text: "Text field" };
 type Part = { kind: keyof typeof fields; label: string };
@@ -37,7 +38,14 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
   const saved = [...state.nodes.values()].filter(n => (n.kind === "board" && !n.meta.notebook && n.id !== HOME) || ["notebook", "widget", "template", "sticker"].includes(n.kind));
   const create = (onBoard=false) => {
     if (!ready) return;
-    if (mode === "board" || mode === "notebook") {
+    if (mode === "board") {
+      const parent = notebookParent(state, board);
+      commit('user',workspaceOps('board',id,title,paper,world));
+      if(onBoard){open(parent===board?id:parent,parent===board);return;}
+      open(id, false);
+      return;
+    }
+    if (mode === "notebook") {
       commit('user',workspaceOps(mode,id,title,paper));
     } else {
       commit("user", [{ op: "add", node: { id, kind: "widget", title, text: "", meta: { parts: JSON.stringify(parts) } } },
@@ -73,7 +81,7 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
         <label>Name<input autoFocus className="field" value={name} maxLength={60} placeholder={mode === "notebook" ? "Chemistry" : mode === "board" ? "Exam week" : "Study tracker"} onChange={e => setName(e.target.value)} /></label>
         {duplicate && <p role="alert">That name is taken. Choose another or open it from the library.</p>}
         {title && !slug(title) && <p role="alert">Include a letter A–Z or a number in the name.</p>}
-        {mode !== "widget" && <p className="hint">{mode === "board" ? "A separate, open canvas for cards and drawings." : "A notebook on your board. Turn past the last page for a fresh sheet."}</p>}
+        {mode !== "widget" && <p className="hint">{mode === "board" ? "Draw in the center to enter this board. Hold at the edge to return." : "A notebook on your board. Turn past the last page for a fresh sheet."}</p>}
         {mode !== "widget" ? <PaperPicker value={paper} change={setPaper} /> : <>
           <p>Build your own tool. Give each field a label. Your entries are saved automatically.</p>
           {parts.map((part,i) => <div className="row part" key={i}>
@@ -86,7 +94,7 @@ export function Tools({ state, board, close, calculator, open, account, indexInk
           <button type="button" className="btn" disabled={parts.length >= 30} onClick={() => setParts([...parts,blank()])}>+ Field</button>
         </>}
         <div className="row spread tool-actions"><button type="button" className="btn plain" onClick={() => setMode("library")}>Back</button>
-          {mode==='notebook' && !nb && <button type="button" className="btn" disabled={!ready} onClick={()=>create(true)}>Create on board</button>}
+          {((mode === "notebook" && !nb) || mode === "board") && <button type="button" className="btn" disabled={!ready} onClick={() => create(true)}>Create on board</button>}
           <button className="btn go" disabled={!ready}>{mode==='notebook' && !nb ? 'Open full page' : 'Create & open'}</button></div>
       </form>}
     </div>

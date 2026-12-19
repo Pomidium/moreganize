@@ -1,3 +1,4 @@
+import {packetFor} from '../kernel/packets.ts';
 import {assignmentSets} from "../kernel/assignments.ts";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { grouped, initial, library, noSubject, views, type Entry, type Grain, type Lens, type PaperKind } from '../kernel/library.ts';
@@ -46,10 +47,10 @@ function PaperPreview({id}:{id:string}) {
   return <canvas className="paper-preview" aria-hidden="true" width={144} height={184} ref={ref}/>;
 }
 
-export function Library({close,detail,read,notebook,add,scan,backup,papersOnly=false}:{backup?:()=>void;papersOnly?:boolean;close:()=>void;detail:(id:string)=>void;read:(item:Entry)=>void;notebook:(id:string)=>void;add:()=>void;scan?:()=>void}) {
+export function Library({close,detail,read,notebook,add,scan,backup,desk}:{desk?:(id:string)=>void;backup?:()=>void;close:()=>void;detail:(id:string)=>void;read:(item:Entry)=>void;notebook:(id:string)=>void;add:()=>void;scan?:()=>void}) {
   const {state,associations}=useStore();
   const [clock,setClock]=useState(Date.now);
-  const [lens,setLens]=useState<Lens>({...initial,papers:papersOnly});
+  const [lens,setLens]=useState<Lens>(initial);
   const [selected,select]=useState('');
   const [unit,setUnit]=useState(''),[chapter,setChapter]=useState('');
   const [limit,setLimit]=useState(60);
@@ -166,6 +167,7 @@ export function Library({close,detail,read,notebook,add,scan,backup,papersOnly=f
           </div>}
           {rows.slice(0,limit).map(item=>{
             const n=state.nodes.get(item.id)!;
+            const packet=packetFor(state,item.id);
             const readable=isBook(n)||isImageFile(n)||isTextBook(n);
             const at=due||assignments?item.due:timeline&&byAdded?item.added:item.date;
             const dateLabel=due||assignments?'Due':timeline&&byAdded?'Added':item.source;
@@ -177,6 +179,7 @@ export function Library({close,detail,read,notebook,add,scan,backup,papersOnly=f
               <button className="library-title" title="View details and tags" onClick={()=>detail(item.id)}>
                 <span className="label shelf-meta-line">
                   {item.paperKind?<span className="shelf-badge shelf-badge-paper">{paperLabel[item.paperKind]}{(item.pages??0)>1?` · ${item.pages} pp`:''}</span>:<span>{item.kind}</span>}
+                  {packet.length>1&&<span>Packet · {packet.indexOf(item.id)+1}/{packet.length}</span>}
                   <span>· {item.subjects.join(' / ')||noSubject}</span>
                   {item.unreadable&&<span className="shelf-badge shelf-badge-warn" title={item.indexError||'Check the text on this sheet'}>Check text</span>}
                   {!item.unreadable&&!item.subjects.length&&item.paper&&<span className="shelf-badge shelf-badge-unfiled">Unfiled</span>}
@@ -219,6 +222,7 @@ export function Library({close,detail,read,notebook,add,scan,backup,papersOnly=f
                 <button className="btn go">Save &amp; file</button><button type="button" className="btn plain" onClick={()=>setDescribeId('')}>Cancel</button>
               </form>:<footer>
                 {readable&&<button className="btn" onClick={()=>read(item)}>Open</button>}
+                {item.paper&&desk&&readable&&<button className="btn" onClick={()=>desk(item.id)}>{packet.length>1?'Packet on board':'On board'}</button>}
                 {n.kind==='notebook'&&<button className="btn" onClick={()=>notebook(item.id)}>Open notebook</button>}
                 <button className="btn plain" onClick={()=>{setDescribeId('');setEdit(item.id);}}>{suggestedCourse?'Review: '+suggestedCourse:item.subjects.length?'Change subject':'File under…'}</button>
                 {suggestedCourse&&<button className="btn" onClick={()=>fileTo(item,item.suggestion!.slice(7))}>Accept {suggestedCourse}</button>}

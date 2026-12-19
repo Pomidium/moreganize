@@ -1,3 +1,6 @@
+import {BoardPortals} from './BoardPortals.tsx';
+import {PaperDesk,type PaperDeskProps} from './PaperDesk.tsx';
+import {surfaceView} from './surfacePositions.ts';
 import {editedPage,writingStarted} from "./autoInk.ts";
 // The whiteboard. Cards are drawn from the state and their moves are written back as events.
 // Ink is events too: each stroke or shape is a field `ink:<its id>` on the board, so drawings sync and merge like everything else.
@@ -58,7 +61,7 @@ type View = Pick<ReturnType<ExcalidrawImperativeAPI["getAppState"]>,"width"|"hei
 const pageViews = new Map<string,View>();
 let lastPen: { currentItemStrokeColor:string; currentItemStrokeWidth:number; currentItemOpacity:number } | undefined;
 
-export function Board(props: { embedded?:boolean; unfolded?:string; inline?(id:string):void; board: string; state: State; openNotebook(id:string):void; onPick(p: Picked): void; handle(h: BoardHandle): void; menu: ReactNode; paper: import("./agent.ts").Paper }) {
+export function Board(props: { papers?: Pick<PaperDeskProps,'correct'|'open'|'packet'|'unfold'>; embedded?:boolean; unfolded?:string; inline?(id:string):void; board: string; state: State; openNotebook(id:string):void; onPick(p: Picked): void; handle(h: BoardHandle): void; menu: ReactNode; paper: import("./agent.ts").Paper }) {
   const { board, state } = props;
   const [ink, setInk] = useState<{ board: string; elements: unknown[]; files: Record<string, unknown> } | null>(null);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
@@ -427,6 +430,13 @@ export function Board(props: { embedded?:boolean; unfolded?:string; inline?(id:s
           const s = a.getAppState();
           return { x: Math.round(-s.scrollX + s.width / 2 / s.zoom.value), y: Math.round(-s.scrollY + s.height / 2 / s.zoom.value) };
         });
+        const fitSurfaces=(ids:string[])=>{
+          const {width,height}=a.getAppState();
+          const view=surfaceView(now().state,board,ids,width,height);
+          if(!view||isPage)return false;
+          a.updateScene({appState:{...view,zoom:{value:view.zoom.value as View['zoom']['value']}},captureUpdate:CaptureUpdateAction.NEVER});
+          return true;
+        };
         props.handle({
           flush() { settleRef.current(); },
           draw() { a.setActiveTool({ type: "freedraw" }); },
@@ -435,6 +445,7 @@ export function Board(props: { embedded?:boolean; unfolded?:string; inline?(id:s
             return a.getSceneElements().filter(e=>e.type==='freedraw'&&(!selected.size||selected.has(e.id))).map(e=>e.id);
           },
           focus(ids,ink=false) {
+            if(!ink && fitSurfaces(ids))return;
             const selected=new Set(ids);
             window.setTimeout(() => {
               const els = a.getSceneElements().filter((e) => selected.has(ink?e.id:(e as unknown as El).customData?.node ?? ""));
@@ -464,6 +475,7 @@ export function Board(props: { embedded?:boolean; unfolded?:string; inline?(id:s
               return;
             }
           }
+          if(!isPage&&fitSurfaces([...now().state.fields.keys()]))return;
           // open on what is there, not on an empty corner
           if (a.getSceneElements().length) a.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.8, maxZoom: 1 });
         }, 0);
@@ -478,6 +490,10 @@ export function Board(props: { embedded?:boolean; unfolded?:string; inline?(id:s
     >
       <MainMenu>{props.menu}<MainMenu.Separator /><MainMenu.DefaultItems.SaveAsImage /><MainMenu.DefaultItems.Help /></MainMenu>
     </Excalidraw>
+    {!isPage&&!props.embedded&&<>
+      <BoardPortals board={board} state={state} api={api} flush={()=>settleRef.current()}/>
+      {props.papers&&<PaperDesk board={board} state={state} api={api} {...props.papers}/>}
+    </>}
     {!isPage && books.length>0 && <div className="covers" ref={covers}>
       <div className="covers-world" ref={coversWorld} style={{ position: "absolute", top: 0, left: 0, transformOrigin: "0 0", pointerEvents: "none" }}>
         {books.map(n=><NotebookCover key={n.id} id={n.id} state={state} pages={pagesByBook.get(n.id)} open={props.openNotebook} inline={props.inline ?? props.openNotebook}/>)}

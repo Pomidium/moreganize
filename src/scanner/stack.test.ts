@@ -84,8 +84,7 @@ test("fileSeparateSheets: partial failure on bringScan keeps queue recoverable a
     pages: first.pages,
     index: first.failedIndex,
     about: "",
-    singlePdf: false,
-    mode: "separate",
+    pdfExport: false,
     warning: failureSummary(first.pages, first.failedIndex),
   });
   const recovered = getSessionDraft();
@@ -160,4 +159,44 @@ test("savedIdsOf deduplicates identical content IDs while preserving order", () 
   const b = { ...makePage("b"), status: "saved" as const, savedId: "same" };
   const c = { ...makePage("c"), status: "saved" as const, savedId: "other" };
   assert.deepEqual(savedIdsOf([a, b, c]), ["same", "other"]);
+});
+
+test("fileSeparateSheets: handles a single normal page and retries durability without duplicating", async () => {
+  const pages = [makePage("solo")];
+  const brought: string[] = [];
+  let failEnsure = true;
+
+  const first = await fileSeparateSheets(pages, "", {
+    flatten: async (p) => p.source,
+    readPage: async (b) => ({ text: await b.text(), by: "device" }),
+    bringScan: async (b) => {
+      const id = await b.text();
+      brought.push(id);
+      return `node-${id}`;
+    },
+    ensureSaved: async () => {
+      if (failEnsure) throw Error("Storage temporarily busy");
+    },
+  });
+
+  assert.equal(first.failedIndex, 0);
+  assert.deepEqual(first.savedIds, []);
+  assert.equal(first.pages[0].status, "failed");
+  assert.equal(first.pages[0].committedId, "node-solo");
+
+  failEnsure = false;
+  const retry = await fileSeparateSheets(first.pages, "", {
+    flatten: async (p) => p.source,
+    readPage: async (b) => ({ text: await b.text(), by: "device" }),
+    bringScan: async (b) => {
+      const id = await b.text();
+      brought.push(id);
+      return `node-${id}`;
+    },
+    ensureSaved: async () => {},
+  });
+
+  assert.equal(retry.failedIndex, -1);
+  assert.deepEqual(retry.savedIds, ["node-solo"]);
+  assert.deepEqual(brought, ["solo"]);
 });

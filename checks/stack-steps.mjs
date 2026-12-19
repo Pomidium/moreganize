@@ -112,16 +112,21 @@ export default async function (page, shot) {
     await page.waitForSelector('.scanner [aria-label="Page 3"]');
     await page.waitForSelector(".scanner img.flat");
 
-    // 3. Verify default is multi-page PDF packet, then switch explicitly to Separate sheets.
-    const defaultMode = await page.$eval('.scanner select[aria-label="Save as"]', (el) => el.value);
-    assert.equal(defaultMode, "packet", "multi-page scanner must default to One PDF packet");
-    const packetLabel = await page.$eval(".scanner footer button.go", (el) => el.textContent.trim());
-    assert.match(packetLabel, /^Save PDF/, `expected Save PDF button in default mode, got ${packetLabel}`);
-
-    await page.select('.scanner select[aria-label="Save as"]', "separate");
-    await page.waitForFunction(() => document.querySelector(".scanner")?.getAttribute("data-mode") === "separate");
-    const separateLabel = await page.$eval(".scanner footer button.go", (el) => el.textContent.trim());
-    assert.match(separateLabel, /Save 3 sheets/i, `expected Save 3 sheets button, got ${separateLabel}`);
+    // 3. Verify default requires no format/description choices and is ready for one-button save.
+    const defaultUi = await page.evaluate(() => ({
+      mode: document.querySelector(".scanner")?.getAttribute("data-mode"),
+      hasFormatSelect: !!document.querySelector('.scanner select[aria-label="Save as"]'),
+      hasDescriptionInput: !!document.querySelector(".scanner input.field"),
+      hasSavePdfButton: [...document.querySelectorAll(".scanner button")].some((b) =>
+        b.textContent.trim().startsWith("Save PDF"),
+      ),
+      saveLabel: document.querySelector(".scanner footer button.go")?.textContent?.trim() ?? "",
+    }));
+    assert.equal(defaultUi.mode, "separate", `default scanner mode must be separate, got ${defaultUi.mode}`);
+    assert.equal(defaultUi.hasFormatSelect, false, "scanner default must not show Save as format selector");
+    assert.equal(defaultUi.hasDescriptionInput, false, "scanner default must not show description input");
+    assert.equal(defaultUi.hasSavePdfButton, false, "scanner default must not show Save PDF button");
+    assert.match(defaultUi.saveLabel, /^Save 3 sheets/i, `expected Save 3 sheets button, got ${defaultUi.saveLabel}`);
     await shot("stack-1-ready");
 
     // 4. Inject a partial failure: allow sheet 1's blob write to succeed, fail sheet 2's blob write.
@@ -153,14 +158,14 @@ export default async function (page, shot) {
       status: document.querySelector('.scanner header [role="status"]')?.textContent ?? "",
       states: [...document.querySelectorAll(".scanner .scan-pages button")].map((b) => b.getAttribute("data-state")),
       saveText: document.querySelector(".scanner footer button.go")?.textContent?.trim() ?? "",
-      modeDisabled: document.querySelector('.scanner select[aria-label="Save as"]')?.disabled ?? false,
+      moreVisible: !!document.querySelector(".scanner footer button[aria-expanded]"),
       scans: [...window.moreganize.now().state.nodes.values()].filter((n) => n.kind === "scan").map((n) => n.id),
     }));
     assert.equal(partial.progress, "1/3", `expected progress 1/3 after partial failure, got ${partial.progress}`);
     assert.deepEqual(partial.states, ["saved", "failed", "pending"], `unexpected page states: ${partial.states}`);
     assert.match(partial.status, /Saved 1 of 3 sheets/i, `expected partial failure status, got ${partial.status}`);
     assert.match(partial.saveText, /Retry 2 sheets/i, `expected Retry 2 sheets button, got ${partial.saveText}`);
-    assert.equal(partial.modeDisabled, true, "Save as selector should be locked after partial progress");
+    assert.equal(partial.moreVisible, false, "More PDF export should not be offered after partial progress");
     assert.equal(partial.scans.length, 1, "only the first scan was committed");
     const firstId = partial.scans[0];
     await shot("stack-2-partial-failure");
@@ -195,6 +200,21 @@ export default async function (page, shot) {
       return n;
     }, firstId);
     assert.equal(addCountFirst, 1, `sheet 1 must not be re-added on retry (add events: ${addCountFirst})`);
+
+    // App stays on the board (not library) after onSeparated and places all 3 sheets on the board.
+    const onBoard = await page.evaluate(() => {
+      const st = window.moreganize.now().state;
+      const board = st.fields.get("app")?.get("board") || "board:home";
+      const scans = [...st.nodes.values()].filter((n) => n.kind === "scan");
+      return {
+        libraryOpen: !!document.querySelector(".library"),
+        placed: scans.filter((n) => !!st.fields.get(n.id)?.get(`at:${board}`)).length,
+        total: scans.length,
+      };
+    });
+    assert.equal(onBoard.libraryOpen, false, "App should show board, not library, after onSeparated");
+    assert.equal(onBoard.total, 3, `expected 3 scan nodes on board, got ${onBoard.total}`);
+    assert.equal(onBoard.placed, 3, `expected all 3 scans placed on board, got ${onBoard.placed}`);
     await shot("stack-3-filed");
 
     // 7. Reload the browser page and verify durable attachments, OCR search, and auto-sorting.
@@ -279,7 +299,7 @@ export default async function (page, shot) {
     await page.waitForSelector('.library article .paper-preview[data-ready]');
     assert.deepEqual(await page.$$eval('.library article',els=>els.map(el=>el.dataset.item)),[bio.id]);
     await page.click('.paper-open');
-    await page.waitForFunction(()=>document.querySelector('.book-paper img')?.naturalWidth>100);
+    await page.waitForFunction(()=>document.querySelector('.book-reader .book-paper img')?.naturalWidth>100);
     assert.equal(await page.$eval('[aria-label="Switch file"]',el=>el.value),bio.id);
     await page.click('.file-switch button');
     await page.click('.shelf-review-pill');
@@ -297,7 +317,7 @@ export default async function (page, shot) {
     await page.type('[aria-label="Search library"]','leaf drawing');
     assert.equal(await page.$eval('.library article',e=>e.dataset.item),unreadable.id);
     console.log(
-      "PASS default packet option, separate sheets mode, partial failure + session recovery without re-adding, reload durability, attachments, OCR search, cold-start auto-sorting (biology + chemistry) and unfiled unreadable sheet",
+      "PASS zero-choice default separate sheets, board landing, partial failure + session recovery without re-adding, reload durability, attachments, OCR search, cold-start auto-sorting (biology + chemistry) and unfiled unreadable sheet",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

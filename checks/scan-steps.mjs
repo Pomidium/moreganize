@@ -87,7 +87,6 @@ export default async function (page, shot) {
   writeFileSync("/tmp/mg/Homework 12.pdf", pdf);
   const add = await page.$('input[type=file][multiple]:not([accept])');
   await add.uploadFile("/tmp/mg/Homework 12.pdf", "/tmp/mg/sheet-photo.jpg");
-  await page.waitForSelector(".sheet form"); await page.click(".sheet form button.go");
   await page.waitForFunction(() => [...window.moreganize.now().state.nodes.values()].filter((n) => n.kind === "file").length === 2, { timeout: 90000 }); await wait(500);
   const files = await page.evaluate(() => { const st = window.moreganize.now().state; return [...st.nodes.values()].filter((n) => n.kind === "file").map((n) => ({ name: n.meta.name, text: n.text.slice(0, 80).replace(/\n/g, " "), len: n.text.length, tags: [...(st.tags.get(n.id) ?? [])] })); });
   const p = files.find((f) => /pdf$/.test(f.name)), im = files.find((f) => /jpg$/.test(f.name));

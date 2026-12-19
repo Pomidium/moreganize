@@ -51,6 +51,18 @@ export function wanted(s: State, board: string): Want[] {
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     const lines = cardLines(s, id);
     const marked = !!fields.get("ask"), faded = fields.get("done") === "1";
+    const n=s.nodes.get(id)!;
+    if((fields.get('desk:'+board)==='1'||n.kind==='board'&&!n.meta.notebook)&&!s.nodes.get(board)?.meta.notebook){
+      const uncertain=n.meta.index&&!fields.get('title')&&!/\p{L}{3}/u.test(n.title);
+      const label=uncertain?'Untitled scan':lines[1];
+      const sig='surface:'+label, key='c:'+id;
+      const groupIds=[key],customData={node:id,sig};
+      out.push({key,sig,x,y,make:()=>[
+        {type:'rectangle',id:key,x,y,width:330,height:40,roughness:0,strokeWidth:1,strokeColor:'#8294a0',backgroundColor:'#d8e4ed',fillStyle:'solid',roundness:{type:3},customData,groupIds} as Skeleton,
+        {type:'text',id:key+':t',text:'⠿   '+label,x:x+12,y:y+10,fontFamily:6,fontSize:15,strokeColor:INK,customData:{...customData,wide:'304'},groupIds} as Skeleton,
+      ]});
+      continue;
+    }
     const sig = lines.join("|") + (marked ? "?" : "") + (faded ? "-" : "");
     out.push({ key: "c:" + id, sig, x, y, make: () => cardParts("c:" + id, id, x, y, lines, sig, marked, faded) });
   }

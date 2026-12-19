@@ -1,0 +1,293 @@
+/* PaperDesk: unfolded writable sheets pinned to board coordinates, plus compact unfold triggers on folded cards.
+ * Uses Bubble UI Aqua Glass tokens from theme.css. */
+
+.paper-desk {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.paper-desk-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Compact unfold button on folded image/PDF cards: leaves card body free for Excalidraw drag & selection. */
+.paper-desk-unfold-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 240px;
+  height: 96px;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.paper-desk-unfold {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--bubble-edge);
+  background: var(--bubble-aqua-window);
+  color: var(--bubble-accent-deep);
+  font: 600 11px/1 var(--font-ui);
+  letter-spacing: 0.01em;
+  box-shadow: var(--bubble-lift);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.paper-desk-unfold:hover {
+  border-color: var(--bubble-accent);
+  background: var(--bubble-pearl-hover);
+}
+
+.paper-desk-unfold:active {
+  transform: scale(0.97);
+}
+
+.paper-desk-unfold svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+
+/* Unfolded writable paper sheet overlay (max 330 x 455 in scene coordinates). */
+.paper-desk-sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 330px;
+  max-height: 455px;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--bubble-edge);
+  background: var(--bubble-aqua-window);
+  box-shadow: var(--bubble-window-shadow);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.paper-desk-sheet[data-packet-size] {
+  border-color: color-mix(in srgb, var(--bubble-accent) 48%, var(--bubble-rim));
+}
+
+.paper-desk-bar {
+  flex: none;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(180deg, rgba(35, 62, 86, 0.92), rgba(20, 36, 54, 0.94));
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--foreground);
+  font: 600 11px/1 var(--font-ui);
+}
+
+.paper-desk-page {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.paper-desk-sheet[data-packet-size] .paper-desk-page {
+  color: var(--bubble-accent-deep);
+}
+
+.paper-desk-pdf-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.paper-desk-pdf-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  padding: 0 3px;
+  font-size: 11px;
+}
+
+.paper-desk-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.paper-desk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: rgba(15, 25, 38, 0.45);
+  color: var(--bubble-accent-deep);
+  font: 600 11px/1 var(--font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.paper-desk-btn:hover:not(:disabled) {
+  background: rgba(21, 139, 183, 0.24);
+  border-color: var(--bubble-edge);
+}
+
+.paper-desk-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.paper-desk-btn svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.paper-desk-surface {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 421px;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0f1926;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.paper-desk-surface .file-leaf {
+  position: relative;
+  flex: none;
+  line-height: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 4px 14px rgba(0, 5, 14, 0.35);
+}
+
+.paper-desk-surface .file-leaf img,
+.paper-desk-surface .file-leaf canvas {
+  display: block;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.paper-desk-placeholder {
+  width: 100%;
+  height: 360px;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  color: var(--muted-foreground);
+  font: 500 12px/1.4 var(--font-ui);
+  background: rgba(15, 25, 38, 0.72);
+}
+
+.paper-desk-placeholder.err {
+  color: var(--warn);
+}
+
+/* Shared floating pen/eraser/undo toolbar when >= 1 paper is unfolded. */
+.paper-desk-toolbar {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: calc(var(--ask-bottom, 16px) + 68px);
+  transform: translateX(-50%);
+  pointer-events: auto;
+  max-width: calc(100vw - 32px);
+  padding: 3px 6px;
+  gap: 4px;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--bubble-aqua-window);
+  border: 1px solid var(--bubble-edge);
+  border-radius: 999px;
+  box-shadow: var(--bubble-float-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.paper-desk-toolbar .btn {
+  flex: none;
+  height: 34px;
+  padding-inline: 10px;
+  font-size: 12px;
+}
+
+.paper-desk-toolbar .swatch {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.paper-desk-toolbar .swatch i {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(15, 25, 38, 0.9);
+  box-shadow: 0 0 0 1px rgba(0, 5, 14, 0.55);
+}
+
+.paper-desk-toolbar [aria-pressed="true"] {
+  background: var(--bubble-selected-bg);
+  border-color: var(--bubble-accent);
+}
+
+@media (max-height: 560px) {
+  .paper-desk-toolbar {
+    bottom: calc(var(--ask-bottom, 10px) + 56px);
+  }
+}
+
+/* Keep the board's live pen palette clear of the request bar. */
+.app:has(.paper-desk-toolbar) .ask > form { margin-top: 58px; }
+.app:has(.paper-desk-toolbar) .ask { pointer-events: none; }
+.app:has(.paper-desk-toolbar) .ask > * { pointer-events: auto; }
+.paper-desk-sheet[data-packet-size] { border-color:#54bbeb; }
+.paper-desk-sheet[data-packet-size] .paper-desk-page { color:#95e4ff; }
+.paper-desk-btn { min-height:28px; min-width:30px; }
+.paper-desk-toolbar .swatch i { border-color: #d3eaff80; }
+.paper-desk-toolbar .swatch[aria-pressed=true] { background:var(--bubble-selected-bg); border-color:var(--bubble-accent); }

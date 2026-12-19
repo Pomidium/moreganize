@@ -1,3 +1,4 @@
+import {world} from './world.ts';
 import {useState} from 'react';
 import {catalogText, guideTestStatus, isTesting} from './connectionState.ts';
 import type {Connections} from './useConnections.ts';
@@ -122,7 +123,7 @@ export function WorkspaceStep({opened,add,busy}:{opened(id:string):void;add():vo
     <button className="btn choose-file" disabled={busy} onClick={add}>Import a file</button>
     <form onSubmit={e=>{
       e.preventDefault();if(!slug(title)||duplicate||busy)return;
-      commit('user',workspaceOps(kind,id,title,kind==='board'?'plain':'lined'));
+      commit('user',workspaceOps(kind,id,title,kind==='board'?'plain':'lined',world));
       opened(id);show(title);rename('');
     }}>
       <label>Create a<select className="field" value={kind} onChange={e=>select(e.target.value==='board'?'board':'notebook')}><option value="notebook">Lined notebook</option><option value="board">Blank board</option></select></label>

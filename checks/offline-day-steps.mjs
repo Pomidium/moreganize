@@ -34,7 +34,7 @@ export default async function (page) {
   cold.on("pageerror", (e) => coldErrors.push("pageerror: " + e.message));
   cold.on("console", (m) => {
     if (m.type() === "error" && !m.text().includes("Permissions policy violation: unload")) {
-      coldErrors.push("console: " + m.text());
+      coldErrors.push("console: " + m.text() + " at " + m.location().url);
     }
   });
   cold.on("requestfailed", (r) => coldFailed.push(r.url()));
