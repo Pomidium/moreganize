@@ -46,6 +46,15 @@ function offline(): Plugin {
 export default defineConfig({ base: "./", plugins: [react(), accounts(), offline(), {
   name:'moreganize-local-school',
   configurePreviewServer(server){
+    // Older offline workers already bypass /__moreganize/. Serve the deployed
+    // shell directly, then restore the normal root before any app code runs.
+    server.middlewares.use('/__moreganize/test-ai',(req,res,next)=>{
+      if(req.method!=='GET'||req.url!=='/')return next();
+      const html=readFileSync(join(server.config.root,server.config.build.outDir,'index.html'),'utf8');
+      res.setHeader('Cache-Control','no-store');
+      res.setHeader('Content-Type','text/html; charset=utf-8');
+      res.end(html.replace('<head>',`<head><base href="/"><script>history.replaceState(null,'','/?setup=models')</script>`));
+    });
     if(process.platform==='darwin' && server.config.preview.port===4173 && !process.env.MOREGANIZE_ACCOUNTS_DIR){
       let handler:ReturnType<typeof schoolSetup>;
       server.middlewares.use('/__moreganize/school',(req,res,next)=>{

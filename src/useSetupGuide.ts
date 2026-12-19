@@ -6,7 +6,7 @@ export function markSetupSeen() {
   localStorage.setItem(SEEN, VERSION);
 }
 
-const SETUP_LINKS = ["sync", "all", "ai", "school"];
+const SETUP_LINKS = ["sync", "all", "ai", "school", "models"];
 
 export function useSetupGuide() {
   const [start, setStart] = useState(() => new URLSearchParams(location.search).get("setup"));

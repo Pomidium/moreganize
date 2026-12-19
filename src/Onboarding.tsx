@@ -35,11 +35,12 @@ export function Onboarding({account, start, consumed, opened, add, close, busy, 
   const [progress,setProgress] = useState<Progress>(()=>{
     const saved=readProgress('home');
     if(start==='all')return {at:'home',skipped:[]};
+    if(start==='models')return {at:s.key?'models':'key',skipped:saved.skipped};
     if(start==='school')return {at:'google',skipped:saved.skipped,school:true};
     if(start==='sync'||start==='ai')return {skipped:saved.skipped,at:start==='sync'?'account':'key'};
     return saved;
   });
-  const [showAI,explainAI]=useState(start==='ai' || !!s.key);
+  const [showAI,explainAI]=useState(start==='ai' || start==='models' || !!s.key);
   const [forgetful,warn] = useState(false);
   const index = progress.at==='review' ? steps.length : Math.max(0,steps.indexOf(progress.at));
   const current:Step|undefined = steps[index];

@@ -19,5 +19,23 @@ export default async function(page){
   await page.waitForSelector('.guide[open] [data-line=key] [name=ai-key]');
   assert.equal(new URL(page.url()).search,'');
   assert.equal(await page.evaluate(()=>window.moreganize.now().state.fields.get('app').get('keep-me')),'here');
-  console.log('PASS: setup link opens sync after completed onboarding, no code, preserved work and normal next launch');
+  const release=await page.$eval('html',el=>el.dataset.release);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await page.evaluate(async()=>{
+    localStorage.setItem('mg.settings',JSON.stringify({model:'gpt-6.3-astra',key:'fixture-only'}));
+    const root=location.origin+'/';
+    for(const name of await caches.keys()){
+      const cache=await caches.open(name);
+      if(await cache.match(root))await cache.put(root,new Response('<h1>Old cached build</h1>',{headers:{'Content-Type':'text/html'}}));
+    }
+  });
+  await page.goto(new URL('/?setup=ai',page.url()).href);await page.waitForSelector('h1');
+  assert.equal(await page.$eval('h1',el=>el.innerText),'Old cached build');
+  const response=await page.goto(new URL('/__moreganize/test-ai',page.url()).href);
+  assert.equal(response.headers()['cache-control'],'no-store');
+  await page.waitForSelector('.test-astra');
+  assert.equal(await page.$eval('html',el=>el.dataset.release),release);
+  assert.equal(await page.evaluate(()=>window.moreganize.now().state.fields.get('app').get('keep-me')),'here');
+  assert.equal(new URL(page.url()).pathname,'/');
+  console.log('PASS: direct setup, preserved work, fresh Astra test bypasses stale offline shell');
 }
