@@ -387,7 +387,7 @@ function repairOcrHeading(text: string): { text: string; repaired: boolean } {
   return { text: out, repaired };
 }
 
-const COURSE_PARENTS: Record<string, string> = {
+export const COURSE_PARENTS: Readonly<Record<string, string>> = {
   "course/biology": "course/science",
   "course/chemistry": "course/science",
   "course/physics": "course/science",

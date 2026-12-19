@@ -37,8 +37,8 @@ async function render(canvas:HTMLCanvasElement,doc:Pdf|ImageBitmap,i:number){
 const labels:Partial<Record<Clue,string>>={axes:'crossing lines / possible axes',grid:'grid or table',ruled:'parallel lines'};
 // Content hashes identify originals. Cache only compact derived previews and
 // evidence on this device. Never write a visual guess into the event log.
-export async function searchVisual(s:State,q:VisualQuery,signal:AbortSignal,progress:(n:number,hits:Hit[])=>void){
-  const files=[...s.nodes.values()].filter(n=>isBook(n)||isImageFile(n));
+export async function searchVisual(s:State,q:VisualQuery,signal:AbortSignal,progress:(n:number,hits:Hit[])=>void,scope?:Set<string>){
+  const files=[...s.nodes.values()].filter(n=>(!scope||scope.has(n.id))&&(isBook(n)||isImageFile(n)));
   const canvas=document.createElement('canvas');
   const hits:Hit[]=[];let checked=0,unavailable=0;
   const best=()=>hits.sort((a,b)=>b.score-a.score).slice(0,6);

@@ -21,6 +21,10 @@ reminds you. It reads and organises; it never sends anything for you and never d
 
 The local sorter can recognize distinctive combinations of study terms on scans and files without prior examples. It is a vocabulary-based fallback, not a guarantee. Check **Needs a subject**, or use **Change subject** to replace a filing. Undo is available in the Library. Suggested relationships are distinct from actual links. These views don't copy files or move cards.
 
+**Find a sheet without its title.** Try “can I pull up the chemistry sheet? I forgot what it’s called”, “the one I wrote on”, or “no, the other one”. A clear match opens on the board; otherwise choose a preview or add a clue. Follow-ups use the current board's recent choices. A deliberate pick helps rank repeat requests (“again”) without saving what you typed. This works locally without an AI key.
+
+**What went with this?** Tap **Related** on a sheet, or ask after working on it. Packets, assignment attachments, topics, earlier choices and the upload batch can give clues. Suggested matches aren't confirmed links. Picking a companion remembers that you used the two together; **Undo** removes that link. This doesn't join their pages or change either class.
+
 **Search by appearance** in the board’s Ask field: try “find the worksheet with a blue graph on page two”, “the sheet with a table I scanned two weeks ago” or “red landscape image”. Physical page numbers, color, orientation, ruled lines, axes and grids work locally on original PDFs, scans and images. Subject words and approximate dates improve ranking. These are visual guesses, not recognition of what a diagram means. Tap a preview to open the page. The first pass renders pages on demand and caches small previews on this device; Stop keeps partial results.
 
 **Library → Assignments** groups attachments and confirmed links with possible matches from mail, announcements, files, scans and notes. Suggestions use matching Classroom links or distinctive shared terms, not just a shared course. Use Link, Unlink or × to correct them. Ask can inspect related materials by reading an assignment.

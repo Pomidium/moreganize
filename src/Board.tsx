@@ -61,7 +61,7 @@ type View = Pick<ReturnType<ExcalidrawImperativeAPI["getAppState"]>,"width"|"hei
 const pageViews = new Map<string,View>();
 let lastPen: { currentItemStrokeColor:string; currentItemStrokeWidth:number; currentItemOpacity:number } | undefined;
 
-export function Board(props: { papers?: Pick<PaperDeskProps,'correct'|'open'|'packet'|'unfold'>; embedded?:boolean; unfolded?:string; inline?(id:string):void; board: string; state: State; openNotebook(id:string):void; onPick(p: Picked): void; handle(h: BoardHandle): void; menu: ReactNode; paper: import("./agent.ts").Paper }) {
+export function Board(props: { papers?: Pick<PaperDeskProps,'correct'|'open'|'packet'|'unfold'|'related'>; embedded?:boolean; unfolded?:string; inline?(id:string):void; board: string; state: State; openNotebook(id:string):void; onPick(p: Picked): void; handle(h: BoardHandle): void; menu: ReactNode; paper: import("./agent.ts").Paper }) {
   const { board, state } = props;
   const [ink, setInk] = useState<{ board: string; elements: unknown[]; files: Record<string, unknown> } | null>(null);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);

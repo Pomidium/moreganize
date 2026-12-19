@@ -28,6 +28,8 @@ Start with the symptom. The middle column is the first implementation to inspect
 | Stroke persistence and canvas teardown | [Board](src/Board.tsx) | `ink` |
 | Uncertain school deadlines and confirmation | [deadlineContext](kernel/context.ts) | `context` |
 | Inbox, deadlines, membership and saved views | [organize](kernel/organizer.ts) | `organizer-power` |
+| Vague requests, follow-ups and preview choices | [recallPapers](kernel/paperRecall.ts) | `recall` |
+| Related sheets and used-together evidence | [paperLinks](kernel/paperLinks.ts) | [relationship tests](kernel/paperLinks.test.ts) |
 | Drawing across files directly on a board | [PaperDesk](src/PaperDesk.tsx) | `paper-desk` |
 | Portal entry, edge return and card transfer | [BoardPortals](src/BoardPortals.tsx) | `portals` |
 | Grouping page photos on import | [inferPackets](kernel/packets.ts) | `paper-learning` |

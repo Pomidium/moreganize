@@ -65,6 +65,7 @@ export type PaperDeskProps = {
   state: State;
   api: RefObject<ExcalidrawImperativeAPI | null>;
   open: (id: string) => void;
+  related?: (id:string)=>void;
   correct: (id: string, join: boolean) => void;
   packet?: (id: string) => string[];
   unfold?: (id: string) => void;
@@ -104,6 +105,7 @@ const PaperSheet = memo(function PaperSheet({
   canJoin,
   onEdited,
   onOpen,
+  onRelated,
   onCorrect,
   onCollapse,
 }: {
@@ -116,6 +118,7 @@ const PaperSheet = memo(function PaperSheet({
   canJoin: boolean;
   onEdited: (edit: Edit) => void;
   onOpen: (id: string) => void;
+  onRelated?: (id:string)=>void;
   onCorrect: (id: string, join: boolean) => void;
   onCollapse: (id: string) => void;
 }) {
@@ -287,6 +290,7 @@ const PaperSheet = memo(function PaperSheet({
           </div>
         )}
         <div className="paper-desk-actions">
+          {onRelated&&<button type="button" className="paper-desk-btn paper-desk-related" title="What went with this?" aria-label="Related papers" onClick={()=>onRelated(id)}>Related</button>}
           {isPacket && (
             <button
               type="button"
@@ -386,7 +390,7 @@ const PaperSheet = memo(function PaperSheet({
   );
 });
 
-export function PaperDesk({ board, state, api, open, correct, packet, unfold }: PaperDeskProps) {
+export function PaperDesk({ board, state, api, open, correct, packet, unfold, related }: PaperDeskProps) {
   const deskRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const hand = useRef(0);
@@ -751,6 +755,7 @@ export function PaperDesk({ board, state, api, open, correct, packet, unfold }: 
               canJoin={!entry.isPdf && unfolded.some(other=>!other.isPdf&&!members.includes(other.node.id))}
               onEdited={onEdited}
               onOpen={open}
+              onRelated={related}
               onCorrect={correct}
               onCollapse={handleCollapse}
             />

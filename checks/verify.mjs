@@ -17,7 +17,7 @@ const GROUPS = {
   onboarding: checks('radius', 'models', 'guide', 'guide-ai', 'signup', 'setup', 'direct-setup', 'onboard-school', 'reset'),
   data: checks('offline-day', 'account', 'merge-day', 'restore-day', 'attachment-recovery', 'storage-scale', 'tablet', 'recovery'),
   board: checks('ink', 'notebook', 'board-perf', 'binder', 'draw', 'ask-pad'),
-  papers: checks('stack', 'library', 'paper-desk', 'paper-learning', 'portals'),
+  papers: checks('stack', 'library', 'paper-desk', 'recall', 'paper-learning', 'portals'),
   organizer: checks('context', 'organizer', 'organizer-power', 'organizer-stress', 'limits'),
 };
 

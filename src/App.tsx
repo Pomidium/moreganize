@@ -1,3 +1,6 @@
+import {recallPapers,type RecallResult} from '../kernel/paperRecall.ts';
+import {coUseOps} from '../kernel/paperLinks.ts';
+import {PaperChoices} from './PaperChoices.tsx';
 import {packetFor,inferPackets,correctPackets,batchFor} from '../kernel/packets.ts';
 import {surfacePositions} from './surfacePositions.ts';
 import {isBook,isImageFile} from './pages.ts';
@@ -36,7 +39,7 @@ import { GoogleStatus } from "./Google.tsx";
 import { commit, ensureSaved, useStore, settings, field, now, useSaveWarning } from "./store.ts";
 import { world, bringFile, setUi } from "./world.ts";
 
-type Status = { text: string; hits?: Hit[]; matches?: string[]; batch?: string; error?: boolean };
+type Status = { recall?:RecallResult; text: string; hits?: Hit[]; matches?: string[]; batch?: string; error?: boolean };
 
 const icons = {
   Organize: "M3 5l2 2 4-4M12 5h9M3 12l2 2 4-4M12 12h9M3 19l2 2 4-4M12 19h9",
@@ -95,8 +98,10 @@ export function App() {
   const [text, setText] = useState("");
   const visual=useRef<AbortController|null>(null);
   const [busy, setBusy] = useState(false);
+  // Only remember candidate identities on this board, never the raw query.
+  const conversation=useRef<{anchor?:string;previous:string[];relatedTo?:string}>({previous:[]});
   const [status, setStatus] = useState<Status | null>(null);
-  useEffect(()=>{setOpen(null);setPicked({ink:[]});setStatus(null);},[board]);
+  useEffect(()=>{conversation.current={previous:[]};setOpen(null);setPicked({ink:[]});setStatus(null);},[board]);
   const [hushed, setHushed] = useState("");
   const [organizing,setOrganizing]=useState<boolean|'School'>(false);
   useEffect(()=>{
@@ -184,6 +189,7 @@ export function App() {
     const added=papers.filter(id=>!s.fields.get(id)?.get('at:'+board)||s.fields.get(id)?.get('desk:'+board)!=='1');
     const ops=surfacePositions(s,board,added,world.anchor());
     if(ops.length)commit('user',ops,batch);
+    conversation.current={anchor:papers.length===1?papers[0]:undefined,previous:papers};
     const prev=recentPapers.current;
     let view= papers.slice(0,6);
     if(papers.length===1&&prev.board===board&&prev.ids.length&&added.length){
@@ -234,6 +240,39 @@ export function App() {
     focusCards([id]);
   };
 
+  const selectPaper=(id:string,result:RecallResult,explicit:boolean)=>{
+    const s=now().state,n=s.nodes.get(id);if(!n)return;
+    const earlier=result.refinement?conversation.current.previous:[];
+    const previous=[...new Set([id,...result.choices.map(c=>c.id),...earlier])].slice(0,24);
+    const source=result.relatedTo;
+    const together=source&&s.fields.get(source)?.get('desk:'+board)==='1'&&s.fields.get(source)?.get('at:'+board);
+    const placed=spread(together?[source!,id]:[id]);
+    if(!placed)setBook({id,title:titleOf(s,n)});
+    conversation.current={anchor:id,previous};
+    const links=source&&explicit&&placed?coUseOps(s,source,id):[];
+    const batch=links.length?crypto.randomUUID():undefined;
+    // Only a deliberate choice, not an automatic guess, influences future ranking.
+    if(explicit)commit('user',[...links,{op:'set',node:id,field:'lastPaperPick',value:String(Date.now())}],batch);
+    if(links.length){
+      setStatus({text:'Remembered these were used together.',batch});
+    }else setStatus(null);
+  };
+  const recall=(q:string,source?:string)=>{
+    const last=conversation.current;
+    const result=recallPapers(state,q,{board,now:Date.now(),anchor:source||open||last.anchor||picked.node,previous:last.previous,associations});
+    if(!result)return false;
+    pen.askBox.current?.blur();
+    if(!source)setText(value=>value.trim()===q?'':value);
+    if(!result.choices.length){setStatus({text:result.message});return true;}
+    if(result.refinement&&last.relatedTo&&result.choices.every(c=>last.previous.includes(c.id)))result.relatedTo=last.relatedTo;
+    if(result.direct&&!source)selectPaper(result.choices[0].id,result,!!result.refinement);
+    else {
+      conversation.current={anchor:result.relatedTo,previous:result.choices.map(c=>c.id),relatedTo:result.relatedTo};
+      setStatus({text:source?'Choose a related paper to use alongside this one.':result.message,recall:result});
+    }
+    return true;
+  };
+
   const submit = async (useInk: boolean) => {
     const q = text.trim();
     if (busy || (!q && !useInk)) return;
@@ -248,21 +287,25 @@ export function App() {
         correct(ids[0],!/^split|^separate/i.test(action[1]),ids.length>1?ids:undefined);setText('');return;
       }
       const tag = !useInk && /^#[\w/-]+$/.test(q) ? q.slice(1).toLowerCase() : "";
-      const clues=!tag&&!useInk&&visualQuery(q);
+      const follow=conversation.current.previous;
+      const visualFollow=follow.length&&/^(?:no[, ]+)?(?:the|that) .{0,40}\bone\b/i.test(q);
+      const clues=!tag&&!useInk&&visualQuery(visualFollow?'sheet '+q:q);
       if(clues){
         pen.askBox.current?.blur();
         const controller=new AbortController();visual.current=controller;
         const progress=(n:number,hits:Hit[])=>setStatus({text:`Checking pages on this device · ${n} checked`,hits});
         progress(0,[]);
-        const results=await searchVisual(state,clues,controller.signal,progress);
+        const results=await searchVisual(state,clues,controller.signal,progress,visualFollow?new Set(follow):undefined);
         visual.current=null;
         const {checked,unavailable}=results;
         hits=results.hits;
+        if(hits.length&&!controller.signal.aborted)conversation.current={previous:[...new Set(hits.map(h=>h.id))]};
         const note=controller.signal.aborted?'Stopped':hits.length?'Possible visual matches':'No visual matches';
         setStatus({hits,text:`${note} · ${checked} pages checked${unavailable?` · ${unavailable} unavailable`:''}.`});
         if(hits.length&&!controller.signal.aborted)setText(value=>value.trim()===q?'':value);
         return;
       }
+      if(!tag&&!useInk&&recall(q))return;
       const pages = !useInk && q && !tag ? await searchBooks(state,q) : {hits:[],unavailable:0,pending:0,count:0};
       hits = pages.hits;
       const missing = pages.unavailable ? ` ${pages.unavailable} PDF(s) unavailable.` : "";
@@ -419,14 +462,17 @@ export function App() {
   );
 
   return (
-    <div ref={app} className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + " tworow" + (notebook.writing ? " notebook" : "") + (drawing ? " drawing-only" : "")} onDragOver={(e) => e.preventDefault()} onDropCapture={(e) => {
+    <div ref={app} className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + " tworow" + (notebook.writing ? " notebook" : "") + (drawing ? " drawing-only" : "")} onDragOver={(e) => e.preventDefault()} onPointerDownCapture={e=>{
+      const id=(e.target as Element).closest<HTMLElement>('.paper-desk-sheet')?.dataset.paperId;
+      if(id){const c=conversation.current;conversation.current={anchor:id,previous:[id,...c.previous.filter(key=>key!==id)].slice(0,24)};}
+    }} onDropCapture={(e) => {
       if (!e.dataTransfer.files.length) return;
       e.preventDefault(); e.stopPropagation();
       receive(e.dataTransfer.files);
     }}>
       <div className="stage">
         {mode === "board"
-          ? <Board papers={{packet:id=>packetFor(state,id),correct,unfold:id=>spread([id]),open:id=>setBook({id,title:titleOf(state,state.nodes.get(id)!)})}} unfolded={notebook.desk} inline={notebook.openHere} key={board} board={board} state={state} openNotebook={notebook.openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
+          ? <Board papers={{related:id=>recall('what went with this',id),packet:id=>packetFor(state,id),correct,unfold:id=>spread([id]),open:id=>setBook({id,title:titleOf(state,state.nodes.get(id)!)})}} unfolded={notebook.desk} inline={notebook.openHere} key={board} board={board} state={state} openNotebook={notebook.openNotebook} onPick={setPicked} handle={(h) => { handle.current = h;
             const jump=pendingWriting.current;
             if(jump?.board===board){pendingWriting.current=null;h.focus(jump.ids,true);}
           }} menu={menu} paper={boardPaper(state,board)} />
@@ -492,12 +538,13 @@ export function App() {
         ? <CustomTool key={widget} id={widget} state={state} close={() => setWidget(null)} />
         : <Widget key={widget} id={widget} state={state} onClose={() => setWidget(null)} />)}
       <div className="ask">
-        {nudge && !due && hushed !== nudgeKey && (
+        {nudge && !status?.recall && !due && hushed !== nudgeKey && (
           <div className="nudge">
             <button className="btn plain say" onClick={() => setDue(true)}>{nudge}</button>
             <button className="btn plain" aria-label="hide" onClick={() => setHushed(nudgeKey)}>×</button>
           </div>
         )}
+        {status?.recall&&<PaperChoices state={state} choices={status.recall.choices} choose={id=>selectPaper(id,status.recall!,true)}/>}
         {!!status?.matches?.length && <div className="matches" aria-label="Matching cards">
           {status.matches.map(id => {
             const node = state.nodes.get(id);
@@ -518,7 +565,7 @@ export function App() {
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
           <input ref={pen.askBox} type="text" className={pen.pencilRequest ? "writing" : undefined} value={text}
             onBlur={pen.clearPencilRequest}
-            onChange={(e) => { pen.clearPencilRequest(); setText(e.target.value); if (status?.matches && !status.batch) setStatus(null); }} placeholder={hasKey ? "Ask for anything you have, or say what to do with it" : "Search by word or #tag"} aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
+            onChange={(e) => { pen.clearPencilRequest(); setText(e.target.value); if (status?.matches && !status.batch) setStatus(null); }} placeholder={hasKey ? "Ask for anything you have, or say what to do with it" : "Describe a sheet, search a word or #tag"} aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
           {hasKey && ai.fastModel && <select className="btn tier" aria-label="Model for this request" disabled={busy} value={tier} onChange={e=>setTier(e.target.value as Tier)}>
             <option value="strong">Strong</option><option value="fast">Fast</option>
           </select>}
