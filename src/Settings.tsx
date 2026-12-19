@@ -43,7 +43,8 @@ function ModelRow({ c, tier }: { c: Connections; tier: Tier }) {
   const value = fast ? s.fastModel || "" : s.model;
   const change = (model: string) => up(fast ? { fastModel: model.trim() } : { model: model.trim() });
   const live = tests[tier];
-  const statusText = settingsTestStatus(savedCheck(tier), live);
+  const saved=savedCheck(tier);
+  const statusText = (!live && saved.status==='refused'?'Previous check: ':'') + settingsTestStatus(saved, live);
   return (
     <section className="model-row">
       <div className="row spread"><b>{label} model</b>
@@ -99,6 +100,7 @@ export function SettingsSheet(props: { updates: ReturnType<typeof import("./upda
         <div className="update-check">
           <button className="btn" disabled={props.updates.saving} onClick={props.updates.ready ? props.updates.refresh : props.updates.check}>{props.updates.ready ? "Refresh to update" : "Check for updates"}</button>
           <span role="status">{props.updates.message}</span>
+          <small>Build {document.documentElement.dataset.release ?? 'dev'}</small>
         </div>
         <section className="setup" aria-label="Connection status">
           <div className="label">Connections</div>

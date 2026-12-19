@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {catalogText, guideTestStatus, isTesting} from './connectionState.ts';
 import type {Connections} from './useConnections.ts';
-import {MODEL_PAIRS, PRESETS, type Settings} from './providers.ts';
+import {astra, MODEL_PAIRS, PRESETS, type Settings} from './providers.ts';
 import {commit, now} from './store.ts';
 import {HOME,notebookId,workspaceOps} from './agent.ts';
 import {slug} from '../kernel/sort.ts';
@@ -99,9 +99,11 @@ export function ModelStep({c,back}:{c:Connections;back():void}){
               {models.map(id=><option key={id} value={id}>{id}</option>)}
             </select>:<input className="field" aria-label={name+' model'} placeholder={quick?'Leave blank to use Strong':'Model name from your provider'} autoCapitalize="none" spellCheck={false} value={value} onChange={e=>change(e.target.value)}/>}
           </label>
+          {astra(s.provider,value) && <button type="button" className="btn test-astra" onClick={()=>void test(tier)}>Test {value} only</button>}
           {value && <span className="hint" role="status">{guideTestStatus(s.provider,mark,tests[tier])}</span>}
         </div>;
       })}
+      {s.provider==='radius' && <p className="hint">Build {document.documentElement.dataset.release ?? 'dev'} · A failed Astra check also checks provider availability without sending a second prompt.</p>}
       <p className="hint">Testing sends a short question, not your files. Your provider may charge for {s.fastModel?'two requests':'one request'}.</p>
       <button className="btn primary test-models" disabled={!s.model} onClick={async()=>{await test('strong');if(s.fastModel)await test('fast');}}>{waiting?'Testing…':'Test AI'}</button>
       <button className="btn plain" onClick={back}>Change key</button>

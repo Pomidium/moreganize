@@ -16,7 +16,7 @@ export type KeyCheck = { sig: string; ok: boolean; note: string };
 export const keySig = (s: Settings) => {
   let h = 5381;
   for (const c of s.key) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
-  return [s.provider, s.baseUrl, s.model, ...(s.thinking ? [s.thinking] : []), s.key.length, h.toString(36)].join("|");
+  return [s.provider, s.baseUrl, s.model, ...(s.provider==='radius'?['radius-v2']:[]), ...(s.thinking ? [s.thinking] : []), s.key.length, h.toString(36)].join("|");
 };
 
 export type SavedCheck =
@@ -50,7 +50,7 @@ function keyLine(f: Facts): Line {
   if (!s.model) return { ...base, mark: "todo", say: "Key added. Choose your Strong model." };
   const saved = savedModelCheck(s, f.key, "strong");
   if (saved.status === "untested") return { ...base, mark: "todo", say: "Key added, not tried yet.", act: "try" };
-  if (saved.status === "refused") return { ...base, mark: "trouble", say: "The provider refused it. " + saved.check.note, act: "try" };
+  if (saved.status === "refused") return { ...base, mark: "trouble", say: "Previous check: " + saved.check.note, act: "try" };
   return { ...base, mark: "done", say: `Strong works: ${PRESETS[s.provider].label.split(" (")[0]}, ${s.model}.` };
 }
 

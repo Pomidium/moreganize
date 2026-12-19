@@ -73,7 +73,7 @@ test('Radius sends the public context shape and omits empty tool declarations', 
 });
 
 test('Radius 400/422 diagnostics distinguish the failure without leaking any returned text',async()=>{
-  for(const [code,expected] of [['invalid_model',/model is unavailable/],['bad_messages',/format problem/],['invalid_reasoning',/default setting/],['unknown',/cause is unclear/],['max_tokens',/token limit/]] as const){
+  for(const [code,expected] of [['invalid_model',/model is unavailable/],['bad_messages',/format problem/],['invalid_reasoning',/default setting/],['unknown',/recognized cause/],['max_tokens',/token limit/]] as const){
     const response=async()=>Response.json({error:{code,message:'private-text'}},{status:422});
     await assert.rejects(complete(ask,radiusConfig,response),e=>{
       assert.ok(e instanceof Error);assert.match(e.message,expected);assert.doesNotMatch(e.message,/private-text|set Thinking level/);return true;
@@ -100,7 +100,7 @@ test('Radius GPT 6.3 Astra uses supported reasoning and budgeting on either tier
 
 test('Radius diagnoses nested and plain text errors without exposing returned details',async()=>{
   const s={...radiusConfig,model:'gpt-6.3-astra'};
-  for(const [body,pattern] of [[JSON.stringify({error:{details:{cause:'unsupported reasoning secret'}}}),/lowest supported/],['invalid bearer secret',/Key not accepted/],['secret',/configured provider/]] as const){
+  for(const [body,pattern] of [[JSON.stringify({error:{details:{cause:'unsupported reasoning secret'}}}),/lowest supported/],['invalid bearer secret',/Key not accepted/],['secret',/recognized cause/]] as const){
     await assert.rejects(complete(ask,s,async()=>new Response(body,{status:400})),e=>{
       assert.ok(e instanceof Error);assert.match(e.message,pattern);assert.doesNotMatch(e.message,/secret/);return true;
     });

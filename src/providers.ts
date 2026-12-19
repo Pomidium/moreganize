@@ -2,8 +2,25 @@ import { effortBudget, useFast, REQUEST } from "../kernel/policy.generated.ts";
 // Talking to the user's AI provider. One neutral shape in, one out; an adapter per wire format.
 export const thinkingLabels = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 export type Thinking = keyof typeof thinkingLabels;
-// Radius /v1/config: GPT 6.3 Astra maps both off and minimal to null.
-export const astra = (provider:Settings['provider'],model:string) => provider==='radius' && model==='gpt-6.3-astra';
+// Radius /v1/config: these Astra models map both off and minimal to null.
+export const astra = (provider:Settings['provider'],model:string) => provider==='radius' && /^gpt-6(?:\.[23])?-astra$/.test(model);
+
+/** Only after an explicit Astra test fails. Read provider availability, never retry inference. */
+export async function astraAvailability(s:Settings, request:Request):Promise<string>{
+  if(!astra(s.provider,s.model) || s.baseUrl.replace(/\/+$/,'')!==PRESETS.radius.baseUrl)return '';
+  try {
+    const response=await request(`${PRESETS.radius.baseUrl}/providers?model=${encodeURIComponent(s.model)}`,{
+      headers:{authorization:'Bearer '+s.key},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6000),
+    });
+    if(!response.ok)return response.status===401?radiusProblem(401):'Provider check unavailable.';
+    const data=await response.json();
+    if(data?.model===s.model && Array.isArray(data.providers) && data.providers.every((p:unknown)=>p && typeof p==='object' && 'enabled' in p && typeof p.enabled==='boolean' && 'configured' in p && typeof p.configured==='boolean')){
+      const available=data.providers.filter((p:{enabled:boolean;configured:boolean})=>p.enabled&&p.configured);
+      return available.length?'Radius lists a configured provider.':'No enabled provider is configured for this model. Check your provider settings in Radius.';
+    }
+  }catch{ /* Never display a raw response or replace the original failure. */ }
+  return 'Provider check unavailable.';
+}
 export const thinkingLevels = (provider: Settings["provider"], model='') =>
   (Object.keys(thinkingLabels) as Thinking[]).filter(level => !(provider === "openai" && level === "max") && !((provider === "anthropic" || astra(provider,model)) && level === "minimal"));
 export type Tier = "strong" | "fast";
@@ -57,7 +74,7 @@ export class ProviderError extends Error {
 // Only show actionable, local descriptions. Provider errors can echo user input.
 export function radiusProblem(status:number){
   switch(status){
-    case 400:case 422:return `Radius rejected the request (HTTP ${status}). The cause is unclear. Try another listed model.`;
+    case 400:case 422:return `Radius rejected the request (HTTP ${status}). Radius did not specify a recognized cause.`;
     case 401:return 'Key not accepted. Paste a current Radius API key, not a password or a Composio code.';
     case 402:return 'Radius requires credit. Check billing for your Radius account.';
     case 403:return 'Radius denied access. Check that your key has Gateway access and the model is allowed.';
@@ -144,7 +161,7 @@ async function radiusFailure(r: Response, s: Settings): Promise<string> {
     return `${rejected} The selected model is unavailable. Choose another model from the list.`;
   if (/system ?prompt|messages?|tools?|invalid (payload|request body)|schema/i.test(description))
     return `${rejected} Radius reported a request format problem. This is not a prompt to replace your key.`;
-  if (astra(s.provider,s.model)) return `${rejected} GPT 6.3 Astra did not run. Check that your Radius account has an enabled, configured provider for GPT 6.3 Astra. No other model was tried.`;
+  if (astra(s.provider,s.model)) return `${rejected} Astra did not run. Radius did not specify a recognized cause.`;
   return radiusProblem(r.status);
 }
 
