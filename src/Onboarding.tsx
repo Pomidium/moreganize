@@ -26,9 +26,9 @@ function readProgress(start:Step):Progress {
 type Props = {
   updates:ReturnType<typeof import('./updates.ts').useUpdates>;
   account: ReturnType<typeof useAccount>; start:string|null; consumed():void; opened(id:string):void;
-  organize(school:boolean):void; add():void; close():void; busy:boolean; message?:string;
+  scan():void; organize(school:boolean):void; add():void; close():void; busy:boolean; message?:string;
 };
-export function Onboarding({updates,account, start, consumed, opened, add, close, busy, message, organize}:Props) {
+export function Onboarding({updates,account, start, consumed, opened, add, close, busy, message, organize, scan}:Props) {
   const connections=useConnections();
   const {s,lines,catalog,tierStatus}=connections;
   const ios=lines.find(l=>l.id==='home');
@@ -125,7 +125,8 @@ export function Onboarding({updates,account, start, consumed, opened, add, close
           {current==='home' && <>
             <p>What do you want to do first?</p>
             <div className="account-modes">
-              <button className="btn primary start-school" onClick={()=>move('google',false,true)}>Organize my schoolwork<small>Connect Gmail and Classroom, then review what came in.</small></button>
+              <button className="btn primary start-scan" onClick={()=>{leave();scan();}}>Scan school papers<small>Take photos, then find them by class or printed words.</small></button>
+              <button className="btn start-school" onClick={()=>move('google',false,true)}>Organize my schoolwork<small>Connect Gmail and Classroom, then review what came in.</small></button>
               <button className="btn" onClick={()=>{leave();organize(false);}}>Organize tasks<small>Type a task and choose + Inbox. No account needed.</small></button>
               <button className="btn start-notebook" onClick={hasWork?()=>move('first'):startNotebook}>{hasWork?'Add notes or files':'Start a notebook'}<small>{hasWork?'Create a notebook, board or import a file.':'Open a lined page and start writing.'}</small></button>
             </div>

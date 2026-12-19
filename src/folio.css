@@ -1,4 +1,5 @@
-/* Fixed board-card footprint; the spine and title pass drags to the board. */
+/* Fixed board-card footprint; the spine and title pass drags to the board.
+ * Preserves tactile bookbinder covers & paper thumbnails while harmonizing controls with Bubble UI. */
 .folio-cover {
   --folio-bg-1: #3b2c22;
   --folio-bg-2: #241b15;
@@ -6,24 +7,24 @@
   --folio-foil: #dfb97c;
   --folio-foil-soft: rgba(223, 185, 124, 0.28);
   --folio-ink: #f7f0e3;
-  --folio-muted: rgba(247, 240, 227, 0.72);
+  --folio-muted: rgba(247, 240, 227, 0.78);
   position: absolute;
   width: 240px;
   height: 96px;
   transform-origin: top left;
-  border-radius: 4px 10px 10px 4px;
+  border-radius: 5px 11px 11px 5px;
   color: var(--folio-ink);
   background:
-    radial-gradient(120% 90% at 78% 12%, rgba(255, 248, 232, 0.09), transparent 58%),
+    radial-gradient(120% 90% at 78% 12%, rgba(255, 248, 232, 0.1), transparent 58%),
     linear-gradient(112deg, var(--folio-bg-1) 0%, var(--folio-bg-2) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 246, 228, 0.16),
+    inset 0 1px 0 rgba(255, 246, 228, 0.18),
     inset 0 0 0 1px var(--folio-foil-soft),
     inset -2px 0 3px rgba(0, 0, 0, 0.28),
     0 2px 0 #cfc1a6,
     0 3px 0 #7b6c54,
     0 4px 0 #dfd3bc,
-    0 6px 14px rgba(0, 0, 0, 0.45);
+    0 6px 16px rgba(0, 0, 0, 0.44);
   overflow: visible;
   user-select: none;
 }
@@ -54,7 +55,7 @@
   --folio-bg-1: #2f3036; --folio-bg-2: #1e1f23; --folio-spine: #141518; --folio-foil: #d9bc86;
 }
 
-/* Tactile cylindrical spine, foil bands, and debossed hinge crease (replaces legacy ::before stripe) */
+/* Tactile cylindrical spine, foil bands, and debossed hinge crease */
 .folio-cover::before {
   content: '';
   position: absolute;
@@ -62,7 +63,7 @@
   top: 0;
   bottom: 0;
   width: 15px;
-  border-radius: 4px 0 0 4px;
+  border-radius: 5px 0 0 5px;
   background:
     linear-gradient(180deg,
       transparent 0 7px,
@@ -159,10 +160,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 700 15px/1.18 var(--font-title);
+  font: 700 14.5px/1.18 var(--bubble-font, var(--font-title));
   color: var(--folio-ink);
-  letter-spacing: 0.01em;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+  letter-spacing: -0.01em;
   pointer-events: none;
 }
 
@@ -172,17 +172,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--folio-foil);
-  font: 500 9.5px/1.25 var(--font-ui);
-  letter-spacing: 0.09em;
+  font: 600 9.5px/1.25 var(--bubble-font, var(--font-ui));
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   margin-bottom: 1px;
 }
 
 .folio-cover .cover-title small.has-page-title {
   text-transform: none;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   color: var(--folio-muted);
-  font-family: var(--font-prose);
+  font-family: var(--bubble-font, var(--font-prose));
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -199,16 +199,16 @@
   justify-content: center;
   gap: 5px;
   padding: 0 8px;
-  border-radius: 5px;
+  border-radius: 999px;
   border: 1px solid var(--folio-foil-soft);
-  background: linear-gradient(180deg, rgba(255, 248, 232, 0.13), rgba(255, 248, 232, 0.05));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 248, 232, 0.07));
   color: var(--folio-ink);
-  font: 500 10px/1 var(--font-ui);
-  letter-spacing: 0.05em;
+  font: 600 10px/1 var(--bubble-font, var(--font-ui));
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
 }
 
 .folio-cover .cover-inline svg {
@@ -219,7 +219,7 @@
 }
 
 .folio-cover .cover-inline:hover {
-  background: linear-gradient(180deg, rgba(255, 248, 232, 0.22), rgba(255, 248, 232, 0.1));
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 248, 232, 0.12));
   border-color: var(--folio-foil);
 }
 
@@ -237,9 +237,9 @@
   justify-content: space-between;
   gap: 2px;
   padding: 0 2px;
-  border-radius: 5px;
-  background: rgba(0, 0, 0, 0.24);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 248, 232, 0.06);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.26);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 248, 232, 0.08);
 }
 
 .folio-cover .cover-turns button {
@@ -250,10 +250,11 @@
   justify-content: center;
   border: none;
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: 999px;
   background: transparent;
   color: var(--folio-ink);
-  font: 500 11px/1 var(--font-ui);
+  font: 600 11px/1 var(--bubble-font, var(--font-ui));
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
@@ -261,7 +262,7 @@
   flex: 1;
   min-width: 0;
   color: var(--folio-foil);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
 }
 
 .folio-cover .cover-turns button:not(:nth-child(2)) {
@@ -275,12 +276,12 @@
 }
 
 .folio-cover .cover-turns button:enabled:hover {
-  background: rgba(255, 248, 232, 0.14);
+  background: rgba(255, 248, 232, 0.16);
 }
 
 .folio-cover button:focus-visible {
-  outline: 2px solid var(--folio-foil);
-  outline-offset: 1px;
+  outline: 2.5px solid var(--bubble-accent, #008bc7);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -292,51 +293,72 @@
 
 /* Unfold beside the cover. Keep the controls reachable on a crowded board. */
 .desk-book {
-  --width: min(720px, 57vw); --height: min(720px, calc(100% - 236px));
-  position: absolute; z-index: 3; width: var(--width); height: var(--height);
+  --width: min(720px, 57vw);
+  --height: min(720px, calc(100% - 236px));
+  position: absolute;
+  z-index: 3;
+  width: var(--width);
+  height: var(--height);
   left: clamp(16px, var(--book-x), calc(100% - var(--width) - var(--beside)));
   top: clamp(126px, var(--book-y), calc(100% - var(--height) - 94px));
-  display:grid; grid-template-rows: 46px minmax(0,1fr); grid-template-columns: minmax(0,1fr);
-  border-radius: 6px 14px 14px 6px; border: 1px solid #887356; border-left: 8px solid #795938;
-  background:#1d1d1b; box-shadow: 2px 2px #cfbb95,4px 4px #44392d,6px 6px #aa9472,10px 16px 36px #0009;
+  display: grid;
+  grid-template-rows: 46px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 6px 18px 18px 6px;
+  border: 1.5px solid var(--bubble-edge, rgba(255, 255, 255, 0.88));
+  border-left: 8px solid #6e4e30;
+  background: var(--canvas-bg, #151d26);
+  box-shadow: 2px 2px #d8e5ec, 4px 4px #8ea4b5, 6px 6px #e6eff4, 10px 16px 38px rgba(8, 48, 72, 0.36);
 }
-.desk-book > .dots { border-radius:0 0 14px 0; --border:#393733; background-color:#1d1d1b; }
-.desk-book > header { display:flex; align-items:center; padding:0 6px 0 14px; color:#f8e6c5; background:#392e24; border-radius:0 14px 0 0; font:12px var(--font-ui); }
-.desk-book > header strong { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font: bold 17px var(--font-title); }
-.desk-book > header button { height:40px; min-width:39px; background:none; border:none; border-radius:6px; cursor:pointer; font-size:21px; }
-.desk-book > header button:first-of-type {font-size:12px;}
-.desk-book > header button:disabled {opacity:.35;}
-.desk-book > header button:hover {background:#ffffff14;}
-.desk-book > header span {white-space:nowrap;}
-.app .desk-book .excalidraw .mobile-misc-tools-container {position:absolute;top:65px;right:8px;}
-.app .desk-book .excalidraw .App-menu__left {margin:0;max-height:calc(100% - 85px)!important;}
-.drawing-only .desk-book {display:none;}
-@media (max-width:850px) { .desk-book { --width:calc(100% - 2 * var(--beside)); left:var(--beside); } }
-@media (max-width:530px) { .desk-book { --width:calc(100% - 26px); left:10px; } .desk-book > header {justify-content:space-between;padding:0 2px;} .app.notebook .pager .append-page {display:none;} }
-@media (max-height:550px) { .desk-book {top:65px; --height:calc(100% - 92px);} }
+.desk-book > .dots { border-radius: 0 0 16px 0; --border: var(--canvas-dot, #314659); background-color: var(--canvas-bg, #151d26); }
+.desk-book > header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px 0 14px;
+  color: var(--foreground, #183446);
+  background: var(--bubble-aqua-window, linear-gradient(180deg, #effaff, #d5eff8));
+  border-bottom: 1px solid var(--border, #9fc5d8);
+  border-radius: 0 16px 0 0;
+  font: 600 12.5px var(--bubble-font, var(--font-ui));
+  font-variant-numeric: tabular-nums;
+}
+.desk-book > header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 700 16px var(--bubble-font, var(--font-title)); letter-spacing: -0.02em; color: var(--foreground, #183446); }
+.desk-book > header button { height: 38px; min-width: 38px; background: none; border: 1px solid transparent; border-radius: 999px; cursor: pointer; font-size: 20px; color: var(--bubble-accent-deep, #064b6b); transition: background 0.12s ease, border-color 0.12s ease; }
+.desk-book > header button:first-of-type { font-size: 12.5px; font-weight: 600; padding-inline: 10px; }
+.desk-book > header button:disabled { opacity: 0.35; cursor: default; }
+.desk-book > header button:enabled:hover { background: var(--bubble-pearl-hover, #e4f6ff); border-color: var(--bubble-rim, #9fc5d8); }
+.desk-book > header button:focus-visible { outline: 3px solid var(--bubble-focus, #0072a4); outline-offset: 2px; }
+.desk-book > header span { white-space: nowrap; color: var(--muted-foreground, #4c6c80); padding-inline: 4px; }
+.app .desk-book .excalidraw .mobile-misc-tools-container { position: absolute; top: 65px; right: 8px; }
+.app .desk-book .excalidraw .App-menu__left { margin: 0; max-height: calc(100% - 85px) !important; }
+.drawing-only .desk-book { display: none; }
+@media (max-width: 850px) { .desk-book { --width: calc(100% - 2 * var(--beside)); left: var(--beside); } }
+@media (max-width: 530px) { .desk-book { --width: calc(100% - 26px); left: 10px; } .desk-book > header { justify-content: space-between; padding: 0 4px; } .app.notebook .pager .append-page { display: none; } }
+@media (max-height: 550px) { .desk-book { top: 65px; --height: calc(100% - 92px); } }
 
 /* A phone fits one set of writing controls. Keep the parent canvas mounted
    but don't put its floating tools over the page. */
-@media (max-width:739px) {
+@media (max-width: 739px) {
   .app:has(.desk-book) > :is(.top,.ask),
-  .stage:has(.desk-book) > .dots .excalidraw :is(.layer-ui__wrapper,.App-top-bar,.App-bottom-bar,.mobile-misc-tools-container) { display:none !important; }
-  .app .desk-book { left:10px; top:48px; --width:calc(100% - 26px); --height:calc(100% - 90px); }
-  .app .desk-book > header strong { display:block; }
-  .app.notebook .top.own { display:grid; grid-template-columns:auto auto; gap:4px; justify-content:center; }
-  .app.notebook .board-heading { grid-column:1/-1;grid-row:1; }
-  .app.notebook .dock { position:static; transform:none; flex-direction:row; width:auto; max-width:65vw; padding:2px; gap:0; overflow:auto; }
-  .app.notebook .dock .btn {height:44px;min-width:44px;}
-  .app.notebook .dock :is(hr,.action-name) {display:none;}
-  .app.notebook .stage {top:122px;}
+  .stage:has(.desk-book) > .dots .excalidraw :is(.layer-ui__wrapper,.App-top-bar,.App-bottom-bar,.mobile-misc-tools-container) { display: none !important; }
+  .app .desk-book { left: 10px; top: 48px; --width: calc(100% - 26px); --height: calc(100% - 90px); }
+  .app .desk-book > header strong { display: block; }
+  .app.notebook .top.own { display: grid; grid-template-columns: auto auto; gap: 4px; justify-content: center; }
+  .app.notebook .board-heading { grid-column: 1/-1; grid-row: 1; }
+  .app.notebook .dock { position: static; transform: none; flex-direction: row; width: auto; max-width: 65vw; padding: 2px; gap: 0; overflow: auto; }
+  .app.notebook .dock .btn { height: 44px; min-width: 44px; }
+  .app.notebook .dock :is(hr,.action-name) { display: none; }
+  .app.notebook .stage { top: 122px; }
 }
-@media (max-height:530px) and (max-width:739px) {
-  .app.notebook .dock { display:none; }
-  .app.notebook .stage { top:68px; }
-  .app .desk-book { top:10px; --height:calc(100% - 26px); }
+@media (max-height: 530px) and (max-width: 739px) {
+  .app.notebook .dock { display: none; }
+  .app.notebook .stage { top: 68px; }
+  .app .desk-book { top: 10px; --height: calc(100% - 26px); }
 }
 /* Narrow split view: keep account and setup reachable without shrinking targets. */
-@media (max-width:500px) and (min-height:531px) {
-  .app.notebook .top.own {grid-template-columns:1fr;justify-items:center;}
-  .app.notebook .dock {max-width:calc(100vw - 12px);}
-  .app.notebook .stage {top:174px;}
+@media (max-width: 500px) and (min-height: 531px) {
+  .app.notebook .top.own { grid-template-columns: 1fr; justify-items: center; }
+  .app.notebook .dock { max-width: calc(100vw - 12px); }
+  .app.notebook .stage { top: 174px; }
 }

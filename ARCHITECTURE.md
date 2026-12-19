@@ -27,6 +27,11 @@ Start with the symptom. The middle column is the first implementation to inspect
 | Pencil focus, native Scribble vs transcription pad | [usePenInput](src/usePenInput.ts) | `ask-pad` |
 | Stroke persistence and canvas teardown | [Board](src/Board.tsx) | `ink` |
 | Inbox, deadlines, membership and saved views | [organize](kernel/organizer.ts) | `organizer-power` |
+| Scan packets, separate sheets and partial retry | [Scanner](src/Scanner.tsx) | `stack` |
+| Retry individual captures | [fileSeparateSheets](src/scanner/stack.ts) | `stack` |
+| Papers, review and printed-word search | [Library](src/Library.tsx) | `library` |
+| Filter and group papers | [grouped](kernel/library.ts) | `library` |
+| Class headings on new boards | [documentHeadingCourses](kernel/meaning.ts) | [filing tests](kernel/filing.test.ts) |
 | Ranking, matching and exclusion | [retrieve](kernel/retrieve.ts) | [retrieval tests](kernel/retrieve.test.ts) |
 | Offline upgrade checks and refresh consent | [useUpdates](src/updates.ts) | `offline-day` |
 

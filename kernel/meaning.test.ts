@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Node } from "./log.ts";
-import { features, explicitCourses, teacherKey } from "./meaning.ts";
+import { features, explicitCourses, teacherKey, documentHeadingCourses } from "./meaning.ts";
 
 function makeNode(overrides: Partial<Node> = {}): Node {
   return {
@@ -230,4 +230,62 @@ test("teacherKey: nonempty description overrides sender and handles negations", 
   assert.equal(teacherKey(email, "Random bake sale flyer"), "");
   assert.equal(teacherKey(email, "Actually from Mrs. Patel"), "teacher:patel");
   assert.equal(teacherKey(email, "not Mr. Chen, Mrs. Patel instead"), "teacher:patel");
+});
+
+test("explicitCourses: handles U.S. abbreviations and no-space course levels", () => {
+  assert.deepEqual(explicitCourses("U.S. History Chapter 4"), ["course/us-history"]);
+  assert.deepEqual(explicitCourses("U.S History Quiz"), ["course/us-history"]);
+  assert.deepEqual(explicitCourses("U.S. Gov Reading Check"), ["course/government"]);
+  assert.deepEqual(explicitCourses("Algebra2 HW4"), ["course/algebra-2"]);
+  assert.deepEqual(explicitCourses("APBiology Lab 1"), ["course/biology"]);
+  assert.deepEqual(explicitCourses("Phys Ed Syllabus"), ["course/pe"]);
+});
+
+test("documentHeadingCourses: extracts clean and noisy-OCR headings while abstaining on ambiguous or incidental text", () => {
+  const scan = (title: string, text: string, meta: Record<string, string> = {}) =>
+    documentHeadingCourses(makeNode({ kind: "scan", title, text, meta }), title);
+
+  assert.deepEqual(scan("Name: ___ Date: ___", "Name: ___ Date: ___\nAP Biology\nUnit 3"), {
+    courses: ["course/biology"],
+    repaired: false,
+    ambiguous: false,
+  });
+  assert.deepEqual(scan("8iology — Quiz 4", "8iology — Quiz 4\n1. Define osmosis."), {
+    courses: ["course/biology"],
+    repaired: true,
+    ambiguous: false,
+  });
+  assert.deepEqual(scan("Name: ___", "Name: ___\nHonors A1gebra2\nHomework 5.3"), {
+    courses: ["course/algebra-2"],
+    repaired: true,
+    ambiguous: false,
+  });
+  assert.deepEqual(scan("W0rld H1story", "W0rld H1story\nUnit 4 Notes"), {
+    courses: ["course/world-history"],
+    repaired: true,
+    ambiguous: false,
+  });
+  assert.deepEqual(scan("Syllabus", "Science Department\nAP Chemistry\nGrading Policy"), {
+    courses: ["course/chemistry"],
+    repaired: false,
+    ambiguous: false,
+  });
+  assert.deepEqual(scan("Worksheet", "Biology and Chemistry Interdisciplinary Lab"), {
+    courses: [],
+    repaired: false,
+    ambiguous: true,
+  });
+  // Incidental / non-class / OCR noise must abstain without false positives
+  for (const [title, text] of [
+    ["Permission slip for the science museum", "Permission slip for the science museum field trip."],
+    ["A Brief History of Measurement", "A Brief History of Measurement\nCubits and feet."],
+    ["Write your answers in complete English sentences.", "Write your answers in complete English sentences."],
+    ["Rubber band activity", "Rubber band activity\nMeasure the stretch."],
+    ["Name: Art Perez", "Name: Art Perez\nDate: Sept 14"],
+    ["Trench map", "Trench map\nLabel A, B, and C."],
+    ["Scan", "pa pe r\nty pe\n1. Complete the form."],
+    ["Worksheet", "Not biology\nGeneral lab safety form."],
+  ]) {
+    assert.deepEqual(scan(title, text).courses, [], title);
+  }
 });

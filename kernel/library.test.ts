@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {append,materialize,pen,untagOp,type Node} from './log.ts';
 import {review,correction} from './learn.ts';
-import {grouped,initial,library} from './library.ts';
+import {grouped,initial,isPaper,isUnreadable,library,paperType} from './library.ts';
 const node=(id:string,text:string,meta:Record<string,string>={}):Node=>({id,text,title:'Worksheet',meta,kind:'scan'});
 const p=pen('lib');
 const add=(...nodes:Node[])=>append(new Map(),...nodes.map(node=>p('source',{op:'add',node})));
@@ -45,4 +45,72 @@ test('only a clear document header can supply a printed date; never a deadline',
     const a=library(materialize(add(node('a',text,{scanned:'2026-10-01'})))).get('a')!;
     assert.equal(a.source,'Scanned',text);
   }
+});
+test('papers filter separates scans, PDFs, and images from non-paper items and computes class counts',()=>{
+  const nodes:Node[]=[
+    {id:'s1',kind:'scan',title:'Mitosis lab',text:'mitosis spindle anaphase',meta:{type:'image/jpeg',scanned:'2026-09-01'}},
+    {id:'p1',kind:'file',title:'Titration guide',text:'titration pH equivalence point',meta:{name:'lab.pdf',type:'application/pdf',pages:'4'}},
+    {id:'i1',kind:'file',title:'Board photo',text:'parabola discriminant vertex',meta:{name:'board.JPG',type:'image/jpeg'}},
+    {id:'t1',kind:'file',title:'Notes.txt',text:'mitosis spindle anaphase',meta:{name:'notes.txt',type:'text/plain'}},
+    {id:'a1',kind:'assignment',title:'Lab report',text:'',meta:{course:'Biology',due:'1800000000000'}},
+    {id:'e1',kind:'email',title:'Syllabus update',text:'chemistry syllabus',meta:{course:'Chemistry'}},
+  ];
+  assert.equal(paperType(nodes[0]),'scan');
+  assert.equal(paperType(nodes[1]),'pdf');
+  assert.equal(paperType(nodes[2]),'image');
+  assert.equal(isPaper(nodes[3]),false);
+  assert.equal(isPaper(nodes[4]),false);
+  assert.equal(isPaper(nodes[5]),false);
+  const s=materialize(run(add(...nodes)));
+  const items=library(s,review(s));
+  assert.equal(items.get('p1')?.pages,4);
+  const allView=grouped(items,initial);
+  assert.equal(allView.counts.total,6);
+  assert.equal(allView.counts.papers,3);
+  assert.deepEqual(allView.classes.map(c=>[c.name,c.count,c.papers]),[
+    ['Algebra',1,1],
+    ['Biology',3,1],
+    ['Chemistry',2,1],
+  ]);
+  assert.deepEqual(grouped(items,{...initial,papers:true,query:'BIOLOGY anaphase'}).rows('').map(e=>e.id),['s1']);
+  const papersView=grouped(items,{...initial,papers:true});
+  assert.deepEqual(papersView.rows('').map(e=>e.id).sort(),['i1','p1','s1']);
+  assert.deepEqual(grouped(items,{...initial,papers:true,subject:'Biology'}).rows('').map(e=>e.id),['s1']);
+});
+test('unreadable and unfiled sheets surface in review queue and clear once described and filed',()=>{
+  const nodes:Node[]=[
+    {id:'ok',kind:'scan',title:'Lab 1',text:'mitosis spindle anaphase',meta:{type:'image/jpeg'}},
+    {id:'blank',kind:'scan',title:'Scan Sep 4',text:' . | ',meta:{type:'image/jpeg'}},
+    {id:'locked',kind:'file',title:'Locked handout',text:'',meta:{name:'handout.pdf',type:'application/pdf',course:'Chemistry',index:'Could not index this PDF.'}},
+    {id:'unfiled',kind:'scan',title:'Field trip form',text:'bring signed permission slip on friday',meta:{type:'image/jpeg'}},
+    {id:'assign',kind:'assignment',title:'Quiz 1',text:'',meta:{course:'Biology'}},
+  ];
+  assert.equal(isUnreadable(nodes[1]),true);
+  assert.equal(isUnreadable({...nodes[1],text:'VA Va Vo Vo Va Ve Ve Ve'}),true);
+  assert.equal(isUnreadable(nodes[2]),true);
+  assert.equal(isUnreadable(nodes[3]),false);
+  assert.equal(isUnreadable(nodes[4]),false);
+  const log=run(add(...nodes));
+  const s=materialize(log);
+  const items=library(s,review(s));
+  assert.equal(items.get('ok')?.needsReview,false);
+  assert.equal(items.get('blank')?.unreadable,true);
+  assert.equal(items.get('blank')?.needsReview,true);
+  assert.equal(items.get('locked')?.unreadable,true);
+  assert.equal(items.get('locked')?.needsReview,true);
+  assert.equal(items.get('locked')?.indexError,'Could not index this PDF.');
+  assert.equal(items.get('unfiled')?.unreadable,false);
+  assert.equal(items.get('unfiled')?.needsReview,true);
+  assert.equal(items.get('assign')?.needsReview,false);
+  const rev=grouped(items,{...initial,papers:true,review:true});
+  assert.deepEqual(rev.rows('').map(e=>e.id).sort(),['blank','locked','unfiled']);
+  assert.equal(rev.counts.unreadable,2);
+  assert.equal(rev.counts.unfiled,2);
+  // Describing the unreadable scan resolves both readability and subject filing
+  const fixed=materialize(run(append(log,...correction(s,'blank','Biology mitosis spindle lab').map(op=>p('user',op)))));
+  const fixedItems=library(fixed,review(fixed));
+  assert.equal(fixedItems.get('blank')?.unreadable,false);
+  assert.equal(fixedItems.get('blank')?.needsReview,false);
+  assert.deepEqual(fixedItems.get('blank')?.subjects,['Biology']);
+  assert.deepEqual(grouped(fixedItems,{...initial,papers:true,review:true}).rows('').map(e=>e.id).sort(),['locked','unfiled']);
 });

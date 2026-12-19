@@ -4,7 +4,7 @@ import { confidence, proposal, Decision, resolveFamily, combined, voteWeight, hi
 import { pair, type State, type Node } from "./log.ts";
 import { aboutOf, titleOf, words, wordsOf } from "./find.ts";
 import { study } from "./study.ts";
-import { explicitCourses, features, positiveText, teacherKey } from "./meaning.ts";
+import { documentHeadingCourses, explicitCourses, features, positiveText, teacherKey } from "./meaning.ts";
 
 export type Proposal = { node: string; tag: string; sure: number; why: string }; // sure: 0..100
 export type Sorted = { apply: Proposal[]; ask: Proposal[] };
@@ -528,14 +528,15 @@ function sortWithIndex(
       });
     }
 
+    const isDoc = n.kind === "scan" || n.kind === "file" || n.kind === "handwriting";
+    const userTitle = s.fields.get(n.id)?.get("title") ?? "";
     const fullText = (titleOf(s, n) + " " + n.title + " " + n.text).trim();
-    const expCourses = explicitCourses(n.kind === "fact" ? fullText : titleOf(s,n));
     if (n.kind === "fact") {
-      for (const c of expCourses) {
+      for (const c of explicitCourses(fullText)) {
         addSignal(c, { score: 100, why: "stated in fact", certain: true, source: "explicit" });
       }
-    } else {
-      for (const c of expCourses) {
+    } else if (!isDoc || userTitle) {
+      for (const c of explicitCourses(userTitle || titleOf(s, n))) {
         addSignal(c, { score: 92, why: "explicit course", certain: true, source: "explicit" });
       }
     }
@@ -613,18 +614,33 @@ function sortWithIndex(
     }
   }
 
-  // On a new board there are no neighbours yet. Use distinctive subject
-  // evidence on documents only, below explicit, teacher and learned filings.
+  // On a new board there are no neighbours yet. Use unambiguous document
+  // headings (including noisy OCR) or distinctive subject terms on documents
+  // only, below explicit, teacher and learned filings.
   if ((n.kind==="scan" || n.kind==="file" || n.kind==="handwriting") && !info.hasDescription && !n.meta.course &&
       ![...have].some(t=>t.startsWith("course/")) && !s.fields.get(n.id)?.has("aboutOverride")) {
     const courseSignals=[...signalsByTag].filter(([tag])=>tag.startsWith("course/"));
     if (!courseSignals.some(([,signals])=>proposal(combineSignals(signals).sure)===Decision.Apply)) {
-      const hint=study(n,"");
-      if (hint.subject) {
-        const tag="course/"+hint.subject;
-        const rivals=courseSignals.some(([other,signals])=>other!==tag && proposal(combineSignals(signals).sure)!==Decision.Ignore);
-        if (!rivals) addSignal(tag,{score:hint.strong ? 82 : 46, certain:hint.strong, source:"content",
-          why:"Document terms: "+hint.evidence.slice(0,3).join(", ")});
+      const heading = documentHeadingCourses(n, titleOf(s, n));
+      if (heading.courses.length === 1) {
+        const tag = heading.courses[0];
+        const rivals = courseSignals.some(([other, signals]) => other !== tag && proposal(combineSignals(signals).sure) !== Decision.Ignore);
+        if (!rivals) {
+          addSignal(tag, {
+            score: heading.repaired ? 82 : 88,
+            certain: true,
+            source: "content",
+            why: heading.repaired ? "Document heading (OCR)" : "Document heading",
+          });
+        }
+      } else if (heading.courses.length === 0 && !heading.ambiguous) {
+        const hint=study(n,"");
+        if (hint.subject) {
+          const tag="course/"+hint.subject;
+          const rivals=courseSignals.some(([other,signals])=>other!==tag && proposal(combineSignals(signals).sure)!==Decision.Ignore);
+          if (!rivals) addSignal(tag,{score:hint.strong ? 82 : 46, certain:hint.strong, source:"content",
+            why:"Document terms: "+hint.evidence.slice(0,3).join(", ")});
+        }
       }
     }
   }

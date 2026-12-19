@@ -30,7 +30,7 @@ import { useSetupGuide } from "./useSetupGuide.ts";
 import { useViewport } from "./viewport.ts";
 import { useAccount } from "./Account.tsx";
 import { GoogleStatus } from "./Google.tsx";
-import { commit, useStore, settings, field, now, useSaveWarning } from "./store.ts";
+import { commit, ensureSaved, useStore, settings, field, now, useSaveWarning } from "./store.ts";
 import { world, bringFile, setUi } from "./world.ts";
 
 type Status = { text: string; hits?: Hit[]; matches?: string[]; batch?: string; error?: boolean };
@@ -103,7 +103,7 @@ export function App() {
     };
     window.addEventListener('keydown',shortcut,true);return ()=>window.removeEventListener('keydown',shortcut,true);
   },[]);
-  const [libraryOpen,setLibraryOpen] = useState(false);
+  const [libraryOpen,setLibraryOpen] = useState<boolean | "papers">(false);
   const [tools, setTools] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
   const [widget, setWidget] = useState<string | null>(null);
@@ -253,10 +253,16 @@ export function App() {
         failed.push(file.name + ": " + (e instanceof Error ? e.message : String(e)));
       }
     }
+    let pending = false;
+    if (ids.size) {
+      try { await ensureSaved('Import'); }
+      catch { pending = true; }
+    }
     setBusy(false);
     if (ids.size) focusCards([...ids]);
     const summary = ids.size ? `${ids.size} ${ids.size === 1 ? "card" : "cards"} on the board.` : "";
-    setStatus({ text: failed.length ? summary + " Could not add " + failed.join("; ") : summary, error: !!failed.length });
+    setStatus({ text: summary + (failed.length ? " Could not add " + failed.join("; ") : "") +
+      (pending ? " Save pending. Keep this tab open while Moreganize retries." : ""), error: pending || !!failed.length });
   };
 
   // A board can stay open overnight without a single edit.
@@ -381,7 +387,7 @@ export function App() {
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
       {organizing && <Organizer school={organizing==='School'} setupSchool={()=>{setOrganizing(false);setupGuide.school();}} close={()=>setOrganizing(false)} board={id=>{setOrganizing(false);showOnBoard(id);}}
         open={id=>{setOrganizing(false);if(state.nodes.get(id)?.kind==='notebook')notebook.openNotebook(id);else setOpen(id);}}/>}
-      {libraryOpen && <Library close={()=>setLibraryOpen(false)}
+      {libraryOpen && <Library backup={()=>{setLibraryOpen(false);account.open();}} papersOnly={libraryOpen==='papers'} scan={()=>{setLibraryOpen(false);setScanning(true);}} close={()=>setLibraryOpen(false)}
         detail={id=>{setLibraryOpen(false);setDue(false);setOpen(id);}}
         read={({id,title})=>setBook({id,title})}
         notebook={id=>{setLibraryOpen(false);notebook.openNotebook(id);}}
@@ -462,7 +468,7 @@ export function App() {
         </div>
       )}
       {account.panel}
-      {setupGuide.open && !account.panel && !chosen && <Onboarding updates={updates} organize={school=>setOrganizing(school?'School':true)} account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
+      {setupGuide.open && !account.panel && !chosen && <Onboarding scan={()=>setScanning(true)} updates={updates} organize={school=>setOrganizing(school?'School':true)} account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
         opened={id=>{
           const item=now().state.nodes.get(id);
           setMode('board');setOpen(null);notebook.closeDesk();
@@ -471,9 +477,13 @@ export function App() {
         }}
         add={()=>files.current?.click()} busy={busy} message={status?.text}/>}
       {sheet && <SettingsSheet updates={updates} onAccount={() => { closeSheet(); account.open(); }} onClose={closeSheet} />}
-      {scanning && <Scanner onClose={() => setScanning(false)} onSaved={(id, count, pdf) => {
+      {scanning && <Scanner onSeparated={ids=>{
+        setScanning(false); setMode('board'); focusCards(ids);
+        setLibraryOpen('papers');
+        setStatus({text:ids.length+(ids.length===1?' sheet':' sheets')+' saved on this device. Check Library → Papers for anything needing review.'});
+      }} onClose={() => setScanning(false)} onSaved={(id, count, pdf) => {
         setScanning(false); setMode("board");
-        setStatus({ text: pdf ? `Saved ${count} page${count === 1 ? "" : "s"} as one PDF.` : "Scan saved and filed." });
+        setStatus({ text: pdf ? `Saved ${count} page${count === 1 ? "" : "s"} as one PDF.` : "Scan saved on this device. Find it in Library → Papers." });
         focusCards([id]);
         if (pdf) setOpen(id);
       }} />}

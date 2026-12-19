@@ -12,7 +12,8 @@ function normalizeText(s: string): string {
   return fold(s)
     .replace(/[\u2018\u2019`]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
-    .replace(/\bu\.s\.a?\./gi, "us")
+    .replace(/\bu\.s\.(?:a\.)?/gi, "us")
+    .replace(/\bu\.s(?=\s+(?:hist|history|gov|government)\b)/gi, "us")
     .replace(/\bp\.e\./gi, "pe")
     .replace(/\ba\.p\./gi, "ap")
     .replace(/\b(mr|mrs|ms|miss|mx|dr|prof|sr|sra|srta|mme)\./gi, "$1");
@@ -145,44 +146,44 @@ type CourseRule = { tag: string; phrases: string[] };
 
 const COURSE_RULES: CourseRule[] = [
   // Multi-word / specific subjects first (matched longest-first)
-  { tag: "course/us-history", phrases: ["ap us history", "us history", "united states history", "american history", "apush"] },
-  { tag: "course/world-history", phrases: ["ap world history", "world history", "ap world", "global history", "whap"] },
-  { tag: "course/european-history", phrases: ["ap european history", "european history", "ap euro", "euro history"] },
+  { tag: "course/us-history", phrases: ["ap us history", "ap us hist", "us history", "us hist", "ushistory", "united states history", "american history", "apush"] },
+  { tag: "course/world-history", phrases: ["ap world history", "ap world hist", "world history", "world hist", "worldhistory", "ap world", "global history", "whap"] },
+  { tag: "course/european-history", phrases: ["ap european history", "european history", "ap euro hist", "ap euro", "euro history", "euro hist"] },
   { tag: "course/art-history", phrases: ["ap art history", "art history"] },
   { tag: "course/history", phrases: ["history"] },
 
-  { tag: "course/algebra-2", phrases: ["honors algebra 2", "algebra 2", "algebra ii", "alg 2", "alg ii"] },
-  { tag: "course/algebra-1", phrases: ["honors algebra 1", "algebra 1", "algebra i", "alg 1", "alg i"] },
+  { tag: "course/algebra-2", phrases: ["honors algebra 2", "honors algebra2", "algebra 2", "algebra2", "algebra ii", "alg 2", "alg2", "alg ii"] },
+  { tag: "course/algebra-1", phrases: ["honors algebra 1", "honors algebra1", "algebra 1", "algebra1", "algebra i", "alg 1", "alg1", "alg i"] },
   { tag: "course/algebra", phrases: ["algebra"] },
-  { tag: "course/precalculus", phrases: ["honors precalculus", "precalculus", "pre calculus", "precalc", "pre calc"] },
-  { tag: "course/calculus", phrases: ["ap calculus bc", "ap calculus ab", "ap calculus", "calculus bc", "calculus ab", "ap calc bc", "ap calc ab", "ap calc", "calc bc", "calc ab", "calculus", "calc"] },
+  { tag: "course/precalculus", phrases: ["ap precalculus", "honors precalculus", "precalculus", "pre calculus", "precalc", "pre calc", "precal"] },
+  { tag: "course/calculus", phrases: ["ap calculus bc", "ap calculus ab", "ap calculus", "apcalculus", "calculus bc", "calculus ab", "calculus 1", "calculus 2", "calculus i", "calculus ii", "ap calc bc", "ap calc ab", "ap calc", "calc bc", "calc ab", "calc 1", "calc 2", "calc i", "calc ii", "calculus", "calc"] },
   { tag: "course/geometry", phrases: ["honors geometry", "geometry", "geom"] },
   { tag: "course/trigonometry", phrases: ["trigonometry", "trig"] },
   { tag: "course/statistics", phrases: ["ap statistics", "ap stats", "statistics", "stats"] },
   { tag: "course/math", phrases: ["mathematics", "math"] },
 
-  { tag: "course/biology", phrases: ["ap biology", "honors biology", "ib biology", "ap bio", "honors bio", "biology", "bio"] },
-  { tag: "course/chemistry", phrases: ["ap chemistry", "honors chemistry", "ib chemistry", "organic chemistry", "ap chem", "honors chem", "chemistry", "chem"] },
-  { tag: "course/physics", phrases: ["ap physics c", "ap physics 1", "ap physics 2", "ap physics", "honors physics", "ib physics", "physics"] },
+  { tag: "course/biology", phrases: ["ap biology", "apbiology", "honors biology", "ib biology", "biology 1", "biology 2", "ap bio", "honors bio", "bio 1", "bio 2", "biology", "bio"] },
+  { tag: "course/chemistry", phrases: ["ap chemistry", "apchemistry", "honors chemistry", "ib chemistry", "organic chemistry", "chemistry 1", "chemistry 2", "ap chem", "honors chem", "chem 1", "chem 2", "chemistry", "chem"] },
+  { tag: "course/physics", phrases: ["ap physics c", "ap physics 1", "ap physics 2", "ap physics", "apphysics", "honors physics", "ib physics", "physics 1", "physics 2", "physics c", "physics"] },
   { tag: "course/environmental-science", phrases: ["ap environmental science", "environmental science", "env sci", "apes"] },
   { tag: "course/earth-science", phrases: ["earth science", "geology"] },
   { tag: "course/astronomy", phrases: ["astronomy"] },
   { tag: "course/anatomy", phrases: ["anatomy and physiology", "human anatomy", "anatomy", "physiology"] },
-  { tag: "course/computer-science", phrases: ["ap computer science a", "ap computer science principles", "ap computer science", "computer science", "comp sci", "compsci", "ap csa", "ap csp", "ap cs", "apcs"] },
+  { tag: "course/computer-science", phrases: ["ap computer science a", "ap computer science principles", "ap computer science", "computer science", "comp sci", "compsci", "cs principles", "intro to cs", "cs a", "ap csa", "ap csp", "apcsa", "apcsp", "ap cs", "apcs"] },
   { tag: "course/political-science", phrases: ["political science", "poli sci"] },
   { tag: "course/health", phrases: ["health science", "health class", "health ed", "health education"] },
   { tag: "course/science", phrases: ["science"] },
 
-  { tag: "course/english", phrases: ["ap english literature", "ap english language", "ap english", "english literature", "english language", "english lit", "ap lit", "ap lang", "language arts", "english", "ela", "literature"] },
-  { tag: "course/spanish", phrases: ["ap spanish", "spanish 1", "spanish 2", "spanish 3", "spanish 4", "spanish"] },
-  { tag: "course/french", phrases: ["ap french", "french 1", "french 2", "french 3", "french 4", "french"] },
-  { tag: "course/german", phrases: ["ap german", "german 1", "german 2", "german 3", "german"] },
-  { tag: "course/latin", phrases: ["ap latin", "latin 1", "latin 2", "latin 3", "latin"] },
+  { tag: "course/english", phrases: ["ap english literature", "ap english language", "ap english", "honors english", "english literature", "english language", "english lit", "english 9", "english 10", "english 11", "english 12", "american literature", "british literature", "world literature", "ap lit", "ap lang", "language arts", "english", "ela", "literature"] },
+  { tag: "course/spanish", phrases: ["ap spanish", "spanish 1", "spanish 2", "spanish 3", "spanish 4", "spanish1", "spanish2", "spanish3", "spanish4", "span 1", "span 2", "span 3", "span 4", "span1", "span2", "span3", "span4", "spanish"] },
+  { tag: "course/french", phrases: ["ap french", "french 1", "french 2", "french 3", "french 4", "french1", "french2", "french3", "french4", "french"] },
+  { tag: "course/german", phrases: ["ap german", "german 1", "german 2", "german 3", "german1", "german2", "german3", "german"] },
+  { tag: "course/latin", phrases: ["ap latin", "latin 1", "latin 2", "latin 3", "latin1", "latin2", "latin3", "latin"] },
   { tag: "course/chinese", phrases: ["ap chinese", "mandarin chinese", "mandarin", "chinese"] },
   { tag: "course/japanese", phrases: ["ap japanese", "japanese"] },
 
   { tag: "course/economics", phrases: ["ap macroeconomics", "ap microeconomics", "macroeconomics", "microeconomics", "ap economics", "ap econ", "economics", "econ"] },
-  { tag: "course/government", phrases: ["ap us government", "us government", "ap government", "ap gov", "government", "civics"] },
+  { tag: "course/government", phrases: ["ap us government", "ap us gov", "us government", "us gov", "american government", "ap government", "ap gov", "government", "civics"] },
   { tag: "course/psychology", phrases: ["ap psychology", "ap psych", "psychology", "psych"] },
   { tag: "course/sociology", phrases: ["sociology"] },
   { tag: "course/geography", phrases: ["ap human geography", "human geography", "world geography", "ap hug", "geography"] },
@@ -191,7 +192,7 @@ const COURSE_RULES: CourseRule[] = [
   { tag: "course/music", phrases: ["ap music theory", "music theory", "orchestra", "music", "band", "choir"] },
   { tag: "course/art", phrases: ["ap studio art", "studio art", "visual art", "art class", "art"] },
   { tag: "course/drama", phrases: ["drama", "theater", "theatre"] },
-  { tag: "course/pe", phrases: ["physical education", "pe class", "pe"] },
+  { tag: "course/pe", phrases: ["physical education", "physical ed", "phys ed", "pe class", "pe"] },
 ];
 
 // Build longest-first phrase index for O(T) matching
@@ -251,6 +252,271 @@ export function explicitCourses(text: string): string[] {
     if (active) out.push(tag);
   }
   return out.sort();
+}
+
+// ---- Document heading course extraction (cold-start OCR & PDFs) ----
+
+const OCR_SUBJECT_WORDS = [
+  "biology", "chemistry", "physics", "algebra", "geometry", "calculus",
+  "precalculus", "trigonometry", "statistics", "mathematics",
+  "history", "english", "spanish", "french", "german", "chinese", "japanese", "mandarin",
+  "economics", "macroeconomics", "microeconomics", "government",
+  "psychology", "sociology", "geography", "philosophy",
+  "astronomy", "anatomy", "physiology", "geology", "literature",
+  "orchestra", "environmental", "computer", "political", "physical", "education",
+];
+
+// Modifiers/shorter subject words repaired ONLY when the token contains OCR noise chars (digits/pipes/rn/vv).
+const OCR_NOISY_ONLY_WORDS = [
+  "world", "european", "american", "human", "studio", "visual", "social", "studies", "health", "earth", "latin",
+];
+
+const OCR_LEVEL_SUBJECTS = new Set([
+  "algebra", "spanish", "french", "german", "latin", "biology", "chemistry", "physics", "calculus",
+]);
+
+function ocrSkeleton(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/rn/g, "m")
+    .replace(/vv/g, "w")
+    .replace(/ii/g, "u")
+    .replace(/[|1l]/g, "i")
+    .replace(/0/g, "o")
+    .replace(/5/g, "s")
+    .replace(/8/g, "b")
+    .replace(/3/g, "e")
+    .replace(/4/g, "a");
+}
+
+const OCR_EXACT_SET = new Set([...OCR_SUBJECT_WORDS, ...OCR_NOISY_ONLY_WORDS]);
+const OCR_SUBJECT_SKELETONS = new Map<string, string>(OCR_SUBJECT_WORDS.map((w) => [ocrSkeleton(w), w]));
+const OCR_NOISY_SKELETONS = new Map<string, string>(OCR_NOISY_ONLY_WORDS.map((w) => [ocrSkeleton(w), w]));
+const OCR_FUZZY_SUBJECTS = OCR_SUBJECT_WORDS
+  .filter((w) => w.length >= 7)
+  .map((w) => ({ word: w, skel: ocrSkeleton(w) }));
+
+function damerau1(a: string, b: string): boolean {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  if (la === lb) {
+    let i = 0;
+    while (i < la && a[i] === b[i]) i++;
+    if (i === la) return true;
+    // Adjacent transposition
+    if (i + 1 < la && a[i] === b[i + 1] && a[i + 1] === b[i]) {
+      return a.slice(i + 2) === b.slice(i + 2);
+    }
+    // Single substitution
+    return a.slice(i + 1) === b.slice(i + 1);
+  }
+  const short = la < lb ? a : b;
+  const long = la < lb ? b : a;
+  let i = 0, j = 0, diffs = 0;
+  while (i < short.length && j < long.length) {
+    if (short[i] === long[j]) {
+      i++;
+      j++;
+    } else {
+      if (++diffs > 1) return false;
+      j++;
+    }
+  }
+  return true;
+}
+
+function repairOcrSingleWord(raw: string): { word: string; repaired: boolean } {
+  const lower = raw.toLowerCase();
+  if (lower.length < 5 || /^\d+$/.test(lower) || OCR_EXACT_SET.has(lower)) {
+    return { word: raw, repaired: false };
+  }
+  const skel = ocrSkeleton(lower);
+  const direct = OCR_SUBJECT_SKELETONS.get(skel);
+  if (direct) return { word: direct, repaired: direct !== lower };
+
+  const hasOcrNoise = /[0-9|]|rn|vv/i.test(lower);
+  if (hasOcrNoise) {
+    const noisy = OCR_NOISY_SKELETONS.get(skel);
+    if (noisy) return { word: noisy, repaired: true };
+  }
+
+  if (skel.length >= 6) {
+    for (const cand of OCR_FUZZY_SUBJECTS) {
+      if (skel[0] === cand.skel[0] && damerau1(skel, cand.skel)) {
+        return { word: cand.word, repaired: true };
+      }
+    }
+  }
+  return { word: raw, repaired: false };
+}
+
+function repairOcrHeading(text: string): { text: string; repaired: boolean } {
+  let repaired = false;
+  const out = fold(text).replace(/[A-Za-z0-9|]+/g, (tok) => {
+    // Handle joined subject + level digit (e.g. "A1gebra2", "Span1sh2")
+    const joined = tok.match(/^([A-Za-z0-9|]{5,}?)([1-4])$/);
+    if (joined) {
+      const stem = repairOcrSingleWord(joined[1]);
+      if (OCR_LEVEL_SUBJECTS.has(stem.word.toLowerCase())) {
+        if (stem.repaired) repaired = true;
+        return stem.word + " " + joined[2];
+      }
+    }
+    const r = repairOcrSingleWord(tok);
+    if (r.repaired) repaired = true;
+    return r.word;
+  });
+  return { text: out, repaired };
+}
+
+const COURSE_PARENTS: Record<string, string> = {
+  "course/biology": "course/science",
+  "course/chemistry": "course/science",
+  "course/physics": "course/science",
+  "course/environmental-science": "course/science",
+  "course/earth-science": "course/science",
+  "course/astronomy": "course/science",
+  "course/anatomy": "course/science",
+  "course/computer-science": "course/science",
+  "course/health": "course/science",
+  "course/algebra": "course/math",
+  "course/algebra-1": "course/algebra",
+  "course/algebra-2": "course/algebra",
+  "course/precalculus": "course/math",
+  "course/calculus": "course/math",
+  "course/geometry": "course/math",
+  "course/trigonometry": "course/math",
+  "course/statistics": "course/math",
+  "course/us-history": "course/history",
+  "course/world-history": "course/history",
+  "course/european-history": "course/history",
+  "course/art-history": "course/history",
+  "course/history": "course/social-studies",
+  "course/government": "course/social-studies",
+  "course/economics": "course/social-studies",
+  "course/geography": "course/social-studies",
+  "course/political-science": "course/social-studies",
+  "course/sociology": "course/social-studies",
+  "course/psychology": "course/social-studies",
+};
+
+function collapseCourseSpecificity(courses: string[]): string[] {
+  const drop = new Set<string>();
+  for (const c of courses) {
+    let p = COURSE_PARENTS[c];
+    while (p) {
+      drop.add(p);
+      p = COURSE_PARENTS[p];
+    }
+  }
+  return courses.filter((c) => !drop.has(c)).sort();
+}
+
+const NON_CLASS_DOC_RE = /\b(?:permission\s+slip|field\s+trip|bake\s+sale|dress\s+code|cell\s+phone|lunch\s+menu|bus\s+schedule|bell\s+schedule|club\s+meeting|booster\s+club|parent\s+night|open\s+house)\b/i;
+
+const INCIDENTAL_PHRASE_RE = /\b(?:(?:medical|family|credit|browser|brief|natural|personal|work|employment)\s+history|history\s+of|in\s+(?:plain\s+)?english|english\s+(?:sentences?|muffins?|horn|bulldog)|(?:state\s+of\s+the|martial|clip)\s+art|art\s+(?:of|museum|gallery|supplies)|(?:rubber|frequency|wide|narrow|wrist|hair|rock|marching)\s+band|science\s+(?:museum|fair|fiction)|(?:music|art|drama|math|science|history|spanish|french|chess)\s+club)\b/gi;
+
+const SKIP_FIELD_SEGMENT_RE = /^\s*(?:name|student|date|due(?:\s+date)?|score|points|grade|room|teacher|instructor|page|directions?|instructions?|objectives?)\s*[:\-]/i;
+
+const LABELED_COURSE_RE = /\b(?:course|class|subject|dept|department)\s*[:\-]\s*([^|\t\n]+)/gi;
+
+const NEXT_FIELD_RE = /\b(?:name|student|date|due|period|block|room|teacher|instructor|score|points)\s*[:\-]/i;
+
+const PROSE_START_RE = /^\s*(?:read|write|answer|complete|solve|explain|describe|compare|use|find|show|please|remember|make\s+sure|directions?|instructions?|note\s*:|question\s+\d|\d+[.)]\s)/i;
+
+const EXPLICIT_PE_RE = /\b(?:p\.e\.|pe\s+class|phys(?:ical)?\s+ed(?:ucation)?)\b/i;
+
+export type HeadingCourses = { courses: string[]; repaired: boolean; ambiguous: boolean };
+
+function extractSegmentCourses(
+  rawSegment: string,
+  labeled: boolean,
+  polarity: Map<string, boolean>,
+): boolean {
+  if (NON_CLASS_DOC_RE.test(rawSegment)) return false;
+  const cleaned = rawSegment.replace(INCIDENTAL_PHRASE_RE, " ").trim();
+  if (!cleaned) return false;
+  const allowPe = labeled || EXPLICIT_PE_RE.test(cleaned);
+  const { text: repairedText, repaired } = repairOcrHeading(cleaned);
+  let usedRepair = false;
+
+  for (const cl of splitClauses(repairedText)) {
+    const tags = matchCoursesInClause(cl.text);
+    for (const tag of tags) {
+      if (tag === "course/pe" && !allowPe) continue;
+      polarity.set(tag, !cl.negated);
+      if (repaired && !matchCoursesInClause(cleaned).includes(tag)) {
+        usedRepair = true;
+      }
+    }
+  }
+  return usedRepair;
+}
+
+/**
+ * Extracts an unambiguous course from a document's title, filename, and top header lines,
+ * tolerating realistic camera OCR noise while abstaining on prose, incidental phrases,
+ * negated mentions, or multi-subject headers.
+ */
+export function documentHeadingCourses(n: Node, title: string): HeadingCourses {
+  const polarity = new Map<string, boolean>();
+  let anyRepaired = false;
+
+  const inspectLine = (line: string, isTitleOrFile: boolean) => {
+    const trimmed = line.trim();
+    if (!trimmed || (trimmed.match(/[A-Za-z]/g) ?? []).length < 2) return;
+    if (NON_CLASS_DOC_RE.test(trimmed)) return;
+
+    // 1. Explicit Course:/Class:/Subject:/Department: labels anywhere on the line
+    let hadLabel = false;
+    LABELED_COURSE_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = LABELED_COURSE_RE.exec(trimmed)) !== null) {
+      hadLabel = true;
+      let val = m[1].trim();
+      const nextField = val.search(NEXT_FIELD_RE);
+      if (nextField >= 0) val = val.slice(0, nextField).trim();
+      if (extractSegmentCourses(val, true, polarity)) anyRepaired = true;
+    }
+    if (hadLabel) return;
+
+    // 2. Multi-column header lines separated by |, •, tabs, or wide spaces
+    const segments = trimmed.split(/\s*(?:\||•|\t|\s{2,})\s*/).filter(Boolean);
+    for (const seg of segments) {
+      if (SKIP_FIELD_SEGMENT_RE.test(seg)) continue;
+      if (NON_CLASS_DOC_RE.test(seg)) continue;
+      const wordCount = (seg.match(/[A-Za-z0-9|]+/g) ?? []).length;
+      if (!isTitleOrFile) {
+        if (seg.length > 84 || wordCount > 11) continue;
+        if (PROSE_START_RE.test(seg)) continue;
+        if (/[?!]$/.test(seg)) continue;
+        // Skip prose sentences ending in a period (unless short abbreviation like "U.S." or "Ch.")
+        if (/\.$/.test(seg) && wordCount >= 5 && !/\b(?:u\.s|ch|sec|pt|no|mr|mrs|ms|dr)\.$/i.test(seg)) continue;
+      } else {
+        if (PROSE_START_RE.test(seg) && /\.$/.test(seg)) continue;
+      }
+      if (extractSegmentCourses(seg, false, polarity)) anyRepaired = true;
+    }
+  };
+
+  if (title) inspectLine(title, true);
+  if (n.meta?.name) {
+    const base = n.meta.name.replace(/\.[a-z0-9]{1,6}$/i, "").replace(/[_-]+/g, " ").trim();
+    if (base && base.toLowerCase() !== title.trim().toLowerCase()) {
+      inspectLine(base, true);
+    }
+  }
+
+  const head = (n.text ?? "").slice(0, 500);
+  const lines = head.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 8);
+  for (const line of lines) inspectLine(line, false);
+
+  const active: string[] = [];
+  for (const [tag, on] of polarity) if (on) active.push(tag);
+  const collapsed = collapseCourseSpecificity(active);
+  if (collapsed.length > 1) return { courses: [], repaired: false, ambiguous: true };
+  return { courses: collapsed, repaired: collapsed.length === 1 && anyRepaired, ambiguous: false };
 }
 
 // ---- Teacher & sender identity ----

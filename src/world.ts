@@ -34,17 +34,18 @@ export const setUi = (f: NonNullable<World["ui"]>) => { uiHandler = f; };
  * The words on a page. Print is read on the device. When the device cannot make it out (handwriting) and there is an
  * AI key, the picture is sent to the user's provider to be copied out, word for word: read, not answered.
  */
-export async function readPage(picture: Blob): Promise<{ text: string; by: "device" | "ai" }> {
+export async function readPage(picture: Blob): Promise<{ text: string; by: "device" | "ai"; uncertain?:boolean }> {
   const device = await readPictureSure(picture);
+  const local = {text:device.text, by:"device" as const, uncertain:device.sure<60};
   const realWords = (device.text.match(/[A-Za-z]{3,}/g) ?? []).length;
-  if (!settings().scanAI||!readScan(!!settings().key, Math.max(0, Math.floor(device.sure)), realWords)) return { text: device.text, by: "device" };
+  if (!settings().scanAI||!readScan(!!settings().key, Math.max(0, Math.floor(device.sure)), realWords)) return local;
   try {
     const bmp = await createImageBitmap(picture);
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
     bmp.close();
-    if(!settings().scanAI)return {text:device.text,by:"device"};
+    if(!settings().scanAI)return local;
     const reply = await world.complete({
       tier: tierFor(SCAN), system: "Copy out the words on this page exactly as they are written, line by line. Do not answer, solve, correct, complete, summarise or comment on anything. Write [?] for a word you cannot read. If the page has no words, reply with nothing at all.",
       tools: [], messages: [{ role: "user", text: "Copy out this page.", image: { data: c.toDataURL("image/jpeg", 0.8).split(",")[1], mime: "image/jpeg" } }], maxTokens: 2000,
@@ -52,7 +53,7 @@ export async function readPage(picture: Blob): Promise<{ text: string; by: "devi
     const text = reply.text.trim();
     if (text.length > device.text.length / 2 && text.length >= 3) return { text: text.slice(0, 200_000), by: "ai" };
   } catch { /* no network, no vision: what the device read stands */ }
-  return { text: device.text, by: "device" };
+  return local;
 }
 
 /** The user says what a thing is (typed, or written with the Pencil into the field): it is renamed, findable by those words, and filed again by them. */
@@ -164,7 +165,7 @@ export async function bringFile(file: File, about = "", progress?: (done:number,
         text = book.pages.join("\n\n").slice(0,200_000);
       } else meta.index = "Could not index this PDF. Check that it is unlocked.";
     }
-    else if (isPicture) { const r = await readPage(file); text = r.text; if (r.by === "ai") meta.read = "by your AI provider"; }
+    else if (isPicture) { const r = await readPage(file); text = r.text; if (r.uncertain) meta.index="Check the photo against the recognized text."; if (r.by === "ai") meta.read = "by your AI provider"; }
   }
   if (about.trim()) meta.about = about.trim().slice(0, 500);
   const had = now().state.nodes.has(id);
@@ -185,6 +186,8 @@ export async function bringScan(file: Blob, pages: Awaited<ReturnType<typeof rea
   const title = (said || line || "Scan " + day).slice(0,60);
   const meta: Record<string,string> = {type:file.type, scanned:String(Date.now())};
   if (said) meta.about = said;
+  const uncertain=pages.flatMap((p,i)=>p.uncertain?[i+1]:[]);
+  if (uncertain.length) meta.index=pages.length===1?'Check the scan against the recognized text.':'Check the text on pages '+uncertain.join(', ')+'.';
   if (pages.some(p=>p.by === "ai")) meta.read = "by your AI provider";
   if (file.type === "application/pdf") {
     meta.name = title.replace(/[\\/:*?"<>|]/g,"-").replace(/\.pdf$/i,"") + ".pdf";
