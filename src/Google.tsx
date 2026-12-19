@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Node } from "../kernel/log.ts";
 import { handoff } from "./gate.ts";
 import { resetStatus, prepare, connect, disconnect, syncNow, handIn, signedIn, useGoogle, way } from "./sources/google.ts";
@@ -16,7 +16,7 @@ export function GoogleStatus() {
 }
 
 /** In Settings: the ways to reach Google, side by side. One is in use; the others stay ready. */
-export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: Partial<Settings>): void }) {
+export function ConnectGoogle(props: { guided?: boolean; pair?:boolean; changePair?(pair:boolean):void; review?():void; s: Settings; up(patch: Partial<Settings>): void }) {
   const g = useGoogle();
   const { s, up } = props;
   const chosen = way();
@@ -30,6 +30,46 @@ export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: 
   useEffect(() => { if (chosen === "script" && !s.googleSecret) up({ googleSecret: Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => "abcdefghijklmnopqrstuvwxyz0123456789"[n % 36]).join("") }); }, [chosen, s.googleSecret]);
   const copy = (what: string, text: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(what), () => setCopied("")); };
   const pick = (w: Way) => { resetStatus(); up({googleWay:w}); window.setTimeout(() => void syncNow(),50); };
+  const paired=!!pairing(s.composioCode);
+  const local=origin==='http://localhost:4173';
+  const helper=useRef<Window|null>(null);
+  const [launch,setLaunch]=useState<'idle'|'opening'|'ready'|'failed'|'blocked'>('idle');
+  const direct=local && !paired && chosen==='composio' && !props.pair && draft===null;
+  const macStep=props.guided && !paired && !props.pair;
+  // Only the exact local window launched by this form can finish pairing.
+  useEffect(()=>{
+    if(!direct){helper.current=null;setLaunch('idle');return;}
+    function receive(e:MessageEvent){
+      const win=helper.current;
+      if(!win || e.origin!==origin || e.source!==win)return;
+      if(e.data?.type==='school-ready'){
+        setLaunch('ready');win.postMessage({type:'school-listening'},origin);
+      }else if(e.data?.type==='school-pair' && typeof e.data.code==='string' && pairing(e.data.code)){
+        helper.current=null;resetStatus();up({composioCode:e.data.code});
+        win.postMessage({type:'school-saved'},origin);
+        void syncNow();
+      }
+    }
+    window.addEventListener('message',receive);
+    return ()=>window.removeEventListener('message',receive);
+  },[direct,origin,up]);
+  useEffect(()=>{
+    if(launch!=='opening' && launch!=='ready')return;
+    const started=Date.now();
+    const timer=setInterval(()=>{
+      if(helper.current?.closed || (launch==='opening' && Date.now()-started>6000))setLaunch('failed');
+    },500);
+    return ()=>clearInterval(timer);
+  },[launch]);
+  const openHelper=direct ? <>
+    <button className="btn primary open-school" disabled={launch==='opening'} onClick={()=>{
+      if(launch==='ready' && helper.current && !helper.current.closed){helper.current.focus();return;}
+      helper.current=window.open(setupURL,'_blank');
+      setLaunch(helper.current?'opening':'blocked');
+    }}>{launch==='opening'?'Opening…':launch==='ready'?'Return to school setup ↗':launch==='failed'?'Try opening again':'Open school setup ↗'}</button>
+    <div role="status">{launch==='blocked'?'Allow pop-ups for localhost and try again, or use a code below.':launch==='failed'?'School setup closed or didn’t respond. Double-click Open moreganize.command in the moreganize folder, leave it running and try again.':launch==='ready'?'In the other tab, choose Check my connections. When verified, choose Connect this Mac.':''}</div>
+  </> : <a className="btn primary" href={setupURL} target="_blank" rel="noreferrer">Open school setup ↗</a>;
+  const received=g.report?.gmail.received || g.report?.classroom.received;
   const ways = (
       <div className="ways">
         <button className={"btn" + (chosen === "composio" ? " on" : "")} onClick={() => pick("composio")}>{props.guided?'Automatic checks with a Mac':'Composio · Recommended'}</button>
@@ -43,37 +83,56 @@ export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: 
     <section className="connect">
       {!props.guided && <label><span className="label">Google: mail, Classroom, calendar</span></label>}
       <div className="hint">Moreganize reads your school account. It cannot send, reply, share or turn anything in.</div>
-      {props.guided ? <details open={chosen==='off'}><summary>Other ways to connect</summary>{ways}</details> : ways}
+      {!props.guided && ways}
+      {props.guided && chosen==='off' && <button className="btn primary" onClick={()=>pick('composio')}>Use Composio</button>}
 
       {chosen === "composio" && (
         <>
           <div className="school-guide">
-            <details open={!pairing(s.composioCode)}>
+            {props.guided ? macStep ? <>
+              <b>{direct?'Connect this Mac with Composio':'1 of 3 · Set up Composio on a Mac'}</b>
+              <p>Only continue if your school allows Composio to read your account and Cloudflare to store message text and classwork. No AI key or Moreganize login is needed.</p>
+              <ol>
+                {origin!=='http://localhost:4173' && <li>On your Mac, double-click <b>Open moreganize.command</b> in the moreganize folder. Leave it running.</li>}
+                <li>{tablet ? <>In the Mac browser, go to <b>localhost:4173/__moreganize/school</b>.</> : <>Open school setup below.</>} Choose <b>Check my connections</b> and follow the prompts.</li>
+                <li>Confirm the email and class are yours before choosing <b>Create private sync &amp; start</b>.</li>
+                <li>{direct?<>Choose <b>Connect this Mac</b>. Moreganize will check delivery automatically. No code needed.</>:'Copy the private pairing code and return to this tab.'}</li>
+              </ol>
+              {!tablet && openHelper}
+              <button className="btn have-code" onClick={()=>props.changePair?.(true)}>I have my code →</button>
+            </> : <>
+              <b>{paired?'3 of 3 · Check delivery':'2 of 3 · Pair this device'}</b>
+              {!paired && <p>Choose <b>Copy private pairing code</b> in the Mac helper. Paste the cp1. code below, then choose <b>Check and sync</b>. Never paste your password or API key.</p>}
+            </> : <>
+            <details open={!paired}>
               <summary>1 · Start automatic checks on a Mac</summary>
               <p>Already have a pairing code? Go straight to step 2.</p>
               <p>No Composio API key needed. This uses your Mac’s existing Composio sign-in.</p>
               {tablet ? <p>On your Mac, open Moreganize and choose <b>Settings → Google → Open school setup</b>. Then come back here.</p> :
-                <a className="btn" href={setupURL} target="_blank" rel="noreferrer">Open school setup</a>}
+                openHelper}
               <p className="hint">If the page won’t open, open the Moreganize folder on your Mac and double-click <b>Open moreganize.command</b>. Keep that window open and try again. The website alone can’t run school checks.</p>
               <ol>
                 <li>Choose <b>Check my connections</b>. This checks one inbox message and one class.</li>
                 <li>Sign in to <b>Composio For You</b> if asked. Verify the school address and sample class. Sign in to Cloudflare only if your school allows storing school data there.</li>
-                <li>Choose <b>Create private sync & start</b>. After the first delivery, copy the private pairing code.</li>
+                <li>Choose <b>Create private sync & start</b>. After the first delivery, {direct?'choose Connect this Mac to sync without a code.':'copy the private pairing code.'}</li>
               </ol>
               <p className="hint">Keep your Mac signed in and awake for new checks. Reopen the same helper to resume checks or copy a lost code. Your iPad can still read the last delivery while the Mac sleeps.</p>
             </details>
-            <b>2 · Pair this device</b>
+            <b>{direct?'Or use an existing code':'2 · Pair this device'}</b>
             <p className="hint">Paste the private cp1. code from your Mac here, not your password or API key. Don’t share it.</p>
+            </>}
           </div>
-          <input className="field" type="password" autoComplete="off" aria-label="Composio pairing code" placeholder="cp1.…" value={draft??s.composioCode??""} onChange={e=>{const v=e.target.value.trim(); if(pairing(v)){setDraft(null); resetStatus(); up({composioCode:v});}else setDraft(v);}}/>
+          {!macStep && <>
+          {(!props.guided || !paired || draft!==null || g.state==='trouble' || g.state==='off') && <input className="field" type="password" autoComplete="off" aria-label="Composio pairing code" placeholder="cp1.…" value={draft??s.composioCode??""} onChange={e=>{const v=e.target.value.trim(); if(pairing(v)){setDraft(null); resetStatus(); up({composioCode:v});}else setDraft(v);}}/>}
           {draft!==null && (!!draft||!!s.composioCode) && <div className="hint problem">Paste the entire cp1. code from your Mac, not an API key. {s.composioCode && <button className="btn plain" onClick={()=>setDraft(null)}>Keep saved code</button>}</div>}
           <div className="row" style={{marginTop:8}}>
-            <button className="btn" disabled={draft!==null||!pairing(s.composioCode)||g.state==="syncing"} onClick={()=>void syncNow()}>Check and sync</button>
-            {s.composioCode && <button className="btn plain" onClick={()=>{setDraft(null);resetStatus();up({composioCode:"",googleWay:"off"});}}>Unpair device</button>}
+            <button className={props.guided&&!received?'btn primary':'btn'} disabled={draft!==null||!paired||g.state==='syncing'} onClick={()=>void syncNow()}>Check and sync</button>
+            {props.guided && !paired && <button className="btn plain" onClick={()=>{setDraft(null);props.changePair?.(false);}}>Back to Mac instructions</button>}
+            {s.composioCode && !props.guided && <button className="btn plain" onClick={()=>{setDraft(null);resetStatus();up({composioCode:"",googleWay:"off"});}}>Unpair device</button>}
             <span className="hint">{g.text}</span>
           </div>
-          <section className="school-status" aria-live="polite">
-            <b>3 · Verify delivery</b>
+          {(!props.guided || paired) && <section className="school-status" aria-live="polite">
+            {!props.guided && <b>3 · Verify delivery</b>}
             {g.report?<>
               <div>{g.report.collector==='mac'?'Mac helper':'Cloud connector'} · Paired</div>
               {(['gmail','classroom'] as const).map(service=>{
@@ -83,8 +142,19 @@ export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: 
               })}
             </>:<p className="hint">{g.state==='syncing'?'Checking…':pairing(s.composioCode)?'Code saved. Delivery not verified.':'Waiting for pairing.'}</p>}
             {g.schedule && <div className="hint">{g.schedule}</div>}
-          </section>
-          <div className="hint">Cloudflare stores message text and schoolwork. History arrives in batches. Unpairing only stops this device. To pause personal sync, reopen the Mac helper → Stuck or setting up again? → Pause checks. No Calendar or Drive backup.</div>
+            {props.guided && g.report && !received && <p>No items to review yet. Leave the Mac awake. Moreganize checks again every five minutes while open.</p>}
+            {props.guided && g.state==='trouble' && <p>Check the message below. If access is blocked, ask your school before retrying. For a refused code, copy it again from the Mac.</p>}
+          </section>}
+          {props.guided && paired && <>
+            {received && draft===null && <><p>Open a title to set its next step. Find these items later in <b>Organize → School</b>.</p><button className="btn primary review-school" onClick={props.review}>Review schoolwork →</button></>}
+            <details><summary>Manage this connection</summary>
+              {!tablet && <a className="btn" href={setupURL} target="_blank" rel="noreferrer">Open school setup ↗</a>}
+              <button className="btn plain" onClick={()=>{setDraft(null);resetStatus();up({composioCode:'',googleWay:'off'});}}>Unpair device</button>
+              <p>Unpairing stops imports here, not on the Mac. To pause checks, use the Mac helper → Stuck or setting up again? → Pause checks.</p>
+            </details>
+          </>}
+          </>}
+          {!props.guided && <div className="hint">Cloudflare stores message text and schoolwork. History arrives in batches. Unpairing only stops this device. To pause personal sync, reopen the Mac helper → Stuck or setting up again? → Pause checks. No Calendar or Drive backup.</div>}
         </>
       )}
 
@@ -154,7 +224,9 @@ export function ConnectGoogle(props: { guided?: boolean; s: Settings; up(patch: 
 
       {chosen === "off" && <div className="hint">Nothing arrives by itself. Add things with Scan and + Add: a download from Classroom, a screenshot of a mail, a photo of a sheet.</div>}
       {chosen !== "off" && g.problems.map((p, i) => <div className="hint problem" key={i}>{p}</div>)}
-      {chosen !== "off" && chosen !== "reader" && <div className="hint">If Classroom or Gmail is refused on a school account, the school's admin has to allow it; nothing in moreganize can change that. The other way may still work.</div>}
+      {props.guided && chosen!=='composio' && g.state==='ok' && <button className="btn primary" onClick={props.review}>Review schoolwork →</button>}
+      {props.guided && <details><summary>Other ways to connect</summary>{ways}</details>}
+      {!props.guided && chosen !== "off" && chosen !== "reader" && <div className="hint">If Classroom or Gmail is refused on a school account, the school's admin has to allow it; nothing in moreganize can change that. The other way may still work.</div>}
     </section>
   );
 }

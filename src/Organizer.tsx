@@ -12,7 +12,7 @@ const local=(ts:number|null)=>{
 };
 const when=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const hints:Record<string,string>={Inbox:'Capture something above, or move an item here for review.',Today:'Nothing due today or overdue.',Next:'Choose Next for work you can start, even without a deadline.',Waiting:'Choose Waiting for things that depend on someone else.',Reference:'Keep useful material here without making it a task.',Done:'Completed items will appear here.'};
-export function Organizer({close,open,board}:{close:()=>void;open:(id:string)=>void;board:(id:string)=>void}){
+export function Organizer({close,open,board,school,setupSchool}:{school:boolean;setupSchool():void;close:()=>void;open:(id:string)=>void;board:(id:string)=>void}){
   const {state}=useStore();
   const [clock,tick]=useState(Date.now);
   useEffect(()=>{
@@ -21,7 +21,7 @@ export function Organizer({close,open,board}:{close:()=>void;open:(id:string)=>v
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
   },[]);
   const {groups,projects}=useMemo(()=>organize(state,clock),[state,clock]);
-  const [view,choose]=useState('All items'),[query,search]=useState('');
+  const [view,choose]=useState(school?'School':'All items'),[query,search]=useState('');
   const input=useRef<HTMLInputElement>(null);
   const [selecting,selectMode]=useState(false);
   const [selected,select]=useState<string[]>([]),[editing,edit]=useState('');
@@ -31,14 +31,15 @@ export function Organizer({close,open,board}:{close:()=>void;open:(id:string)=>v
   const [help,toggleHelp]=useState(false);
   const all=groups.get('All items')!;
   const item=editing?all.find(i=>i.id===editing):undefined;
-  const current=groups.has(view)?view:'All items';
+  const schoolItems=useMemo(()=>all.filter(i=>/^(gmail|classroom):/.test(i.id)),[all]);
+  const current=view==='School'||groups.has(view)?view:'All items';
   const searching=!!query.trim();
   const project=current.startsWith('Project ')?current.slice(8):'';
   const destination=project||'Inbox';
   const saved=[...state.fields.get('app')??[]].filter(([k,v])=>k.startsWith('savedSearch:')&&v);
   const queryKey='savedSearch:'+clean(query).toLowerCase();
   const pinned=!!state.fields.get('app')?.get(queryKey);
-  const rows=useMemo(()=>searching?retrieve(all,query,clock):groups.get(current)!,[all,query,clock,groups,current,searching]);
+  const rows=useMemo(()=>searching?retrieve(all,query,clock):current==='School'?schoolItems:groups.get(current)!,[all,query,clock,groups,current,searching,schoolItems]);
   const picked=useMemo(()=>{if(!selected.length)return [];const set=new Set(selected);return rows.filter(i=>set.has(i.id));},[selected,rows]);
   const reset=()=>{edit('');select([]);selectMode(false);toggleHelp(false);more(60);};
   const visit=(name:string)=>{
@@ -70,13 +71,14 @@ export function Organizer({close,open,board}:{close:()=>void;open:(id:string)=>v
     <nav aria-label="Work lists">
       {[...groups].filter(([name,items])=>items.length||['All items','Inbox','Today',current].includes(name)).map(([name,items])=><button key={name} className={name.startsWith('Project ')?'org-context':''} aria-label={name} aria-pressed={!searching&&current===name} onClick={()=>visit(name)}>
         <span>{name.startsWith('Project ')?'◇ '+name.slice(8):name}</span><small>{items.length}</small></button>)}
+      <button aria-label="School" aria-pressed={!searching&&current==='School'} onClick={()=>visit('School')}><span>School</span><small>{schoolItems.length}</small></button>
       {saved.map(([key,q])=><button key={key} aria-label={'Saved search '+q} aria-pressed={key===queryKey} onClick={()=>{reset();search(q);}}><span>★ {q}</span></button>)}
 
     </nav>
     <main>
       {!item&&<>
         <div className="org-line org-search">
-          <input ref={input} autoFocus className="field" maxLength={1000} type="search" aria-label="Search everything"
+          <input ref={input} autoFocus={!school} className="field" maxLength={1000} type="search" aria-label="Search everything"
             placeholder="Find anything or type a new note…" value={query}
             onKeyDown={e=>{
               if(e.key!=='Enter'||e.nativeEvent.isComposing)return;
@@ -121,7 +123,11 @@ export function Organizer({close,open,board}:{close:()=>void;open:(id:string)=>v
           {searching&&!selecting&&<button className="btn plain" aria-label={pinned?"Unsave search":"Save search"} onClick={()=>set('app',queryKey,pinned?'':clean(query),pinned?'Search removed.':'Live search saved.')}>{pinned?'Unsave':'Save search'}</button>}
           {!selecting&&rows.length>0&&<button className="btn plain" onClick={()=>selectMode(true)} aria-label="Select items">Select</button>}
         </div>
-        {!rows.length&&<p className="org-empty">{searching?'No matches. Use + to add this as a note.':hints[current]??'Type a thought above, then choose + Inbox. You can give it a project or date later.'}</p>}
+        {current==='School'&&!searching&&<div className="org-tips">
+          <p>{rows.length?'Choose a title to set its list to Next or give it a due date. Open reads the original.':'No Gmail or Classroom items here yet. Check your connection or wait for the next delivery.'}</p>
+          <button onClick={setupSchool}>Check school connection</button>
+        </div>}
+        {!rows.length&&(current!=='School'||searching)&&<p className="org-empty">{searching?'No matches. Use + to add this as a note.':hints[current]??'Type a thought above, then choose + Inbox. You can give it a project or date later.'}</p>}
         {rows.slice(0,limit).map(i=>{
           const checked=selected.includes(i.id);
           const toggle=()=>select(checked?selected.filter(k=>k!==i.id):[...selected,i.id]);

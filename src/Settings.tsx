@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { AIUsage, StorageHealth } from "./Safekeeping.tsx";
 import { ConnectGoogle } from "./Google.tsx";
-import { MODEL_PAIRS, PRESETS, thinkingLabels, thinkingLevels, type Settings, type Tier } from "./providers.ts";
+import { astra, MODEL_PAIRS, PRESETS, thinkingLabels, thinkingLevels, type Settings, type Tier } from "./providers.ts";
 import { type Line, type Mark } from "./setup.ts";
 import { enableSemantic, exportDatabase, mergeIn, now, semanticEnabled } from "./store.ts";
 import { catalogText, settingsTestStatus } from "./connectionState.ts";
@@ -55,12 +55,12 @@ function ModelRow({ c, tier }: { c: Connections; tier: Tier }) {
       </select>}
       <input className="field" aria-label={label + " model"} value={value} onChange={(e) => change(e.target.value)} placeholder={fast ? "Same as Strong" : "Enter a model ID"} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       {(!fast || value) && <label className="effort"><span>Thinking level</span>
-        <select className="field" aria-label={fast ? "Fast thinking level" : "Thinking level"} value={(fast ? s.fastThinking : s.thinking) ?? ""} onChange={(e) => {
+        <select className="field" aria-label={fast ? "Fast thinking level" : "Thinking level"} value={astra(s.provider,value) && (fast?s.fastThinking:s.thinking)==='minimal'?'':(fast ? s.fastThinking : s.thinking) ?? ""} onChange={(e) => {
           const thinking = (e.target.value || undefined) as Settings["thinking"];
           up(fast ? { fastThinking: thinking } : { thinking });
         }}>
-          <option value="">Model default</option>
-          {thinkingLevels(s.provider).map((level) => <option key={level} value={level}>{thinkingLabels[level]}</option>)}
+          <option value="">{astra(s.provider,value)?'Automatic (Low)':'Model default'}</option>
+          {thinkingLevels(s.provider,value).map((level) => <option key={level} value={level}>{thinkingLabels[level]}</option>)}
         </select></label>}
       <div role="status" className="hint">{statusText}</div>
     </section>

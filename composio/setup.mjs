@@ -79,7 +79,7 @@ async function delivery(){
   let d;try{d=await relay(config)}catch{return steps.push(step('Waiting for Cloudflare','A new address can take a few minutes. Check again before changing anything. If it was deleted, start a separate setup.','dashboard','Open Cloudflare'))}
   if(!d.gmail.checked||!d.classroom.checked)return steps.push(step('First delivery','Leave your Mac awake for a few minutes. If nothing arrives after 15 minutes, check Background Items in Mac System Settings.','delivery','Check delivery'));
   if([d.gmail,d.classroom].some(p=>p.error||Date.now()-p.checked>(2*p.minutes+15)*60000))return steps.push(step('Delivery needs attention','Wake this Mac and check internet access. Restart checks to retry on the next scheduled interval.','resume','Restart checks'));
-  state.verified=true;steps.push(step('Pair your device','Gmail and Classroom checks reached Cloudflare. '+(d.items.length?'Your first cards are available.':'No cards in this batch.')+' In Moreganize, open Settings → Google → Composio. Paste the code and tap Check and sync. Repeat on another device any time.','copy','Copy private pairing code'));
+  state.verified=true;steps.push(step('Pair your device','Gmail and Classroom checks reached Cloudflare. '+(d.items.length?'Your first cards are available.':'No cards in this batch.')+' Return to the Moreganize tab on the device you want to pair. If needed, choose I have my code. Paste it and tap Check and sync.','copy','Copy private pairing code'));
 }
 const open=url=>run('/usr/bin/open',[url]);
 async function action(name,index){
@@ -87,6 +87,9 @@ async function action(name,index){
   if(JSON.stringify(config)!==JSON.stringify(load('connection.json')))fail('Setup changed in another window. Click Check again.');
   if(name==='pause'&&config){await stop();return inspect()}
   if(name==='new'&&config){await stop();save('previous-'+config.OWNER+'.json',config);rmSync(home+'/connection.json');config=null;state.choices={};return inspect()}
+  if(name==='pair' && state.verified && config?.enabled && state.steps.at(-1)?.action==='copy'){
+    return {pairing:`cp1.${config.host}.${config.DEVICE_KEY}`};
+  }
   const current=state.steps.find(s=>s.action===name);
   if(!current)fail('Check again to refresh this step.');
   if(name==='delivery')return delivery();
@@ -109,7 +112,7 @@ async function action(name,index){
     config??={OWNER:randomUUID().replaceAll('-',''),DEVICE_KEY:secret(),UPLOAD_KEY:secret(),ids:state.ids,MAIL_MINUTES:'60',CLASS_MINUTES:'30',DAYS:'30'};
     save('connection.json',config);await deploy();await schedule();
   }else if(name==='resume')await schedule();
-  else if(name==='copy'&&state.verified){execFileSync('/usr/bin/pbcopy',[],{input:`cp1.${config.host}.${config.DEVICE_KEY}`});return 'Copied. Paste only in Moreganize. Anyone with this code can read your imported school data.'}
+  else if(name==='copy'&&state.verified){execFileSync('/usr/bin/pbcopy',[],{input:`cp1.${config.host}.${config.DEVICE_KEY}`});return 'Copied. Return to the Moreganize tab and paste in the pairing field. Choose I have my code if the field is hidden. Anyone with this code can read your imported school data.'}
   return inspect();
 }
 const nonce=secret(),html=readFileSync('composio/setup.html','utf8').replaceAll('__NONCE__',nonce);
@@ -121,12 +124,14 @@ return async (req,res)=>{
   }
   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'`);
   res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+  res.setHeader('X-Moreganize-School','1');
+  if(req.method==='HEAD'){res.writeHead(204);return res.end()}
   if(req.method==='GET'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)}
   if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-setup']!==nonce||busy){res.writeHead(403);return res.end()}
   busy=true;let message,error;
   try{message=await action(req.headers['x-action'],Number(req.headers['x-index']))}
   catch(e){error=e.friendly?e.message:'Could not finish this step. Check your connection and browser approval. If setting up Cloudflare, open Workers & Pages and choose a workers.dev address. Your progress is saved.'}
   finally{busy=false}
-  res.setHeader('Content-Type','application/json');res.end(JSON.stringify({steps:state.steps,ready:state.ready,saved:!!config,enabled:config?.enabled,message:typeof message==='string'?message:'',error}));
+  res.setHeader('Content-Type','application/json');res.end(JSON.stringify({pairing:message?.pairing,steps:state.steps,ready:state.ready,saved:!!config,enabled:config?.enabled,message:typeof message==='string'?message:'',error}));
 };
 }

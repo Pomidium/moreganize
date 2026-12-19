@@ -9,11 +9,11 @@ export default async function(p){
     if(r.method()==='OPTIONS')return r.respond({headers,status:204});
     calls.push(u.pathname);
     if(r.headers().authorization!=='Bearer test-fixture')return r.respond({headers,status:401});
-    if(u.pathname==='/v1/config')return r.respond({headers,contentType:'application/json',body:JSON.stringify({defaultModel:'team-model',models:[{id:'alpha'},{id:'team-model'},{id:'disabled',enabled:false}]})});
-    const body=JSON.parse(r.postData());assert.equal(body.model,'team-model');assert.ok(body.options.maxTokens>20);
+    if(u.pathname==='/v1/config')return r.respond({headers,contentType:'application/json',body:JSON.stringify({defaultModel:'team-model',models:[{id:'gpt-6.3-astra'},{id:'team-model'},{id:'disabled',enabled:false}]})});
+    const body=JSON.parse(r.postData());assert.equal(body.model,calls.length===5?'gpt-6.3-astra':'team-model');assert.ok(body.options.maxTokens>20);
     assert.deepEqual(Object.keys(body.context),['messages']);
     assert.deepEqual(body.context.messages.map(m=>m.role),['user']);
-    assert.equal(body.options.reasoning,undefined);
+    assert.equal(body.options.reasoning,body.model==='gpt-6.3-astra'?'low':undefined);
     return r.respond({headers,status,contentType:'text/event-stream',body:status===200?'data: {"type":"text_end","contentIndex":0,"content":"ready"}\n\ndata: {"type":"done","reason":"stop"}\n\n':JSON.stringify({error:{code:'model_not_found',message:'private message'}})});
   });
   await p.goto(new URL('?setup=ai',p.url()).href);await p.waitForSelector('[name=ai-key]');
@@ -25,6 +25,7 @@ export default async function(p){
   assert.doesNotMatch(await p.$eval('.guide-body',e=>e.innerText),/private message|Model default for thinking/);
   status=403;await p.click('.test-models');await p.waitForFunction(()=>document.querySelector('.guide-body').innerText.includes('Gateway'));
   assert.doesNotMatch(await p.$eval('.guide-body',e=>e.innerText),/private message/);
+  await p.select('[aria-label="Strong model"]','gpt-6.3-astra');
   status=200;await p.click('.test-models');await p.waitForSelector('[data-step=models][data-mark=done]');
   assert.deepEqual(calls,['/v1/config','/v1/config','/v1/messages','/v1/messages','/v1/messages']);
   console.log('PASS Radius guide: refused key, account default, Gateway denial, successful retry, no duplicate charge');

@@ -94,7 +94,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [hushed, setHushed] = useState("");
-  const [organizing,setOrganizing]=useState(false);
+  const [organizing,setOrganizing]=useState<boolean|'School'>(false);
   useEffect(()=>{
     const shortcut=(e:KeyboardEvent)=>{
       if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!document.querySelector('.sheet,.scanner,.book-reader')&&!(e.target instanceof HTMLElement&&e.target.closest('input,textarea,[contenteditable=true]'))){
@@ -379,7 +379,7 @@ export function App() {
       {open && state.nodes.has(open) && <Detail key={"detail:" + open} id={open} state={state} onWriting={()=>jumpWriting(open)} onBook={()=>setBook({id:open,title:titleOf(state,state.nodes.get(open)!)})} onClose={() => setOpen(null)} onShow={showOnBoard} onOpenNotebook={notebook.openNotebook} onOpenWidget={setWidget}
         onCorrection={batch => setStatus({text:"Correction saved. Rechecking related items.", batch})}
         onMoved={(moved, batch) => setStatus({ text: `Moved ${moved} similar thing${moved === 1 ? "" : "s"} the same way.`, batch })} />}
-      {organizing && <Organizer close={()=>setOrganizing(false)} board={id=>{setOrganizing(false);showOnBoard(id);}}
+      {organizing && <Organizer school={organizing==='School'} setupSchool={()=>{setOrganizing(false);setupGuide.school();}} close={()=>setOrganizing(false)} board={id=>{setOrganizing(false);showOnBoard(id);}}
         open={id=>{setOrganizing(false);if(state.nodes.get(id)?.kind==='notebook')notebook.openNotebook(id);else setOpen(id);}}/>}
       {libraryOpen && <Library close={()=>setLibraryOpen(false)}
         detail={id=>{setLibraryOpen(false);setDue(false);setOpen(id);}}
@@ -462,7 +462,7 @@ export function App() {
         </div>
       )}
       {account.panel}
-      {setupGuide.open && !account.panel && !chosen && <Onboarding account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
+      {setupGuide.open && !account.panel && !chosen && <Onboarding organize={school=>setOrganizing(school?'School':true)} account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
         opened={id=>{
           const item=now().state.nodes.get(id);
           setMode('board');setOpen(null);notebook.closeDesk();

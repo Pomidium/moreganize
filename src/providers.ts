@@ -2,8 +2,10 @@ import { effortBudget, useFast, REQUEST } from "../kernel/policy.generated.ts";
 // Talking to the user's AI provider. One neutral shape in, one out; an adapter per wire format.
 export const thinkingLabels = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
 export type Thinking = keyof typeof thinkingLabels;
-export const thinkingLevels = (provider: Settings["provider"]) =>
-  (Object.keys(thinkingLabels) as Thinking[]).filter(level => !(provider === "openai" && level === "max") && !(provider === "anthropic" && level === "minimal"));
+// Radius /v1/config: GPT 6.3 Astra maps both off and minimal to null.
+export const astra = (provider:Settings['provider'],model:string) => provider==='radius' && model==='gpt-6.3-astra';
+export const thinkingLevels = (provider: Settings["provider"], model='') =>
+  (Object.keys(thinkingLabels) as Thinking[]).filter(level => !(provider === "openai" && level === "max") && !((provider === "anthropic" || astra(provider,model)) && level === "minimal"));
 export type Tier = "strong" | "fast";
 export const tierFor = (job:number, override:Tier = "strong", available = true):Tier =>
   useFast(job, override === "fast", available) ? "fast" : "strong";
@@ -120,14 +122,19 @@ function tokenLimit(ask: Ask, s: Settings) {
 // Never persist or display raw gateway diagnostics: they can echo a prompt or key.
 async function radiusFailure(r: Response, s: Settings): Promise<string> {
   if (r.status !== 400 && r.status !== 422) return radiusProblem(r.status);
-  const body = await r.json().catch(() => null);
-  const error = body?.error ?? body;
-  const description = [error?.code, error?.message, error?.param, error?.details?.field,
+  // Some routes return plain text or put the upstream cause in details.
+  // Classify in memory only; never include provider-controlled text in the result.
+  const text=(await r.text()).slice(0,16384);
+  let error;
+  try { const body=JSON.parse(text); error=body?.error ?? body; } catch { error=text; }
+  const description = [error?.code, error?.message, error?.param, error?.type, JSON.stringify(error?.details),
     typeof error === 'string' ? error : undefined].filter(v => typeof v === 'string').join(' ').replace(/[_-]/g, ' ');
   const rejected = `Radius rejected the request (HTTP ${r.status}).`;
   if (/insufficient (credits?|funds)|billing|payment required/i.test(description)) return radiusProblem(402);
   if (/invalid (api key|bearer|token)|unauthorized/i.test(description)) return radiusProblem(401);
   if (/permission denied|forbidden|missing scope/i.test(description)) return radiusProblem(403);
+  if (/reasoning|thinking (level|budget)/i.test(description) && astra(s.provider,s.model) && s.thinking==='low')
+    return `${rejected} Radius rejected Astra’s lowest supported reasoning level. Check the Astra provider in Radius before testing again.`;
   if (/reasoning|thinking (level|budget)/i.test(description)) return s.thinking
     ? `${rejected} This model rejected the thinking level. In Settings, set Thinking level to Model default.`
     : `${rejected} Radius reported a reasoning problem even at the default setting. Try another model.`;
@@ -137,6 +144,7 @@ async function radiusFailure(r: Response, s: Settings): Promise<string> {
     return `${rejected} The selected model is unavailable. Choose another model from the list.`;
   if (/system ?prompt|messages?|tools?|invalid (payload|request body)|schema/i.test(description))
     return `${rejected} Radius reported a request format problem. This is not a prompt to replace your key.`;
+  if (astra(s.provider,s.model)) return `${rejected} GPT 6.3 Astra did not run. Check that your Radius account has an enabled, configured provider for GPT 6.3 Astra. No other model was tried.`;
   return radiusProblem(r.status);
 }
 
@@ -149,6 +157,7 @@ async function fail(r: Response, s: Settings): Promise<never> {
 
 // ---- Radius (pi-messages): POST {model, context, options}, answer is a stream of events ----
 async function radius(ask: Ask, s: Settings, base: string, request: Request): Promise<Reply> {
+  if (astra(s.provider,s.model) && (!s.thinking || s.thinking==='minimal')) s={...s,thinking:'low'};
   const t = Date.now();
   // Public /v1/messages contract: separate instructions and tool definitions
   // from conversation turns. A connection check needs only a user message.

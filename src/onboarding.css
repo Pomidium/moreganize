@@ -81,3 +81,19 @@
 .guide .account-modes button::after {content:'›';position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:26px;}
 .guide .account .account-modes button {position:relative;padding-right:34px;}
 .guide .account-modes button[aria-pressed=true]::after {content:'✓';font-size:18px;}
+.guide .school-path .guide-layout {display:flex;}
+.guide .school-path nav {display:none;}
+.guide .school-path .guide-body {flex:1;}
+.guide.sheet .school-path {width:min(610px,100vw);}
+.guide .school-guide,.guide .school-status {overflow-wrap:anywhere;}
+.guide .school-guide ol {padding-left:22px;font-size:16px;line-height:1.45;}
+.guide .school-guide ol li {font-size:inherit;margin-block:10px;}
+.guide .school-guide .btn {margin:4px 8px 4px 0;}
+.guide .school-guide a.btn {display:inline-flex;align-items:center;}
+.guide .connect summary {padding:10px 0;}
+.guide .connect .field {width:100%;}
+.guide .welcome .account-modes .btn {position:relative;padding:14px 38px 14px 16px;}
+.guide .welcome .account-modes small {margin-top:4px;}
+.guide .welcome .account-modes .btn:not(.primary) {background:#18283c;border:1px solid #6585ac;color:#e4f0ff;}
+.guide .welcome .account-modes button:hover {outline:2px solid #a9d4ff;}
+.guide .school-path footer .btn {white-space:normal;}

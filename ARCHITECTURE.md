@@ -15,7 +15,7 @@ Start with the symptom. The middle column is the first implementation to inspect
 | Local provider choices and migration | [settings](src/preferences.ts) | [preference tests](src/preferences.test.ts) |
 | Request limits and provider changes | [createRequest](src/providerAccess.ts) | `limits` |
 | Save or invalidate the last provider reply | [tried](src/providerAccess.ts) | [proof tests](src/preferences.test.ts) |
-| School connection UI and Mac handoff | [ConnectGoogle](src/Google.tsx) | `onboard-school` |
+| School connection UI, Mac handoff and delivery → School list → Next | [ConnectGoogle](src/Google.tsx) | `onboard-school` |
 | Username, backup UI and account lifecycle | [useAccount](src/Account.tsx) | `account` |
 | Encrypted exchange, convergence after reconnect | [syncBoard](src/boardSync.ts) | `merge-day` |
 | Persist incoming edits before cursor advance | [receiveEvents](src/store.ts) | `merge-day` |
