@@ -182,3 +182,8 @@ test("createRequest reserves AI POST calls, hardens init, and aborts if provider
   );
   assert.equal(sentAfterChange, false);
 });
+
+test('provider change during Astra route lookup cannot send a stale key or consume a reservation',async()=>{
+  const req=createRequest({getSettings:()=>({provider:'radius',baseUrl:PRESETS.radius.baseUrl,key:'new',model:'gpt-6.3-astra',googleClientId:''}),reserve:async()=>assert.fail('no reservation'),send:async()=>assert.fail('no request')});
+  await assert.rejects(req(PRESETS.radius.baseUrl+'/messages',{method:'POST',headers:{authorization:'Bearer previous'}}),/Provider changed/);
+});

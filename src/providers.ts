@@ -5,21 +5,28 @@ export type Thinking = keyof typeof thinkingLabels;
 // Radius /v1/config: these Astra models map both off and minimal to null.
 export const astra = (provider:Settings['provider'],model:string) => provider==='radius' && /^gpt-6(?:\.[23])?-astra$/.test(model);
 
-/** Only after an explicit Astra test fails. Read provider availability, never retry inference. */
-export async function astraAvailability(s:Settings, request:Request):Promise<string>{
-  if(!astra(s.provider,s.model) || s.baseUrl.replace(/\/+$/,'')!==PRESETS.radius.baseUrl)return '';
+/** A catalog entry isn't a route. Never infer ChatGPT sign-in from the key
+ * or model ID. A lookup sends only the model ID and Radius authorization. */
+type Route = {id:string; enabled:boolean; configured:boolean; explicitRoutingOnly?:boolean};
+const validRoute=(p:Partial<Route>|null):p is Route=>!!p && typeof p.id==='string' && !!p.id &&
+  typeof p.enabled==='boolean' && typeof p.configured==='boolean' &&
+  (p.explicitRoutingOnly===undefined || typeof p.explicitRoutingOnly==='boolean');
+async function astraRoute(s:Settings, request:Request){
+  const unknown={subscription:false,note:'Provider check unavailable.'};
   try {
     const response=await request(`${PRESETS.radius.baseUrl}/providers?model=${encodeURIComponent(s.model)}`,{
-      headers:{authorization:'Bearer '+s.key},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(6000),
+      headers:{authorization:'Bearer '+s.key},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(4000),
     });
-    if(!response.ok)return response.status===401?radiusProblem(401):'Provider check unavailable.';
+    if(!response.ok)return unknown;
     const data=await response.json();
-    if(data?.model===s.model && Array.isArray(data.providers) && data.providers.every((p:unknown)=>p && typeof p==='object' && 'enabled' in p && typeof p.enabled==='boolean' && 'configured' in p && typeof p.configured==='boolean')){
-      const available=data.providers.filter((p:{enabled:boolean;configured:boolean})=>p.enabled&&p.configured);
-      return available.length?'Radius lists a configured provider.':'No enabled provider is configured for this model. Check your provider settings in Radius.';
-    }
-  }catch{ /* Never display a raw response or replace the original failure. */ }
-  return 'Provider check unavailable.';
+    if(data?.model!==s.model || !Array.isArray(data.providers) || !data.providers.every(validRoute))return unknown;
+    const routes:Route[]=data.providers.filter((p:Route)=>p.enabled && p.configured && !p.explicitRoutingOnly);
+    if(!routes.length)return {subscription:false,note:'No enabled provider is configured for automatic routing in Radius.'};
+    if(routes.length!==1)return {subscription:false,note:'Radius lists multiple routes; the upstream is not confirmed.'};
+    const id=routes[0].id;
+    const name=id==='openai-subscription'?'ChatGPT sign-in':id==='openai'?'OpenAI':id==='openrouter'?'OpenRouter':'another provider';
+    return {subscription:id==='openai-subscription',note:`Radius lists ${name} as the only automatic route.`};
+  }catch{return unknown;}
 }
 export const thinkingLevels = (provider: Settings["provider"], model='') =>
   (Object.keys(thinkingLabels) as Thinking[]).filter(level => !(provider === "openai" && level === "max") && !((provider === "anthropic" || astra(provider,model)) && level === "minimal"));
@@ -150,8 +157,21 @@ async function radiusFailure(r: Response, s: Settings): Promise<string> {
   if (/insufficient (credits?|funds)|billing|payment required/i.test(description)) return radiusProblem(402);
   if (/invalid (api key|bearer|token)|unauthorized/i.test(description)) return radiusProblem(401);
   if (/permission denied|forbidden|missing scope/i.test(description)) return radiusProblem(403);
+  // Identify the rejected parameter before matching incidental words in an
+  // upstream error (e.g. "max_output_tokens unsupported on reasoning model").
+  const unsupported=/unsupported|not supported|does not support|not allowed|unrecognized|unknown parameter/i.test(description);
+  if(unsupported && /max ?(output |completion )?tokens/i.test(description))
+    return `${rejected} The upstream does not accept an output-token limit. This is not a request for more tokens.`;
+  if(/instructions (are |is )?required|missing (required )?instructions/i.test(description))
+    return `${rejected} The upstream requires instructions with the prompt.`;
+  if(/subscription|chatgpt (plan|account)/i.test(description) && /not (available|supported|included)|upgrade|access denied/i.test(description))
+    return `${rejected} The upstream reports a ChatGPT plan restriction for this model.`;
+  if(/data policy|privacy policy|zero data retention|no endpoints found/i.test(description))
+    return `${rejected} The upstream found no eligible endpoint. Check model routing and data policies in Radius.`;
+  if(unsupported && /temperature|top p|sampling/i.test(description))
+    return `${rejected} The upstream rejected a sampling parameter that Moreganize does not set. Check Radius routing rules.`;
   if (/reasoning|thinking (level|budget)/i.test(description) && astra(s.provider,s.model) && s.thinking==='low')
-    return `${rejected} Radius rejected Astra’s lowest supported reasoning level. Check the Astra provider in Radius before testing again.`;
+    return `${rejected} Radius reported a reasoning problem at Astra’s lowest supported level.`;
   if (/reasoning|thinking (level|budget)/i.test(description)) return s.thinking
     ? `${rejected} This model rejected the thinking level. In Settings, set Thinking level to Model default.`
     : `${rejected} Radius reported a reasoning problem even at the default setting. Try another model.`;
@@ -175,6 +195,10 @@ async function fail(r: Response, s: Settings): Promise<never> {
 // ---- Radius (pi-messages): POST {model, context, options}, answer is a stream of events ----
 async function radius(ask: Ask, s: Settings, base: string, request: Request): Promise<Reply> {
   if (astra(s.provider,s.model) && (!s.thinking || s.thinking==='minimal')) s={...s,thinking:'low'};
+  const route=astra(s.provider,s.model) && base===PRESETS.radius.baseUrl ? await astraRoute(s,request) : undefined;
+  // Pi's OpenAI Responses adapter omits max_output_tokens for ChatGPT sign-in.
+  // Preserve the cap on metered, ambiguous, custom and unverified routes.
+  const maxTokens=route?.subscription ? undefined : tokenLimit(ask,s);
   const t = Date.now();
   // Public /v1/messages contract: separate instructions and tool definitions
   // from conversation turns. A connection check needs only a user message.
@@ -195,8 +219,12 @@ async function radius(ask: Ask, s: Settings, base: string, request: Request): Pr
     headers: { authorization: "Bearer " + s.key, accept: "text/event-stream", "content-type": "application/json" },
     body: JSON.stringify({ model: s.model, context: {
       systemPrompt: ask.system || undefined, messages, tools: ask.tools.length ? ask.tools : undefined,
-    }, options: { maxTokens: tokenLimit(ask, s), reasoning: s.thinking } }),
+    }, options: { maxTokens, reasoning: s.thinking } }),
   });
+  if (!r.ok && route && [400,422].includes(r.status)) {
+    const detail=await radiusFailure(r,s);
+    throw new ProviderError('response',`${detail} ${route.note} Sent ${s.thinking} reasoning, ${maxTokens===undefined?'no output limit':`limit ${maxTokens}`}.`,r.status);
+  }
   if (!r.ok) await fail(r, s);
   return readRadius(await r.text(), s.model);
 }

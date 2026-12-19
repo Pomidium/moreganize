@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { request as providerRequest } from "./gate.ts";
-import { ProviderError, astraAvailability, complete, modelFor, modelList, type Settings, type Tier } from "./providers.ts";
+import { ProviderError, complete, modelFor, modelList, type Settings, type Tier } from "./providers.ts";
 import { checklist, keySig, savedModelCheck, type Line, type Mark, type SavedCheck } from "./setup.ts";
 import { useGoogle, signedIn } from "./sources/google.ts";
 import { now } from "./store.ts";
@@ -122,9 +122,7 @@ export function useConnections() {
     } catch (e) {
       const result=classifyTestError(s.provider,e);
       if(radius && 'message' in result){
-        const availability=e instanceof ProviderError && [400,422].includes(e.status) && keySig(config)===keySig(modelFor(settings(),tier))
-          ? await astraAvailability(config,request) : '';
-        setTier({...result,message:[`Just tested ${config.model}:`,result.message,availability].filter(Boolean).join(' ')});
+        setTier({...result,message:`Just tested ${config.model}: ${result.message}`});
       }else setTier(result);
     }
   };

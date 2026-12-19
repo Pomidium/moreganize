@@ -30,6 +30,9 @@ export function createRequest(deps: RequestDeps = {}) {
     const host = hostOf(s.baseUrl);
 
     if (init?.method === "POST" && new URL(url).host === host) {
+      // A route lookup may have been in flight when the user changed keys.
+      const authorization=new Headers(init.headers).get('authorization');
+      if(authorization?.startsWith('Bearer ') && authorization!==`Bearer ${s.key}`)throw Error('Provider changed. Try again.');
       await reserve(s);
       const current = getSettings();
       if (current.baseUrl !== s.baseUrl || current.key !== s.key) {

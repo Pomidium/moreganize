@@ -103,7 +103,7 @@ export function ModelStep({c,back}:{c:Connections;back():void}){
           {value && <span className="hint" role="status">{guideTestStatus(s.provider,mark,tests[tier])}</span>}
         </div>;
       })}
-      {s.provider==='radius' && <p className="hint">Build {document.documentElement.dataset.release ?? 'dev'} · A failed Astra check also checks provider availability without sending a second prompt.</p>}
+      {s.provider==='radius' && <p className="hint">Build {document.documentElement.dataset.release ?? 'dev'} · For Astra, Moreganize checks the Radius route before sending one prompt. ChatGPT sign-in uses the provider’s output limit.</p>}
       <p className="hint">Testing sends a short question, not your files. Your provider may charge for {s.fastModel?'two requests':'one request'}.</p>
       <button className="btn primary test-models" disabled={!s.model} onClick={async()=>{await test('strong');if(s.fastModel)await test('fast');}}>{waiting?'Testing…':'Test AI'}</button>
       <button className="btn plain" onClick={back}>Change key</button>

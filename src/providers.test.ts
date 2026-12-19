@@ -88,6 +88,7 @@ test('Radius GPT 6.3 Astra uses supported reasoning and budgeting on either tier
     let calls=0;
     const config=tier==='strong'?{...radiusConfig,model,thinking}:{...radiusConfig,fastModel:model,fastThinking:thinking};
     await complete({...ask,tier},config,async(_,init)=>{
+      if(!init?.method)return Response.json({model,providers:[{id:'openrouter',enabled:true,configured:true}]});
       calls++;
       const b=JSON.parse(String(init?.body));assert.equal(b.model,model);
       assert.equal(b.options.reasoning,thinking==='high'?'high':'low');
@@ -100,9 +101,53 @@ test('Radius GPT 6.3 Astra uses supported reasoning and budgeting on either tier
 
 test('Radius diagnoses nested and plain text errors without exposing returned details',async()=>{
   const s={...radiusConfig,model:'gpt-6.3-astra'};
-  for(const [body,pattern] of [[JSON.stringify({error:{details:{cause:'unsupported reasoning secret'}}}),/lowest supported/],['invalid bearer secret',/Key not accepted/],['secret',/recognized cause/]] as const){
+  for(const [body,pattern] of [[JSON.stringify({error:{details:{cause:'unsupported reasoning secret'}}}),/lowest supported/],['invalid bearer secret',/Key not accepted/],['secret',/recognized cause/],['Unsupported parameter max_output_tokens on reasoning model secret',/does not accept an output-token limit/],['ChatGPT subscription does not support this model, not available secret',/plan restriction/]] as const){
     await assert.rejects(complete(ask,s,async()=>new Response(body,{status:400})),e=>{
       assert.ok(e instanceof Error);assert.match(e.message,pattern);assert.doesNotMatch(e.message,/secret/);return true;
     });
+  }
+});
+
+test('Astra only omits the cap for a sole automatic ChatGPT route; mixed, unavailable and metered routes stay capped',async()=>{
+  const model='gpt-6.3-astra';
+  const signIn={id:'openai-subscription',enabled:true,configured:true};
+  const paid={...signIn,id:'openrouter'};
+  for(const [providers,omit] of [
+    [[signIn],true],[[signIn,{...paid,configured:false}],true],[[paid],false],[[signIn,paid],false],
+    [[{...signIn,explicitRoutingOnly:true}],false],[[{...signIn,enabled:false}],false],
+    [[signIn,{}],false],[[],false],[null,false],
+  ] as const){
+    const methods:string[]=[];
+    await complete(ask,{...radiusConfig,model},async(url,init)=>{
+      methods.push(init?.method??'GET');
+      if(!init?.method){
+        assert.equal(url,PRESETS.radius.baseUrl+'/providers?model='+model);
+        assert.equal(init?.body,undefined);assert.equal(init?.redirect,'error');
+        if(!providers)throw new TypeError('unreachable');
+        return Response.json({model,providers});
+      }
+      const body=JSON.parse(String(init.body));
+      assert.equal(body.model,model);assert.equal(body.options.reasoning,'low');
+      assert.equal(body.options.maxTokens,omit?undefined:1044);
+      return new Response('data: {"type":"done","message":{"content":[{"type":"text","text":"ready"}]}}\n\n');
+    });
+    assert.deepEqual(methods,['GET','POST']);
+  }
+});
+
+test('Astra custom gateways are never looked up at Radius; failure details never reflect arbitrary provider names',async()=>{
+  const model='gpt-6.3-astra';
+  for(const baseUrl of [PRESETS.radius.baseUrl,'https://example.invalid']){
+    const calls:string[]=[];
+    await assert.rejects(complete(ask,{...radiusConfig,model,baseUrl},async(url,init)=>{
+      calls.push(url);assert.ok(url.startsWith(baseUrl+'/'));
+      if(!init?.method)return Response.json({model,providers:[{id:'private-provider',enabled:true,configured:true}]});
+      return Response.json({error:{code:'unknown',message:'private-error'}},{status:400});
+    }),e=>{
+      assert.ok(e instanceof Error);assert.doesNotMatch(e.message,/private-/);
+      if(baseUrl===PRESETS.radius.baseUrl)assert.match(e.message,/limit 1044/);
+      return true;
+    });
+    assert.equal(calls.length,baseUrl===PRESETS.radius.baseUrl?2:1);
   }
 });
