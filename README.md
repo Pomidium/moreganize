@@ -2,12 +2,12 @@
 
 **Updates:** Keep the same bookmark. When **Update ready** appears, tap **Refresh** after finishing any open forms, or choose **Later** and go to **Settings → Refresh to update** when convenient. **Settings → Check for updates** checks manually. Never clear site data to update.
 
-**First run:** Choose **Organize my schoolwork**, **Organize tasks**, or **Start a notebook**. For account sync and AI, choose **Set up sync, AI and other options**. On a Mac, double-click **Open school setup.command** to start directly at the school connection. [Open the full guide](https://pomidium.github.io/moreganize/?setup=all) or [go straight to AI](https://pomidium.github.io/moreganize/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
+**First run:** Choose **Organize my schoolwork**, **Organize tasks**, or **Start a notebook**. For account sync and AI, choose **Set up sync, AI and other options**. On a Mac, double-click **Open school setup.command** to start directly at the school connection. [Open the full guide](http://localhost:4173/?setup=all) or [go straight to AI](http://localhost:4173/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
 
 
-## ▶ Open the app: https://pomidium.github.io/moreganize/
+## ▶ Open the app: http://localhost:4173/
 
-On an iPad: open that link in Safari, tap Share, then **Add to Home Screen**.
+This address works on the Mac running Moreganize. On the Desktop, double-click **Moreganize** to open it. On an iPad, localhost refers to the iPad itself.
 
 A visual organizer for projects, personal tasks and school. Your scans, files, mail, Classroom assignments and calendar land on it as tagged, linked
 cards. You ask for what you need, by typing or by writing with the Pencil, and an agent finds it, arranges it and
