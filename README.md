@@ -1,6 +1,6 @@
 # moreganize
 
-**Updates:** Keep the same bookmark. When **Update ready** appears, tap **Refresh** after finishing any open forms, or choose **Later** and go to **Settings → Refresh to update** when convenient. **Settings → Check for updates** checks manually. Never clear site data to update.
+**Updates:** Use the same bookmark every time. On this Mac, opening Moreganize online loads the deployed version. If you’re already working, finish any forms and tap **Refresh** when prompted. Offline, the last complete copy remains available. Never clear site data to update.
 
 **First run:** Choose **Organize my schoolwork**, **Organize tasks**, or **Start a notebook**. For account sync and AI, choose **Set up sync, AI and other options**. On a Mac, double-click **Open school setup.command** to start directly at the school connection. [Open the full guide](http://localhost:4173/?setup=all) or [go straight to AI](http://localhost:4173/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
 

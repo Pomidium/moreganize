@@ -14,7 +14,7 @@ const server=createServer((req,res)=>{
   if(!file.startsWith(root+'/'))return res.writeHead(404).end();
   try{
     let body=readFileSync(file);
-    if(path==='/'||path==='/sw.js')body=body.toString().replace(current,version);
+    if(path==='/'||path==='/index.html'||path==='/sw.js')body=body.toString().replace(current,version);
     res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.wasm':'application/wasm','.json':'application/json'})[extname(file)]??'application/octet-stream');
     res.setHeader('Cache-Control','public,max-age=86400');res.end(body);
   }catch{res.writeHead(404).end();}
@@ -33,9 +33,10 @@ try{
  version=current;
  if(process.argv.includes('--startup')){
    const next=await browser.newPage();await next.goto(site);
-   await next.waitForFunction(expected=>document.documentElement.dataset.release===expected || !!document.querySelector('.update-bar'),{},current);
+   await next.waitForSelector('canvas.interactive');
+   assert.equal(await next.evaluate(()=>document.documentElement.dataset.release),current);
    await next.close();
- }else await p.evaluate(()=>window.dispatchEvent(new Event('online')));
+ } // No manual update trigger: an open tab must notice the deployment itself.
  await p.waitForSelector('.update-bar');assert.equal(await p.evaluate(()=>document.documentElement.dataset.release),'111111111111');
  await p.click('.update-bar .plain');await p.click('[aria-label=Settings]');await p.waitForSelector('.update-check button');
  assert.match(await p.$eval('.update-check button',e=>e.innerText),/refresh to update/i);
@@ -45,5 +46,14 @@ try{
  assert.equal(await p.$('.guide'),null);assert.equal(await p.$('.update-bar'),null);
  await p.click('[aria-label=Settings]');await p.waitForSelector('.update-check button');await p.click('.update-check button');
  await p.waitForFunction(()=>document.querySelector('.update-check span')?.textContent.includes('up to date'));
- console.log('PASS',await browser.version(),'same bookmark, automatic detection, Later, consented refresh, ink and setup kept, manual check');
+ await p.evaluate(()=>localStorage.setItem('mg.settings',JSON.stringify({model:'gpt-6.3-astra',key:'fixture-only'})));
+ await p.goto(site+'?setup=models');await p.waitForSelector('.test-astra');
+ version='222222222222';
+ await p.waitForSelector('.guide-update button');
+ assert.equal(await p.evaluate(()=>document.documentElement.dataset.release),current);
+ await Promise.all([p.waitForNavigation(),p.click('.guide-update button')]);
+ await p.waitForSelector('.test-astra');
+ assert.equal(await p.evaluate(()=>document.documentElement.dataset.release),version);
+ assert.equal(await p.$('.guide-update'),null);
+ console.log('PASS',await browser.version(),'same bookmark, automatic detection, Later, consented refresh, ink kept, manual check, setup refresh resumes model test');
 } finally {await browser.close();server.close();}

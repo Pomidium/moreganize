@@ -462,7 +462,7 @@ export function App() {
         </div>
       )}
       {account.panel}
-      {setupGuide.open && !account.panel && !chosen && <Onboarding organize={school=>setOrganizing(school?'School':true)} account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
+      {setupGuide.open && !account.panel && !chosen && <Onboarding updates={updates} organize={school=>setOrganizing(school?'School':true)} account={account} start={setupGuide.start} consumed={setupGuide.consume} close={setupGuide.close}
         opened={id=>{
           const item=now().state.nodes.get(id);
           setMode('board');setOpen(null);notebook.closeDesk();

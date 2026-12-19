@@ -41,6 +41,16 @@ export async function localWeights(): Promise<Uint8Array> {
 
 export class LauncherUnavailable extends Error {}
 
+// Read the same entry point a new tab gets, not the worker's offline version.
+export const localPreview=typeof location!=='undefined' && ['localhost','127.0.0.1'].includes(location.hostname);
+export async function localRelease(){
+  if(!localPreview)throw Error('Local preview only');
+  const response=await fetch('/index.html',{mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)});
+  const id=response.ok && (await response.text()).match(/data-release="([a-f0-9]{12})"/)?.[1];
+  if(!id)throw Error('Local release unavailable');
+  return id;
+}
+
 /** Mac-only account store: never forward account data to a remote host or redirect. */
 export async function accountRequest(name: string, save?: { revision: string; proof: string; data: Blob }) {
   if (location.hostname !== 'localhost' || location.protocol !== 'http:') throw Error('Open the Mac app to use Mac accounts.');

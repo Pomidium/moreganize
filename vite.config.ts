@@ -29,7 +29,8 @@ function offline(): Plugin {
       for (const f of clean) hash.update(f).update(readFileSync(join(root, f)));
       const list = keep.map((f) => (f === "index.html" ? "./" : "./" + f));
       const lazyList = lazy.map((f) => "./" + f);
-      const release = hash.digest("hex").slice(0, 12);
+      const revision=process.env.MOREGANIZE_REVISION;
+      const release = revision && /^[a-f0-9]{40}$/.test(revision) ? revision.slice(0,12) : hash.digest("hex").slice(0, 12);
       const html = join(root, 'index.html');
       writeFileSync(html, readFileSync(html,'utf8').replace('<html ', `<html data-release="${release}" `));
       const sw = readFileSync("scripts/sw.template.js", "utf8")
@@ -46,14 +47,14 @@ function offline(): Plugin {
 export default defineConfig({ base: "./", plugins: [react(), accounts(), offline(), {
   name:'moreganize-local-school',
   configurePreviewServer(server){
-    // Older offline workers already bypass /__moreganize/. Serve the deployed
-    // shell directly, then restore the normal root before any app code runs.
-    server.middlewares.use('/__moreganize/test-ai',(req,res,next)=>{
-      if(req.method!=='GET'||req.url!=='/')return next();
-      const html=readFileSync(join(server.config.root,server.config.build.outDir,'index.html'),'utf8');
-      res.setHeader('Cache-Control','no-store');
-      res.setHeader('Content-Type','text/html; charset=utf-8');
-      res.end(html.replace('<head>',`<head><base href="/"><script>history.replaceState(null,'','/?setup=models')</script>`));
+    // One app entry point. Old test bookmarks go through the same path.
+    server.middlewares.use((req,res,next)=>{
+      const path=req.url?.split('?')[0];
+      if(path==='/__moreganize/test-ai'){
+        res.writeHead(302,{Location:'/?setup=models','Cache-Control':'no-store'});return res.end();
+      }
+      if(path==='/' || path==='/index.html' || path==='/sw.js' || path==='/deployed.txt')res.setHeader('Cache-Control','no-store');
+      next();
     });
     if(process.platform==='darwin' && server.config.preview.port===4173 && !process.env.MOREGANIZE_ACCOUNTS_DIR){
       let handler:ReturnType<typeof schoolSetup>;

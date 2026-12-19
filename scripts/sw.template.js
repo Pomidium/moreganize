@@ -82,8 +82,17 @@ self.addEventListener("fetch", (event) => {
       event.respondWith((async () => (await (await caches.open(CACHE)).match(clean)) ?? fetch(req))());
       return;
     }
-    // Never splice a newer HTML shell into an older offline cache.
-    event.respondWith((async () => (await (await caches.open(CACHE)).match(scope)) ?? fetch(req))());
+    // Mac deployments swap complete releases. Read the current entry point
+    // on every normal open, without overwriting the last complete offline copy.
+    event.respondWith((async () => {
+      if (['localhost','127.0.0.1'].includes(url.hostname) && (clean===scope || clean===scope+'index.html')) {
+        try {
+          const live = await fetch(scope, {cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(3000)});
+          if (validAsset(live,true) && /data-release="[a-f0-9]{12}"/.test(await live.clone().text())) return live;
+        } catch { /* Offline or restarting: use the complete local snapshot. */ }
+      }
+      return (await (await caches.open(CACHE)).match(scope)) ?? fetch(req);
+    })());
     return;
   }
 

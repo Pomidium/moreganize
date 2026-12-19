@@ -16,8 +16,8 @@ if [[ -f "$root/failed" && $(cat "$root/failed") == "$rev" ]]; then rm "$root/fa
 launchctl kickstart "gui/$(id -u)/local.moreganize.deploy" >/dev/null 2>&1 || true
 echo 'Waiting for the local build…'
 for i in {1..120}; do
-  if [[ $(curl -fs --max-time 1 http://localhost:4173/deployed.txt) == "$rev" ]]; then
-    echo "Live on this Mac: http://localhost:4173/ (${rev[1,8]})"; exit 0
+  if [[ -f "$root/verified" && $(cat "$root/verified") == "$rev" && $(curl -fs --max-time 1 http://localhost:4173/deployed.txt) == "$rev" ]]; then
+    echo "Verified in Chrome: http://localhost:4173/ · Build ${rev[1,12]}"; exit 0
   fi
   if [[ -f "$root/failed" && $(cat "$root/failed") == "$rev" ]]; then break; fi
   sleep 1

@@ -29,10 +29,11 @@ export default async function(page){
       if(await cache.match(root))await cache.put(root,new Response('<h1>Old cached build</h1>',{headers:{'Content-Type':'text/html'}}));
     }
   });
-  await page.goto(new URL('/?setup=ai',page.url()).href);await page.waitForSelector('h1');
-  assert.equal(await page.$eval('h1',el=>el.innerText),'Old cached build');
-  const response=await page.goto(new URL('/__moreganize/test-ai',page.url()).href);
-  assert.equal(response.headers()['cache-control'],'no-store');
+  // Even the ordinary bookmark must open the deployed app, not the stale shell.
+  await page.goto(new URL('/',page.url()).href);
+  await page.waitForSelector('canvas.interactive');
+  assert.equal(await page.$eval('html',el=>el.dataset.release),release);
+  await page.goto(new URL('/?setup=models',page.url()).href);
   await page.waitForSelector('.test-astra');
   assert.equal(await page.$eval('html',el=>el.dataset.release),release);
   assert.equal(await page.evaluate(()=>window.moreganize.now().state.fields.get('app').get('keep-me')),'here');

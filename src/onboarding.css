@@ -3,6 +3,8 @@
 .guide.sheet .guide-frame { display:flex; flex-direction:column; width:min(800px,94vw); height:min(740px,94dvh); padding:0; overflow:hidden; border-radius:20px; box-shadow:0 14px 60px #0006; }
 .guide header,.guide footer {display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 22px; border-bottom:1px solid var(--border);font-size:18px;}
 .guide header span,.guide footer small {color:#a9cafa;}
+.guide .guide-update {padding:8px 16px;background:#233f66;color:#edf5ff;}
+.guide .guide-update span {flex:1 1 180px;font-size:15px;}
 .guide footer {border:0;border-top:1px solid var(--border);font-size:16px;}
 .guide footer div {display:flex;align-items:center;gap:16px;}
 .guide-layout {display:grid;grid-template-columns:210px 1fr;min-height:0;flex:1;}

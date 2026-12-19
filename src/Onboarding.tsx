@@ -24,10 +24,11 @@ function readProgress(start:Step):Progress {
 }
 
 type Props = {
+  updates:ReturnType<typeof import('./updates.ts').useUpdates>;
   account: ReturnType<typeof useAccount>; start:string|null; consumed():void; opened(id:string):void;
   organize(school:boolean):void; add():void; close():void; busy:boolean; message?:string;
 };
-export function Onboarding({account, start, consumed, opened, add, close, busy, message, organize}:Props) {
+export function Onboarding({updates,account, start, consumed, opened, add, close, busy, message, organize}:Props) {
   const connections=useConnections();
   const {s,lines,catalog,tierStatus}=connections;
   const ios=lines.find(l=>l.id==='home');
@@ -103,6 +104,13 @@ export function Onboarding({account, start, consumed, opened, add, close, busy, 
   return <dialog className="sheet guide" ref={dialog} aria-labelledby="guide-title" onCancel={e=>{e.preventDefault();leave();}}>
     <div className={'box guide-frame'+(welcome?' welcome':school?' school-path':'')}>
       <header><strong>Moreganize <span>/ Setup</span></strong><button className="btn plain" disabled={working} onClick={leave}>{welcome?'Open board':!current?'Close':'Finish later'}</button></header>
+      {updates.ready && <div className="update-check guide-update">
+        <span role="status">{updates.message} Finish any unsaved form before refreshing.</span>
+        <button className="btn" disabled={working || busy || updates.saving} onClick={()=>{
+          try{localStorage.setItem(storage,JSON.stringify(progress));}catch{warn(true);return;}
+          void updates.refreshSetup();
+        }}>Refresh to update</button>
+      </div>}
       <div className="guide-layout">
         <nav aria-label="Setup progress" hidden={welcome||school}>
           <p>Setup guide</p>
