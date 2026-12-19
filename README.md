@@ -2,7 +2,7 @@
 
 **Updates:** Keep the same bookmark. When **Update ready** appears, tap **Refresh** after finishing any open forms, or choose **Later** and go to **Settings → Refresh to update** when convenient. **Settings → Check for updates** checks manually. Never clear site data to update.
 
-**First run:** Tap **Start a notebook** to write immediately, **Open board** for a blank canvas on first use, or **Guide me through setup** for Welcome, account sync, an AI key, model choices, school imports, a first workspace and review. [Open the full guide](https://pomidium.github.io/moreganize/?setup=all) or [go straight to AI](https://pomidium.github.io/moreganize/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
+**First run:** Choose **Organize my schoolwork**, **Organize tasks**, or **Start a notebook**. For account sync and AI, choose **Set up sync, AI and other options**. On a Mac, double-click **Open school setup.command** to start directly at the school connection. [Open the full guide](https://pomidium.github.io/moreganize/?setup=all) or [go straight to AI](https://pomidium.github.io/moreganize/?setup=ai). Keys stay on this device and are sent only to the selected provider. Finding models checks the list; testing them sends a short question, not your files. Every step is optional. Tap **Finish later** to use the board, then **Setup** on the left to resume. The review shows skipped steps separately from verified connections. **Settings** is for changing existing preferences.
 
 
 ## ▶ Open the app: https://pomidium.github.io/moreganize/
@@ -37,11 +37,10 @@ The whiteboard works locally with optional password-encrypted backups and privat
 
 ## Open it
 
-- **On an iPad:** open https://pomidium.github.io/moreganize/ in Safari, tap Share, then **Add to Home Screen**. After the first visit it
-  opens with no network.
+- **On an iPad:** the existing GitHub Pages copy is separate from local Forgejo releases. The Mac-only preview is not an iPad address.
 - **On a Mac:** double-click `Open moreganize.command` (needs Node 22 or newer).
-- **Put your own copy online:** double-click `Publish moreganize.command` (needs the GitHub CLI, signed in). It
-  builds the app and publishes it to GitHub Pages.
+- **Publish on this Mac:** commit on `main`, then double-click `Publish moreganize.command` or run `git push forgejo main`. The Mac deployment agent builds [the private repository](http://127.0.0.1:3035/sohan/moreganize) in a separate directory and activates it at [localhost:4173](http://localhost:4173/). Refresh when the app offers an update. GitHub Pages is not changed.
+- **Roll back:** revert the unwanted commit on `main` and push again. The local deployment log is `~/.local/share/moreganize-forge/deploy.log`. The repository and deployed copy live on the same Mac; neither is an off-device backup.
 
 ## Account & backup
 
@@ -70,7 +69,7 @@ In the guide, under **Your devices**, choose **Create account**, **Sign in**, or
   **Thinking level** under Model controls reasoning effort for supported models. Higher levels can take longer and cost more. Use **Test** after changing it. **Model default** sends no effort override.
 - **AI usage & privacy.** The default is 50 model requests per browser per local day, including retries, tests and review calls. Zero disables model calls. This is not a spending limit; set one with your provider. Automatic AI filing and scan image uploads are separate opt-ins, reset on provider or key changes. Local filing and text recognition remain available.
 - **Google** (mail, Classroom, calendar), four ways, all read-only; Settings walks through each:
-  - **Composio (recommended)**: open **School setup** with the Mac app running and select **Check my connections**. No API key is needed. Use Composio For You and Cloudflare. The Mac checks Gmail and Classroom while awake. Your devices can get the latest copy even when the Mac is off. Includes no Calendar or Drive. See [setup and data handling](composio/README.md).
+  - **Composio (recommended)**: choose **Open school setup** from the Mac app and select **Check my connections**. After verification choose **Connect this Mac** to sync without copying a code. Use a private code only for another device or a separate browser session. No API key is needed. Use Composio For You and Cloudflare. The Mac checks Gmail and Classroom while awake. Your devices can get the latest copy even when the Mac is off. Includes no Calendar or Drive. See [setup and data handling](composio/README.md).
   - *Your own script*: paste a small script into script.google.com and deploy it. No Google Cloud, no payment details.
   - *Google Cloud client ID*: for school imports and explicitly saving an attachment to your Drive. Some accounts are asked
     for payment details; someone else can make the ID for you.

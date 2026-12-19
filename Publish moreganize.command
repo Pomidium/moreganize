@@ -1,16 +1,25 @@
 #!/bin/zsh
-# Double-click to put moreganize online with GitHub Pages (builds it, then publishes the built app).
-# Needs the GitHub CLI signed in: if it says you are not, run `gh auth login` once and double-click again.
+# Publish committed main only. The Mac's LaunchAgent builds from the private Forgejo repository.
+set -e
 cd "$(dirname "$0")"
-gh auth status >/dev/null 2>&1 || { echo "Not signed in to GitHub. Run: gh auth login   then double-click this again."; exit 1; }
-who=$(gh api user -q .login) || exit 1
-git remote get-url origin >/dev/null 2>&1 || gh repo create "$who/moreganize" --public --source . --remote origin --description "A whiteboard for school: scans, mail and Classroom as tagged cards, with an agent that organises and never sends." || exit 1
-git push -q -u origin HEAD:main || exit 1
-[ -d node_modules ] || npm install
-npm run build || exit 1
-tmp=$(mktemp -d) && cp -R dist/. "$tmp" && touch "$tmp/.nojekyll"
-( cd "$tmp" && git init -q -b gh-pages && git add -A && git -c user.name="pomid" -c user.email="274931886+Pomidium@users.noreply.github.com" commit -q -m "Publish" && git push -q -f "$(git -C "$OLDPWD" remote get-url origin)" gh-pages ) || exit 1
-rm -rf "$tmp"
-repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-gh api "repos/$repo/pages" >/dev/null 2>&1 || gh api -X POST "repos/$repo/pages" -f "source[branch]=gh-pages" -f "source[path]=/" >/dev/null
-echo "Published: $(gh api "repos/$repo/pages" -q .html_url)   (the first time, allow a few minutes)"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+if [[ $(git remote get-url --push forgejo 2>/dev/null) != 'http://127.0.0.1:3035/sohan/moreganize.git' ]]; then
+  echo 'The local Forgejo remote is not configured. Nothing published.'; exit 1
+fi
+if [[ $(git branch --show-current) != main || -n $(git status --porcelain) ]]; then
+  echo 'Switch to main and commit the changes you want to publish first. Nothing published.'; exit 1
+fi
+rev=$(git rev-parse HEAD)
+git push forgejo main:main
+root="$HOME/.local/share/moreganize-forge"
+if [[ -f "$root/failed" && $(cat "$root/failed") == "$rev" ]]; then rm "$root/failed"; fi
+launchctl kickstart "gui/$(id -u)/local.moreganize.deploy" >/dev/null 2>&1 || true
+echo 'Waiting for the local build…'
+for i in {1..120}; do
+  if [[ $(curl -fs --max-time 1 http://localhost:4173/deployed.txt) == "$rev" ]]; then
+    echo "Live on this Mac: http://localhost:4173/ (${rev[1,8]})"; exit 0
+  fi
+  if [[ -f "$root/failed" && $(cat "$root/failed") == "$rev" ]]; then break; fi
+  sleep 1
+done
+echo "Deployment not confirmed. See $root/deploy.log"; exit 1
