@@ -1,6 +1,7 @@
 import {aboutOf,itemDate,titleOf} from './find.ts';
 import type {Connection,Entry} from './library.ts';
 import {pair,type Edge,type Node,type Op,type State} from './log.ts';
+import {assignmentSeriesIndex,deadlineContext,STALE_MS,type AssignmentSeriesIndex} from './context.ts';
 import {bucket} from './rules.ts';
 import {study} from './study.ts';
 
@@ -148,14 +149,14 @@ type Snapshot={
   byId:Map<string,ItemRec>;
   sortedIds:string[];
   edges:Edge[];
-  dayStart:number;
-  midnight:number;
+  lowerInclusive:number;
+  upperExclusive:number;
   prevDue:number;
   nextDue:number;
 };
 type ClockCache={
-  dayStart:number;
-  midnight:number;
+  lowerInclusive:number;
+  upperExclusive:number;
   prevDue:number;
   nextDue:number;
   result:Organized;
@@ -193,6 +194,7 @@ function computeItem(
   clock:number,
   midnight:number,
   links:Connection[],
+  series:AssignmentSeriesIndex,
 ):ItemRec{
   const title=titleOf(state,n)||'(untitled)';
   const about=aboutOf(state,n);
@@ -227,7 +229,7 @@ function computeItem(
   const due=numberDate(fields?.get('due')??n.meta.due);
   const done=fields?.get('done')==='1';
   const dismissed=fields?.get('dismissed')==='1';
-  const status=due===null?'':done?'Completed':dismissed?'Dismissed':statusNames[bucket(due,clock,midnight,false)];
+  const status=due===null?'':done?'Completed':dismissed?'Dismissed':deadlineContext(state,id,clock,series).uncertain?'Needs context':statusNames[bucket(due,clock,midnight,false)];
 
   let reason='';
   if(courses.length){
@@ -340,7 +342,7 @@ export function organize(state:State,clock:number):Organized{
   const validClock=Number.isFinite(clock);
   if(validClock){
     const hit=stateCache.get(state);
-    if(hit&&clock>=hit.dayStart&&clock<=hit.midnight&&clock>hit.prevDue&&clock<=hit.nextDue){
+    if(hit&&clock>=hit.lowerInclusive&&clock<hit.upperExclusive&&clock>hit.prevDue&&clock<=hit.nextDue){
       return hit.result;
     }
   }
@@ -348,6 +350,7 @@ export function organize(state:State,clock:number):Organized{
   const now=new Date(clock);
   const dayStart=new Date(now.getFullYear(),now.getMonth(),now.getDate()).getTime();
   const midnight=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime()-1;
+  const series=assignmentSeriesIndex(state);
 
   const prev=lastSnapshot;
 
@@ -402,9 +405,11 @@ export function organize(state:State,clock:number):Organized{
   const addedIds:string[]=[];
   let anySortKeyChanged=!prev;
   let prevDue=-Infinity,nextDue=Infinity;
+  let lowerInclusive=validClock?dayStart:NaN;
+  let upperExclusive=validClock?midnight+1:NaN;
   const sameClockWindow=
     validClock&&prev!==null&&
-    clock>=prev.dayStart&&clock<=prev.midnight&&
+    clock>=prev.lowerInclusive&&clock<prev.upperExclusive&&
     clock>prev.prevDue&&clock<=prev.nextDue;
 
   for(const [id,n] of state.nodes){
@@ -434,13 +439,13 @@ export function organize(state:State,clock:number):Organized{
         if(projects.get(k)!==prevRec.item.names[i])namesChanged=true;
       }
 
-      // Check clock-dependent status / today (skip bucket() when still in same clock window)
+      // Check clock-dependent or cross-assignment status / today
       const oldItem=prevRec.item;
       let status=oldItem.status;
       let today=oldItem.today;
       let clockChanged=false;
-      if(!sameClockWindow&&oldItem.due!==null&&!oldItem.done&&!prevRec.dismissed){
-        status=statusNames[bucket(oldItem.due,clock,midnight,false)];
+      if((!sameClockWindow||n.kind==='assignment')&&oldItem.due!==null&&!oldItem.done&&!prevRec.dismissed){
+        status=deadlineContext(state,id,clock,series).uncertain?'Needs context':statusNames[bucket(oldItem.due,clock,midnight,false)];
         today=status==='Overdue'||status==='Today';
         if(status!==oldItem.status||today!==oldItem.today)clockChanged=true;
       }
@@ -461,6 +466,7 @@ export function organize(state:State,clock:number):Organized{
         n.kind==='notebook'?pagesByBook.get(id):undefined,
         clock,midnight,
         prevRec?prevRec.item.links:[],
+        series,
       );
       byId.set(id,activeRec);
       if(!prevRec){
@@ -477,6 +483,11 @@ export function organize(state:State,clock:number):Organized{
     if(cur.due!==null&&!cur.done&&!activeRec.dismissed){
       if(cur.due<clock){if(cur.due>prevDue)prevDue=cur.due;}
       else if(cur.due<nextDue){nextDue=cur.due;}
+      if(validClock&&n.kind==='assignment'&&fields?.get('due')===undefined&&fields?.get('deadlineConfirmed')!==String(cur.due)){
+        const staleAt=cur.due+STALE_MS;
+        if(staleAt<=clock){if(staleAt>lowerInclusive)lowerInclusive=staleAt;}
+        else if(staleAt<upperExclusive){upperExclusive=staleAt;}
+      }
     }
   }
 
@@ -534,13 +545,13 @@ export function organize(state:State,clock:number):Organized{
     : items.map(i=>i.id);
   lastSnapshot={
     sheets,pagesByBook,byId,sortedIds,edges:state.edges,
-    dayStart:validClock?dayStart:NaN,
-    midnight:validClock?midnight:NaN,
+    lowerInclusive,
+    upperExclusive,
     prevDue,nextDue,
   };
 
   if(validClock){
-    stateCache.set(state,{dayStart,midnight,prevDue,nextDue,result});
+    stateCache.set(state,{lowerInclusive,upperExclusive,prevDue,nextDue,result});
   }
   return result;
 }

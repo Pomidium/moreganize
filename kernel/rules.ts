@@ -1,4 +1,5 @@
 import * as policy from "./policy.generated.ts";
+import { assignmentSeriesIndex, deadlineContext } from "./context.ts";
 import type { State } from "./log.ts";
 
 // ---- React: which bucket a due thing falls in (law 8) ----
@@ -17,13 +18,21 @@ export function snooze(due: number, now: number, days: number): number {
   return new Date(t.getFullYear(), t.getMonth(), t.getDate() + days, d.getHours(), d.getMinutes()).getTime();
 }
 
-export function reminders(s: State, now: number, dayEnd: number): Record<Bucket, string[]> {
-  const out: Record<Bucket, string[]> = { none: [], overdue: [], today: [], week: [], later: [] };
+export function reminders(s: State, now: number, dayEnd: number): Record<Bucket, string[]> & { context: string[] } {
+  const out: Record<Bucket, string[]> & { context: string[] } = {
+    none: [], overdue: [], today: [], week: [], later: [], context: [],
+  };
+  const series = assignmentSeriesIndex(s);
   for (const n of s.nodes.values()) {
     const f = s.fields.get(n.id);
-    const due = Number(f?.get("due") ?? n.meta.due);
+    const raw = f?.get("due") ?? n.meta.due;
+    const due = raw?.trim() ? Number(raw) : NaN;
     if (!Number.isFinite(due)) continue; // no due date: not a reminder
     const closed = f?.get("done") === "1" || f?.get("dismissed") === "1";
+    if (!closed && deadlineContext(s, n.id, now, series).uncertain) {
+      out.context.push(n.id);
+      continue;
+    }
     out[bucket(due, now, dayEnd, closed)].push(n.id);
   }
   return out;

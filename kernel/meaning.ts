@@ -326,6 +326,23 @@ function damerau1(a: string, b: string): boolean {
   return true;
 }
 
+// Two corrupt letters are only recoverable with independent evidence of an
+// exam heading. Never run this wider match on prose or arbitrary filenames.
+function examHeading(line:string):string {
+  const head=line.match(/^(?:AP[®*]?\s+)([a-z]{7,14})\b(?=.{0,12}\b\d{4}\b)/i)
+    ??line.match(/^([a-z]{7,14})\s+[AB][A-Z]\s+20\d{2}\s+free\b/i);
+  if(!head)return line;
+  const key=ocrSkeleton(head[1]);
+  const matches=OCR_FUZZY_SUBJECTS.filter(({skel})=>{
+    if(key.slice(0,2)!==skel.slice(0,2)||key.length!==skel.length)return false;
+    let differences=0;
+    for(let i=0;i<key.length;i++)if(key[i]!==skel[i])differences++;
+    return differences<=2;
+  });
+  if(matches.length!==1)return line;
+  return line.replace(head[1],matches[0].word);
+}
+
 function repairOcrSingleWord(raw: string): { word: string; repaired: boolean } {
   const lower = raw.toLowerCase();
   if (lower.length < 5 || /^\d+$/.test(lower) || OCR_EXACT_SET.has(lower)) {
@@ -510,7 +527,11 @@ export function documentHeadingCourses(n: Node, title: string): HeadingCourses {
 
   const head = (n.text ?? "").slice(0, 500);
   const lines = head.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 8);
-  for (const line of lines) inspectLine(line, false);
+  for (const line of lines) {
+    const repaired=examHeading(line);
+    if(repaired.toLowerCase()!==line.toLowerCase())anyRepaired=true;
+    inspectLine(repaired,false);
+  }
 
   const active: string[] = [];
   for (const [tag, on] of polarity) if (on) active.push(tag);
@@ -828,7 +849,7 @@ const CONCEPTS: Record<string, string[]> = {
     "solubility", "precipitate", "molar volume", "stp",
   ],
   "organic-chem": [
-    "hydrocarbon", "alkane", "alkene", "alkyne", "functional group", "isomer", "ketone",
+    "organic compounds", "hydrocarbon", "alkane", "alkene", "alkyne", "functional group", "isomer", "ketone",
     "aldehyde", "carboxylic", "ester", "amine", "aromatic", "benzene", "polymer", "monomer",
   ],
   "redox": [
@@ -852,7 +873,7 @@ const CONCEPTS: Record<string, string[]> = {
   "waves-optics": [
     "wavelength", "frequency", "amplitude", "doppler", "interference", "diffraction",
     "refraction", "reflection", "snell", "optics", "photon", "electromagnetic spectrum",
-    "sound wave", "standing wave", "harmonic", "concave", "convex", "focal length",
+    "wave travel", "sound wave", "standing wave", "harmonic", "concave", "convex", "focal length",
   ],
   "electricity-magnetism": [
     "circuit", "voltage", "current", "resistance", "ohm", "resistor", "capacitor", "inductor",

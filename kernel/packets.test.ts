@@ -375,3 +375,88 @@ test("packetFor defends against corrupted or partial non-reciprocal packet field
   assert.deepEqual(packetFor(s, "p2"), ["p1", "p2"]);
   assert.deepEqual(packetFor(s, "p3"), ["p3"]);
 });
+
+test("generic go-to-next-page footers and generic exam headers do not join unrelated subjects", () => {
+  const h = makeHarness();
+  h.addPage("calc1", {
+    text: "FREE RESPONSE QUESTIONS\nSECTION 1\n1. Find the derivative and integral of f(x) = x^3 - 4x.\nGO ON TO THE NEXT PAGE.",
+  });
+  h.addPage("phys1", {
+    text: "FREE RESPONSE QUESTIONS\nSECTION 1\n2. A 5 kg block slides with friction and normal force; find kinetic energy and momentum.\nGO ON TO THE NEXT PAGE.",
+  });
+  h.addPage("bio1", {
+    text: "PRACTICE EXAM\nDuring mitosis, sister chromatids separate and cells continued to divide rapidly.\nContinued on next page",
+  });
+  h.addPage("alg1", {
+    text: "PRACTICE EXAM\nx^2 + 5x + 6 = 0\nFactor the quadratic polynomial and find the vertex of the parabola.",
+  });
+
+  const s = h.commit(inferPackets(h.state(), ["calc1", "phys1", "bio1", "alg1"]), "agent");
+  assert.deepEqual(packetFor(s, "calc1"), ["calc1"]);
+  assert.deepEqual(packetFor(s, "phys1"), ["phys1"]);
+  assert.deepEqual(packetFor(s, "bio1"), ["bio1"]);
+  assert.deepEqual(packetFor(s, "alg1"), ["alg1"]);
+});
+
+test("low-quality camera OCR noise and equation starts do not trigger false joins", () => {
+  const h = makeHarness();
+  // Dropped period at bottom + equation/OCR noise at top of next page
+  h.addPage("o1", {
+    text: "Biology Notes\nMitochondria produce adenosine triphosphate during cellular respiration",
+  });
+  h.addPage("o2", {
+    text: "f(x) = 3x^2 - 2x + 1\nSolve the quadratic equation and find the slope",
+  });
+  // Noisy camera fragment after a numbered question
+  h.addPage("o3", {
+    text: "1. Explain osmosis across the plasma membrane.\nGO ON TO THE NEXT PAGE.",
+  });
+  h.addPage("o4", {
+    text: "| _ . ~ a b c\n2. |\n~ / =",
+  });
+  // Incidental cross-subject word inside a numbered word problem must not mislabel course
+  h.addPage("o5", {
+    text: "AP Biology\n1. Describe transcription and translation of mRNA in ribosomes.",
+  });
+  h.addPage("o6", {
+    text: "2. In a biology experiment, factor the quadratic polynomial and graph the parabola vertex.",
+  });
+
+  const s = h.commit(inferPackets(h.state(), ["o1", "o2", "o3", "o4", "o5", "o6"]), "agent");
+  for (const id of ["o1", "o2", "o3", "o4", "o5", "o6"]) {
+    assert.deepEqual(packetFor(s, id), [id], `${id} should remain separate`);
+  }
+});
+
+test("OCR-corrupted headings, running footers, and real continuations stay accurate", () => {
+  const h = makeHarness();
+  // Leading OCR noise + OCR-corrupted heading + continuing questions -> SHOULD join
+  h.addPage("c1", {
+    text: "| . _ ~\nAP Ca1cu1us AB\n1. Find the derivative of f(x) = 3x^2.\n2. Evaluate the integral from 0 to 4.\nGO ON TO THE NEXT PAGE.",
+  });
+  h.addPage("c2", {
+    text: "3. A particle moves with velocity v(t) = 3t^2 - 6t; find acceleration and dy/dx.\n4. Find the antiderivative.\nGO ON TO THE NEXT PAGE.",
+  });
+  // Followed by Physics with OCR-corrupted heading in running footer -> MUST split
+  h.addPage("p1", {
+    text: "5. A 2 kg mass experiences friction on a ramp.\nCalculate the normal force.\nDraw a free body diagram.\nDetermine the net force.\nFind the kinetic energy.\nCompute the momentum.\nCheck conservation of energy.\nExplain the impulse.\nAP Phys1cs 1 Exam",
+  });
+  // Followed by Physics page 2 continuing question 6 -> SHOULD join with p1
+  h.addPage("p2", {
+    text: "6. A circuit with voltage 12 V and resistor 4 ohm carries steady current.\nAP Phys1cs 1 Exam",
+  });
+
+  const s = h.commit(inferPackets(h.state(), ["c1", "c2", "p1", "p2"]), "agent");
+  assert.deepEqual(packetFor(s, "c1"), ["c1", "c2"]);
+  assert.deepEqual(packetFor(s, "c2"), ["c1", "c2"]);
+  assert.deepEqual(packetFor(s, "p1"), ["p1", "p2"]);
+  assert.deepEqual(packetFor(s, "p2"), ["p1", "p2"]);
+});
+
+test('numbered exam footers support a shared subject but not an unrelated next exam',()=>{
+  const h=makeHarness();
+  for(const [id,course] of [['3','calculus'],['4','calculus'],['5','physics']])h.addPage(id,{text:`Problem\n${id} GO ON TO THE NEXT PAGE.`,tags:['course/'+course]});
+  const s=h.commit(inferPackets(h.state(),['3','4','5']),'agent');
+  assert.deepEqual(packetFor(s,'3'),['3','4']);
+  assert.deepEqual(packetFor(s,'5'),['5']);
+});

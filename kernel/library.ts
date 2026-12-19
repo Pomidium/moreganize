@@ -3,6 +3,7 @@
 import { aboutOf, itemDate, titleOf, whenTag } from './find.ts';
 import { pair, type Node, type State } from './log.ts';
 import { study } from './study.ts';
+import { assignmentSeriesIndex, deadlineContext } from './context.ts';
 import { bucket } from './rules.ts';
 import type { Associations } from './learn.ts';
 
@@ -53,6 +54,7 @@ export function library(s:State, associations?:Associations, clock=Date.now()) {
   const all=new Map<string,Entry>();
   const now=new Date(clock);
   const midnight=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime()-1;
+  const series=assignmentSeriesIndex(s);
   for (const [id,n] of s.nodes) {
     if (hidden.has(n.kind)) continue;
     const fields=s.fields.get(id), title=titleOf(s,n)||'(untitled)', about=aboutOf(s,n);
@@ -67,7 +69,7 @@ export function library(s:State, associations?:Associations, clock=Date.now()) {
     const added=numberDate(fields?.get('added'));
     const {date,source}=itemDate(s,n);
     const due=numberDate(fields?.get('due')??n.meta.due);
-    const status=due===null?'':fields?.get('done')==='1'?'Completed':fields?.get('dismissed')==='1'?'Dismissed':statusNames[bucket(due,clock,midnight,false)];
+    const status=due===null?'':fields?.get('done')==='1'?'Completed':fields?.get('dismissed')==='1'?'Dismissed':deadlineContext(s,id,clock,series).uncertain?'Needs context':statusNames[bucket(due,clock,midnight,false)];
     const reason=courses.map(c=>s.userTagged.has(pair(id,'course/'+c))?'Filed by you':associations?.reasons.get(pair(id,'course/'+c))?.why).filter(Boolean).join(' · ');
     const suggestion=!subjects.length ? fields?.get('ask')?.split(' ').find(t=>t.startsWith('course/')&&!s.userUntagged.has(pair(id,t))) : undefined;
     const pKind=paperType(n);
@@ -149,7 +151,7 @@ export function grouped(entries:Map<string,Entry>,lens:Lens) {
       groups.get(key)!.push(e);
     }
   }
-  const order=['Overdue','Today','This week','Later','Completed','Dismissed'];
+  const order=['Overdue','Today','This week','Later','Needs context','Completed','Dismissed'];
   const sort=(a:Entry,b:Entry)=>{
     const x=time(a),y=time(b);
     if(view==='Deadlines'&&a.status!==b.status) return order.indexOf(a.status)-order.indexOf(b.status);

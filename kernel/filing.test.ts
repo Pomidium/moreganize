@@ -358,3 +358,12 @@ test("cold start headings respect explicit corrections, rejections, manual tags,
   );
   assert.deepEqual(coursesOf(withTeacherFact, "s3"), ["course/chemistry"]);
 });
+
+test('damaged exam headers need structural evidence; secants in circles are not trig functions',()=>{
+  const sheet=(id:string,text:string):Node=>({id,title:'Scan',kind:'scan',text,meta:{}});
+  const log=run(add(sheet('a','AP® Chemixtvy 2024 Free Response Questions'),sheet('b','Chemixtvy'),sheet('c','In circle O, draw a tangent and a secant.'),sheet('d','Tangent and secant')));
+  assert.deepEqual(coursesOf(log,'a'),['course/chemistry']);
+  assert.deepEqual(coursesOf(log,'b'),[]);
+  assert.deepEqual(coursesOf(log,'c'),['course/geometry']);
+  assert.deepEqual(coursesOf(log,'d'),[]);
+});

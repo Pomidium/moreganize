@@ -14,7 +14,7 @@ const subjects:Record<string,string> = {
 const subjectOf = new Map(Object.entries(subjects).flatMap(([subject,list])=>list.split(' ').map(t=>[t,subject] as const)));
 // Don't turn "current events", "basic notes", "cell phone", etc. into a class.
 const ambiguous = new Set(('cell translation inheritance dominant replication transcription virus evolution adaptation selection basic base indicator endpoint buffer element compound polar equilibrium reduction friction tension gravity vector frequency reflection current resistance circuit power factor root zero vertex slope composition equation log domain theorem sin cos tan limits integration continuity combination revolution election congress colony treaty constitution democracy senate argument essay citation draft python java array database conditioning vocabulary').split(' '));
-const diagnostic = new Set(('mitosis|meiosis|photosynthesis|osmosis|glycolysis|punnett square|cellular respiration|stoichiometry|limiting reactant|titration|ionic bond|electron configuration|free body diagram|kinematics|quadratic|parabola|polynomial|system of equations|pythagorean|law of sines|antiderivative|taylor series|confidence interval|treaty of versailles|declaration of independence|iambic|soliloquy|shakespeare|binary search|linked list').split('|'));
+const diagnostic = new Set(('organic compounds|wave travel|mitosis|meiosis|photosynthesis|osmosis|glycolysis|punnett square|cellular respiration|stoichiometry|limiting reactant|titration|ionic bond|electron configuration|free body diagram|kinematics|quadratic|parabola|polynomial|system of equations|pythagorean|law of sines|antiderivative|taylor series|confidence interval|treaty of versailles|declaration of independence|iambic|soliloquy|shakespeare|binary search|linked list').split('|'));
 export type Study = {topics:string[]; subject?:string; evidence:string[]; strong:boolean; unit?:string; chapter?:string};
 const cache = new WeakMap<Node,{about:string;info:Study}>();
 export function study(n:Node,about:string):Study {
@@ -36,6 +36,16 @@ export function study(n:Node,about:string):Study {
     if (!course) continue;
     if(!votes.has(course)) votes.set(course,new Set());
     for(const clue of clues) votes.get(course)!.add(clue);
+  }
+  // Tangent and secant are also lines intersecting a circle. They are
+  // not, by themselves, proof the student is doing trigonometry.
+  const trig=votes.get('trigonometry');
+  if(trig?.has('tangent')&&trig.has('secant')&&trig.size===2){
+    votes.delete('trigonometry');
+    if(/\bcircle\b/i.test(positiveText(raw))){
+      const geometry=votes.get('geometry')??new Set<string>();
+      geometry.add('circle');geometry.add('secant');votes.set('geometry',geometry);
+    }
   }
   const ranked=[...votes].map(([subject,terms])=>{
     const evidence=[...terms].filter(t=>![...terms].some(other=>other!==t && other.split(' ').includes(t)));

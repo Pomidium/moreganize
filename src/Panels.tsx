@@ -1,4 +1,5 @@
 import {deadlineChanges,type DeadlineHint,type Material} from "../kernel/assignments.ts";
+import { deadlineContext } from "../kernel/context.ts";
 import { useEffect, useState } from "react";
 import { pair, untagOp, type Op, type State } from "../kernel/log.ts";
 import { reminders, snooze, type Bucket } from "../kernel/rules.ts";
@@ -12,6 +13,10 @@ import { when } from "./cards.ts";
 import { HandIn } from "./Google.tsx";
 
 const tagName = (t: string) => t.toLowerCase().trim().replace(/^#/, "").split("/").map(slug).filter(Boolean).join("/");
+const notCurrentLabel = (title: string, known: string, unknown: string) =>
+  /\bproject\b/i.test(`${title} ${known} ${unknown}`) ? "Previous project" : "Not current";
+const labelLine = (prefix: "Known" | "Unknown", text: string) =>
+  new RegExp(`^${prefix}:`, "i").test(text) ? text : `${prefix}: ${text}`;
 
 /** One thing, opened: what it is, how it is filed, and the controls that are the user's alone. */
 export function Detail(props: { id: string; state: State; onClose(): void; onShow(id: string): void; onWriting?():void; onBook?(): void; onOpenNotebook?(id: string): void; onOpenWidget?(id: string): void; onMoved?(moved: number, batch: string): void; onCorrection?(batch:string):void }) {
@@ -41,6 +46,7 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
   const asks = learned ? groups.map(g => g.tag) : (f?.get("ask") ?? "").split(" ").filter(t => t && !aboutOf(state,n) && !tags.includes(t) && !state.userUntagged.has(pair(id,t)));
   const matches = (learned?.matches.get(id) ?? []).filter(m => f?.get("dismiss:"+m.id) !== "1" && state.fields.get(m.id)?.get("dismiss:"+id) !== "1");
   const due = Number(f?.get("due") ?? n.meta.due);
+  const ctx = Number.isFinite(due) ? deadlineContext(state, id, Date.now()) : null;
   const links = state.edges.filter((e) => e.from === id || e.to === id);
   // filing something yourself may show that things like it were guessed wrongly: they follow, and it can be undone
   const filed = () => { const r = userFiled(id); if (r.moved) props.onMoved?.(r.moved, r.batch); };
@@ -82,6 +88,23 @@ export function Detail(props: { id: string; state: State; onClose(): void; onSho
       )}
       {Number.isFinite(due) && (
         <label className="row"><input type="checkbox" checked={f?.get("done") === "1"} onChange={(e) => commit("user", [{ op: "set", node: id, field: "done", value: e.target.checked ? "1" : "" }])} /> Done</label>
+      )}
+      {Number.isFinite(due) && f?.get("dismissed") === "1" && (
+        <div className="row spread">
+          <span className="sub">Hidden from Due (not marked done).</span>
+          <button className="btn plain" onClick={() => commit("user", [{ op: "set", node: id, field: "dismissed", value: "" }])}>Restore to Due</button>
+        </div>
+      )}
+      {Number.isFinite(due) && ctx?.uncertain && f?.get("done") !== "1" && f?.get("dismissed") !== "1" && (
+        <section className="needs-context">
+          <div className="label">Needs context</div>
+          {ctx.known && <div className="sub">{labelLine("Known", ctx.known)}</div>}
+          {ctx.unknown && <div className="sub">{labelLine("Unknown", ctx.unknown)}</div>}
+          <div className="row" style={{ flexWrap: "wrap", marginTop: 6 }}>
+            <button className="btn plain" onClick={() => commit("user", [{ op: "set", node: id, field: "deadlineConfirmed", value: String(due) }])}>Still due</button>
+            <button className="btn plain" onClick={() => commit("user", [{ op: "set", node: id, field: "dismissed", value: "1" }])}>{notCurrentLabel(titleOf(state, n), ctx.known, ctx.unknown)}</button>
+          </div>
+        </section>
       )}
       <section>
         <div className="label">Tags</div>
@@ -149,7 +172,9 @@ export function suggestions(state: State): { id: string; sg: Suggestion }[] {
 
 /** React: what the user has to get done, worked out from what is stored, each time it is looked at. */
 export function Due(props: { state: State; hints:DeadlineHint[]; materials?:Map<string,Material[]>; nextDay:string[]; read(id:string,title:string):void; onChange(text: string, batch: string): void; onClose(): void; onShow(id: string): void }) {
+  const nowMs = Date.now();
   const r = dueNow(props.state);
+  const contextIds = r.context ?? [];
   const sugg = suggestions(props.state);
   const changes=deadlineChanges(props.state);
   const tomorrowIds=new Set(props.nextDay);
@@ -204,7 +229,7 @@ export function Due(props: { state: State; hints:DeadlineHint[]; materials?:Map<
             <button className="btn plain" onClick={()=>change([{op:'set',node:h.task,field:'seenUpdate:'+h.source,value:h.quote}], 'Message reviewed.')}>Reviewed</button></div>
         </div>)}
       </section>}
-      {!props.hints.length && !changes.length && !adding && total === 0 && sugg.length === 0 && <p className="empty">Nothing due. Add a reminder here or connect your school account in Settings.</p>}
+      {!props.hints.length && !changes.length && !adding && total === 0 && contextIds.length === 0 && sugg.length === 0 && <p className="empty">Nothing due. Add a reminder here or connect your school account in Settings.</p>}
       {sugg.length > 0 && (
         <section>
           <div className="label" style={{ color: "var(--mark)" }}>Suggested · {sugg.length}</div>
@@ -255,6 +280,46 @@ export function Due(props: { state: State; hints:DeadlineHint[]; materials?:Map<
           );})}
         </section>
       ))}
+      {contextIds.length > 0 && (
+        <section className="needs-context">
+          <div className="label">Needs context · {contextIds.length}</div>
+          {[...contextIds].sort((x, y) => dueOf(y) - dueOf(x)).map((id) => {
+            const task = props.state.nodes.get(id);
+            if (!task) return null;
+            const due = dueOf(id);
+            const title = titleOf(props.state, task);
+            const ctx = deadlineContext(props.state, id, nowMs);
+            const materials = props.materials?.get(id) ?? [];
+            const dismissLabel = notCurrentLabel(title, ctx.known, ctx.unknown);
+            return (
+              <div className="item col" key={id}>
+                <div className="row top" onClick={() => props.onShow(id)} title="Put it on the board">
+                  <div style={{ flex: 1 }}>
+                    <div>{title}</div>
+                    <div className="sub">{when(due)}</div>
+                    {ctx.known && <div className="sub">{labelLine("Known", ctx.known)}</div>}
+                    {ctx.unknown && <div className="sub">{labelLine("Unknown", ctx.unknown)}</div>}
+                  </div>
+                </div>
+                {materials.length > 0 && <details className="due-materials" style={{ paddingLeft: 0 }}>
+                  <summary>Materials · {materials.length}</summary>
+                  {materials.map(m => {
+                    const n = props.state.nodes.get(m.id); if (!n) return null;
+                    const mTitle = titleOf(props.state, n);
+                    return <button key={m.id} onClick={() => isBook(n) || isImageFile(n) || isTextBook(n) ? props.read(n.id, mTitle) : props.onShow(n.id)}>
+                      <small>{m.suggested ? "Possible match" : m.why} · {n.kind}</small>{mTitle} ↗
+                    </button>;
+                  })}
+                </details>}
+                <div className="acts" style={{ paddingLeft: 0 }}>
+                  <button className="btn plain" onClick={() => change([{ op: "set", node: id, field: "deadlineConfirmed", value: String(due) }], "Marked still due.")}>Still due</button>
+                  <button className="btn plain" onClick={() => change([{ op: "set", node: id, field: "dismissed", value: "1" }], dismissLabel === "Previous project" ? "Marked as previous project." : "Marked as not current.")}>{dismissLabel}</button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
     </aside>
   );
 }

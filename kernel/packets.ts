@@ -5,7 +5,7 @@
 
 import { aboutOf, titleOf } from "./find.ts";
 import type { Node, Op, State } from "./log.ts";
-import { documentHeadingCourses, explicitCourses, teacherKey } from "./meaning.ts";
+import { documentHeadingCourses, explicitCourses, lessonTerms, teacherKey } from "./meaning.ts";
 
 const FIELD_PACKET = "packet";
 const FIELD_EXPLICIT = "packetExplicit";
@@ -53,6 +53,131 @@ const STOPWORDS = new Set([
   "above", "following", "complete", "explain", "describe", "page", "name", "date",
   "period", "class", "score", "points", "total", "true", "false", "circle", "check",
 ]);
+
+const GENERIC_HEADER_WORDS = new Set([
+  "section", "part", "exam", "examination", "test", "quiz", "practice", "review",
+  "multiple", "choice", "free", "response", "question", "questions", "problem", "problems",
+  "directions", "instructions", "booklet", "sheet", "form", "answer", "answers",
+  "continue", "continued", "next", "turn", "stop", "end", "time", "minutes", "hour",
+  "hours", "calculator", "permitted", "required", "allowed", "write", "work", "space",
+  "provided", "page", "pages", "name", "date", "period", "score", "grade", "total",
+]);
+
+const EXPLICIT_CONT_RE =
+  /(?:\(\s*(?:continued|cont\.?|cont'd)\s*\)|^\s*[-–—*]?\s*(?:continued|cont\.?|cont'd)\s*[-–—*]?\s*$|\bcontinued\s+from\b)/i;
+
+const GENERIC_PAGE_TURN_RE =
+  /\b(?:go\s+(?:on\s+)?to\s+(?:the\s+)?next\s+page|continu(?:e|ed)\s+(?:on\s+to|on|to)\s+(?:the\s+)?next\s+page|turn\s+(?:over|the\s+page|to\s+(?:the\s+)?next\s+page)|see\s+reverse|p\.?t\.?o\.?)\b/i;
+
+const COURSE_PARENT: Record<string, string> = {
+  "course/biology": "course/science",
+  "course/chemistry": "course/science",
+  "course/physics": "course/science",
+  "course/environmental-science": "course/science",
+  "course/earth-science": "course/science",
+  "course/astronomy": "course/science",
+  "course/anatomy": "course/science",
+  "course/computer-science": "course/science",
+  "course/health": "course/science",
+  "course/algebra": "course/math",
+  "course/algebra-1": "course/algebra",
+  "course/algebra-2": "course/algebra",
+  "course/precalculus": "course/math",
+  "course/calculus": "course/math",
+  "course/geometry": "course/math",
+  "course/trigonometry": "course/math",
+  "course/statistics": "course/math",
+  "course/us-history": "course/history",
+  "course/world-history": "course/history",
+  "course/european-history": "course/history",
+  "course/art-history": "course/history",
+  "course/history": "course/social-studies",
+  "course/government": "course/social-studies",
+  "course/economics": "course/social-studies",
+  "course/geography": "course/social-studies",
+  "course/political-science": "course/social-studies",
+  "course/sociology": "course/social-studies",
+  "course/psychology": "course/social-studies",
+};
+
+const TOPIC_TO_DISCIPLINE: Record<string, string> = {
+  "photosynthesis": "biology",
+  "cellular-respiration": "biology",
+  "cell-division": "biology",
+  "cell-structure": "biology",
+  "genetics": "biology",
+  "enzymes-proteins": "biology",
+  "evolution-ecology": "biology",
+  "anatomy-physiology": "biology",
+  "atomic-structure": "chemistry",
+  "chemical-bonding": "chemistry",
+  "stoichiometry": "chemistry",
+  "acids-bases": "chemistry",
+  "thermochemistry": "chemistry",
+  "gas-laws": "chemistry",
+  "organic-chem": "chemistry",
+  "redox": "chemistry",
+  "kinematics": "physics",
+  "dynamics": "physics",
+  "energy-momentum": "physics",
+  "waves-optics": "physics",
+  "electricity-magnetism": "physics",
+  "modern-physics": "physics",
+  "quadratics": "math",
+  "polynomials": "math",
+  "linear-algebra": "math",
+  "functions": "math",
+  "geometry": "math",
+  "trigonometry": "math",
+  "calculus": "math",
+  "statistics-prob": "math",
+  "us-founding": "history-civics",
+  "us-civil-war": "history-civics",
+  "us-modern": "history-civics",
+  "world-history": "history-civics",
+  "government-civics": "history-civics",
+  "economics": "economics",
+  "literary-analysis": "english",
+  "writing-essay": "english",
+  "literature-works": "english",
+  "programming": "computer-science",
+  "language-grammar": "language",
+  "psychology": "psychology",
+};
+
+const COURSE_TO_DISCIPLINE: Record<string, string> = {
+  "course/biology": "biology",
+  "course/anatomy": "biology",
+  "course/chemistry": "chemistry",
+  "course/physics": "physics",
+  "course/math": "math",
+  "course/algebra": "math",
+  "course/algebra-1": "math",
+  "course/algebra-2": "math",
+  "course/precalculus": "math",
+  "course/calculus": "math",
+  "course/geometry": "math",
+  "course/trigonometry": "math",
+  "course/statistics": "math",
+  "course/history": "history-civics",
+  "course/us-history": "history-civics",
+  "course/world-history": "history-civics",
+  "course/european-history": "history-civics",
+  "course/government": "history-civics",
+  "course/political-science": "history-civics",
+  "course/economics": "economics",
+  "course/english": "english",
+  "course/computer-science": "computer-science",
+  "course/spanish": "language",
+  "course/french": "language",
+  "course/german": "language",
+  "course/latin": "language",
+  "course/chinese": "language",
+  "course/japanese": "language",
+  "course/psychology": "psychology",
+};
+
+const MATH_NOTATION_RE = /\b(?:d[xyf]\/d[xt]|lim\b|f'\(|g'\(|[a-z]\([xt]\)\s*=)|\u222b/i;
 
 // ---- Eligibility & safe field parsing ----
 
@@ -166,9 +291,11 @@ type PageProfile = {
   id: string;
   kind: string;
   lines: string[];
+  turnNumber:number;
   pageNum: PageNumberInfo | null;
   topContinuation: boolean;
   bottomContinuation: boolean;
+  bottomPageTurn: boolean;
   firstQuestion: number | null;
   lastQuestion: number | null;
   endsMidSentence: boolean;
@@ -179,6 +306,7 @@ type PageProfile = {
   unitMarkers: Set<string>;
   partIndex: number | null;
   courses: Set<string>;
+  discipline: string | null;
   teacher: string;
   contentTokens: Set<string>;
   fileStem: FileStemInfo | null;
@@ -253,16 +381,99 @@ function isPageMarkerLine(line: string): boolean {
   );
 }
 
+function isNoiseLine(line: string): boolean {
+  if (isPageMarkerLine(line)) return false;
+  const letters = (line.match(/[a-z]/gi) ?? []).length;
+  if (letters < 2) return true;
+  const words = line.match(/[a-z]{2,}/gi) ?? [];
+  if (words.length === 0) return true;
+  const nonSpace = line.replace(/\s+/g, "").length;
+  if (nonSpace >= 6 && letters / nonSpace < 0.3 && words.length <= 1 && !/\d{1,2}\s*[.):]/.test(line)) {
+    return true;
+  }
+  return false;
+}
+
+function isProseLine(line: string): boolean {
+  if (/[=<>^\\|{}[\]~]|(?:\b[a-z]\s*\(\s*[a-z0-9])/i.test(line)) return false;
+  if (/^\s*(?:(?:problem|question|exercise|item|#)\s*)?\d{1,2}\s*[.):]\s+/i.test(line)) return false;
+  if (BOILERPLATE_LINE_RE.test(line)) return false;
+  const words = line.match(/[a-z]{2,}/gi) ?? [];
+  if (words.length < 3) return false;
+  const nonSpace = line.replace(/\s+/g, "").length;
+  const letters = (line.match(/[a-z]/gi) ?? []).length;
+  return nonSpace > 0 && letters / nonSpace >= 0.7;
+}
+
+function hasSpecificHeaderToken(tokens: ReadonlySet<string>): boolean {
+  for (const t of tokens) {
+    if (!GENERIC_HEADER_WORDS.has(t)) return true;
+  }
+  return false;
+}
+
+function isAncestorCourse(parent: string, child: string): boolean {
+  let cur = COURSE_PARENT[child];
+  while (cur) {
+    if (cur === parent) return true;
+    cur = COURSE_PARENT[cur];
+  }
+  return false;
+}
+
+function coursesCompatible(
+  a: ReadonlySet<string>,
+  b: ReadonlySet<string>,
+): "same" | "related" | "conflict" {
+  if (intersectSets(a, b).size > 0) return "same";
+  for (const ca of a) {
+    for (const cb of b) {
+      if (isAncestorCourse(ca, cb) || isAncestorCourse(cb, ca)) return "related";
+    }
+  }
+  return "conflict";
+}
+
+function inferDiscipline(text: string): string | null {
+  const byTopic = lessonTerms(text);
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const [topic, terms] of byTopic) {
+    const disc = TOPIC_TO_DISCIPLINE[topic];
+    if (!disc) continue;
+    counts.set(disc, (counts.get(disc) ?? 0) + terms.size);
+    total += terms.size;
+  }
+  if (MATH_NOTATION_RE.test(text)) {
+    counts.set("math", (counts.get("math") ?? 0) + 1);
+    total += 1;
+  }
+  if (total < 2) return null;
+  let best = "";
+  let bestCount = 0;
+  for (const [disc, count] of counts) {
+    if (count > bestCount) {
+      bestCount = count;
+      best = disc;
+    }
+  }
+  if (bestCount >= 2 && bestCount / total >= 0.75) return best;
+  return null;
+}
+
 function extractQuestionNumbers(lines: string[]): { first: number | null; last: number | null } {
   let first: number | null = null;
   let last: number | null = null;
   for (const line of lines) {
     if (isPageMarkerLine(line)) continue;
-    const m = line.match(/^\s*(?:(?:problem|question|exercise|item|#)\s*)?(\d{1,2})\s*[.):]\s+\S/i);
+    const m = line.match(/^\s*(?:(?:problem|question|exercise|item|#)\s*)?(\d{1,2})\s*[.):]\s+(?=.*[a-z0-9])/i);
     if (!m) continue;
+    const rest = line.slice(m[0].length).trim();
+    if (rest.length < 3) continue;
+    if (!(/[a-z]{2,}/i.test(rest) || (/\d/.test(rest) && /[=+\-*/^]/.test(rest)))) continue;
+    if (/^(?:cm|mm|km|mg|kg|ml|hz|s|m|g|l|n|j|w|v|a|mol|deg|rad)\b/i.test(rest) && rest.length < 10) continue;
     const num = Number(m[1]);
     if (num < 1 || num > 99) continue;
-    // Ignore year-like or obvious date starts
     if (first === null) first = num;
     last = num;
   }
@@ -272,7 +483,7 @@ function extractQuestionNumbers(lines: string[]): { first: number | null; last: 
 function extractUnitMarkers(text: string): Set<string> {
   const out = new Set<string>();
   const re =
-    /\b(unit|chapter|ch\.?|lesson|lab|worksheet|ws|homework|hw|quiz|test|exam|section|module|packet|activity|problem\s+set|pset)\s*#?\s*(\d{1,3}[a-z]?)\b/gi;
+    /\b(unit|chapter|ch\.?|lesson|lab|worksheet|ws|homework|hw|quiz|module|packet|activity|problem\s+set|pset)\s*#?\s*(\d{1,3}[a-z]?)\b/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     let kind = m[1].toLowerCase().replace(/\./g, "").replace(/\s+/g, "-");
@@ -340,6 +551,7 @@ function extractHeader(lines: string[], title: string, about: string): {
   for (const line of lines.slice(0, 6)) {
     if (isPageMarkerLine(line)) continue;
     if (BOILERPLATE_LINE_RE.test(line)) continue;
+    if (GENERIC_PAGE_TURN_RE.test(line)) continue;
     // Skip continuation banner as a title
     if (/^\s*\(?\s*(?:continued|cont\.?|cont'd)\b/i.test(line)) continue;
     // If the very first content line is a numbered question (e.g. "5. Solve..."), there is no header
@@ -379,6 +591,7 @@ function extractHeader(lines: string[], title: string, about: string): {
     headerLine.length >= 4 &&
     headerLine.length <= 90 &&
     headerTokens.size >= 2 &&
+    hasSpecificHeaderToken(headerTokens) &&
     !/[.!?]$/.test(headerLine);
 
   return { headerLine, headerTokens, hasClearTitle: looksTitleLike };
@@ -391,35 +604,44 @@ function buildProfile(state: State, node: Node): PageProfile {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
+  const cleanLines = lines.filter((l) => !isNoiseLine(l));
 
+  // A page-turn footer with a printed number can support a sequence,
+  // but only with the same course (never assume the next photo belongs).
+  const turnNumber=Number(lines.at(-1)?.match(/^([1-9]\d{0,2})\s+go on to the next page\.?$/i)?.[1]);
   const pageNum = extractPageNumber(lines);
 
-  const topText = lines.slice(0, 3).join(" ");
-  const bottomText = lines.slice(-3).join(" ");
-  const topContinuation =
-    /\(?\b(?:continued|cont\.?|cont'd)\b\)?/i.test(topText) ||
-    /\bcontinued\s+from\b/i.test(topText);
-  const bottomContinuation =
-    /\(?\b(?:continued|cont\.?|cont'd)\b\)?/i.test(bottomText) ||
-    /\b(?:continued\s+on\s+next\s+page|continue\s+on\s+next\s+page|go\s+on\s+to\s+the\s+next\s+page|turn\s+over|see\s+reverse|p\.?t\.?o\.?)\b/i.test(
-      bottomText,
-    );
+  const topLines = (cleanLines.length > 0 ? cleanLines : lines).slice(0, 3);
+  const bottomLines = (cleanLines.length > 0 ? cleanLines : lines).slice(-3);
+  const topContinuation = topLines.some((l) => EXPLICIT_CONT_RE.test(l));
+  const bottomContinuation = bottomLines.some((l) => EXPLICIT_CONT_RE.test(l));
+  const bottomPageTurn =
+    !bottomContinuation && bottomLines.some((l) => GENERIC_PAGE_TURN_RE.test(l));
 
   const { first: firstQuestion, last: lastQuestion } = extractQuestionNumbers(lines);
 
-  const nonMarkerLines = lines.filter((l) => !isPageMarkerLine(l));
+  const nonMarkerLines = cleanLines.filter((l) => !isPageMarkerLine(l));
   const firstContentLine = nonMarkerLines[0] ?? "";
   const lastContentLine = nonMarkerLines[nonMarkerLines.length - 1] ?? "";
   const endsMidSentence =
-    lastContentLine.length >= 18 &&
-    /[a-z,\-]$/.test(lastContentLine) &&
+    lastContentLine.length >= 20 &&
+    isProseLine(lastContentLine) &&
+    !GENERIC_PAGE_TURN_RE.test(lastContentLine) &&
+    !EXPLICIT_CONT_RE.test(lastContentLine) &&
+    /[a-z]{2,}[,\-]?$/.test(lastContentLine) &&
     !/[.!?:;]$/.test(lastContentLine);
   const startsLowercase =
-    firstContentLine.length >= 10 && /^[a-z]/.test(firstContentLine);
+    firstContentLine.length >= 15 &&
+    isProseLine(firstContentLine) &&
+    /^[a-z]{2,}\s+[a-z]{2,}/.test(firstContentLine);
 
-  const { headerLine, headerTokens, hasClearTitle } = extractHeader(lines, title, about);
+  const { headerLine, headerTokens, hasClearTitle } = extractHeader(
+    cleanLines.length > 0 ? cleanLines : lines,
+    title,
+    about,
+  );
 
-  const unitSource = [title, about, ...lines.slice(0, 4)].join(" ");
+  const unitSource = [title, about, ...(cleanLines.length > 0 ? cleanLines : lines).slice(0, 4)].join(" ");
   const unitMarkers = extractUnitMarkers(unitSource);
   const partIndex = extractPartIndex(unitSource);
 
@@ -431,11 +653,44 @@ function buildProfile(state: State, node: Node): PageProfile {
     for (const c of explicitCourses(node.meta.course)) courses.add(c);
   }
   const heading = documentHeadingCourses(node, title);
+  let headingAmbiguous = heading.ambiguous;
   for (const c of heading.courses) courses.add(c);
-  if (courses.size === 0) {
-    for (const c of explicitCourses([title, about, ...lines.slice(0, 3)].join(" "))) {
-      courses.add(c);
+  if (courses.size === 0 && !headingAmbiguous && cleanLines.length > 0) {
+    const topHeading = documentHeadingCourses(
+      { ...node, text: cleanLines.slice(0, 8).join("\n") },
+      title,
+    );
+    headingAmbiguous = topHeading.ambiguous;
+    for (const c of topHeading.courses) courses.add(c);
+  }
+  if (courses.size === 0 && !headingAmbiguous && cleanLines.length > 8) {
+    const footHeading = documentHeadingCourses(
+      { ...node, title: "", meta: {}, text: cleanLines.slice(-3).join("\n") },
+      "",
+    );
+    headingAmbiguous = footHeading.ambiguous;
+    for (const c of footHeading.courses) courses.add(c);
+  }
+  if (courses.size === 0 && !headingAmbiguous && about) {
+    for (const c of explicitCourses(about)) courses.add(c);
+  }
+
+  const disciplineText = [headerLine, about, node.text.slice(0, 2000)].join(" ");
+  const inferred = inferDiscipline(disciplineText);
+  let discipline: string | null = null;
+  if (courses.size > 0) {
+    const mapped = new Set<string>();
+    for (const c of courses) {
+      const d = COURSE_TO_DISCIPLINE[c];
+      if (d) mapped.add(d);
     }
+    if (mapped.size === 1) {
+      discipline = [...mapped][0];
+    } else if (mapped.size === 0) {
+      discipline = inferred;
+    }
+  } else {
+    discipline = inferred;
   }
 
   const teacher = teacherKey(node, about);
@@ -446,9 +701,10 @@ function buildProfile(state: State, node: Node): PageProfile {
     id: node.id,
     kind: node.kind,
     lines,
-    pageNum,
+    turnNumber,pageNum,
     topContinuation,
     bottomContinuation,
+    bottomPageTurn,
     firstQuestion,
     lastQuestion,
     endsMidSentence,
@@ -459,6 +715,7 @@ function buildProfile(state: State, node: Node): PageProfile {
     unitMarkers,
     partIndex,
     courses,
+    discipline,
     teacher,
     contentTokens,
     fileStem,
@@ -536,16 +793,26 @@ function analyzeBoundary(a: PageProfile, b: PageProfile): BoundaryAnalysis {
       score -= 4.0;
       cues.add("cue:page-restart");
       hardSplit = true;
-    } else if (b.pageNum.page === 2) {
-      score += 3.0;
+    } else if (b.pageNum.page === 2 && (a.contentTokens.size >= 2 || a.fileStem !== null)) {
+      score += 2.2;
       cues.add("cue:page-2-after-unnumbered");
     }
   }
 
-  // 2. Explicit continuation cues
-  if (a.bottomContinuation || b.topContinuation) {
+  // 2. Explicit continuation cues vs generic exam page-turn footers
+  if (a.bottomContinuation && b.topContinuation) {
     score += 3.0;
     cues.add("cue:continuation-marker");
+  } else if (b.topContinuation) {
+    score += 2.6;
+    cues.add("cue:continuation-marker");
+  } else if (a.bottomContinuation) {
+    score += 2.2;
+    cues.add("cue:continuation-marker");
+  } else if (a.bottomPageTurn) {
+    // Generic "GO ON TO THE NEXT PAGE" / "Turn over" is supporting evidence only, never joins alone.
+    score += 0.7;
+    cues.add("cue:page-turn-footer");
   }
 
   if (a.partIndex !== null && b.partIndex !== null) {
@@ -575,18 +842,28 @@ function analyzeBoundary(a: PageProfile, b: PageProfile): BoundaryAnalysis {
     cues.add("cue:sentence-cont");
   }
 
-  // 3. Class / course identity
+  // 3. Class / course identity & discipline consistency
   if (a.courses.size > 0 && b.courses.size > 0) {
-    const sharedCourses = intersectSets(a.courses, b.courses);
-    if (sharedCourses.size > 0) {
+    const compat = coursesCompatible(a.courses, b.courses);
+    if (compat === "same") {
       score += 0.4;
+      if(b.turnNumber===a.turnNumber+1){score+=3.4;cues.add("cue:page-num-seq");}
       cues.add("cue:same-class");
-      for (const c of sharedCourses) context.add(`course:${c}`);
+      for (const c of intersectSets(a.courses, b.courses)) context.add(`course:${c}`);
+    } else if (compat === "related") {
+      score += 0.2;
+      cues.add("cue:same-class");
     } else {
       score -= 4.0;
       cues.add("cue:diff-class");
       hardSplit = true;
     }
+  }
+
+  if (!hardSplit && a.discipline && b.discipline && a.discipline !== b.discipline) {
+    score -= 4.0;
+    cues.add("cue:diff-subject");
+    hardSplit = true;
   }
 
   if (a.teacher && b.teacher && a.teacher === b.teacher) {
@@ -597,7 +874,7 @@ function analyzeBoundary(a: PageProfile, b: PageProfile): BoundaryAnalysis {
   const sharedHeaderTokens = intersectSets(a.headerTokens, b.headerTokens);
   const headerSim = jaccard(a.headerTokens, b.headerTokens);
   if (a.headerTokens.size >= 2 && b.headerTokens.size >= 2) {
-    if (headerSim >= 0.65 && sharedHeaderTokens.size >= 2) {
+    if (headerSim >= 0.65 && sharedHeaderTokens.size >= 2 && hasSpecificHeaderToken(sharedHeaderTokens)) {
       score += 2.6;
       cues.add("cue:shared-header");
       for (const w of [...sharedHeaderTokens].sort().slice(0, 5)) {
@@ -775,6 +1052,28 @@ function isProtectedFromInference(state: State, id: string): boolean {
   return packetFor(state, id).length > 1;
 }
 
+function packetConflictsWithPage(
+  current: readonly string[],
+  profileOf: (id: string) => PageProfile,
+  candidate: PageProfile,
+): boolean {
+  const pktCourses = new Set<string>();
+  const pktDisciplines = new Set<string>();
+  for (const memberId of current) {
+    const p = profileOf(memberId);
+    for (const c of p.courses) pktCourses.add(c);
+    if (p.discipline) pktDisciplines.add(p.discipline);
+  }
+  if (pktCourses.size > 0 && candidate.courses.size > 0) {
+    if (coursesCompatible(pktCourses, candidate.courses) === "conflict") return true;
+  }
+  if (pktDisciplines.size === 1 && candidate.discipline) {
+    const [pktDisc] = pktDisciplines;
+    if (pktDisc !== candidate.discipline) return true;
+  }
+  return false;
+}
+
 /**
  * Infer virtual ordered packets for a newly saved batch of images/scans in input order.
  * Conservative default: unrelated or ambiguous pages stay separate.
@@ -827,10 +1126,12 @@ export function inferPackets(state: State, ids: string[]): Op[] {
     }
 
     const prevId = current[current.length - 1];
-    const analysis = analyzeBoundary(profileOf(prevId), profileOf(id));
+    const candProfile = profileOf(id);
+    const analysis = analyzeBoundary(profileOf(prevId), candProfile);
     const totalScore = analysis.baseScore + learnedAdjustment(analysis, rules);
+    const pktConflict = packetConflictsWithPage(current, profileOf, candProfile);
 
-    if (!analysis.hardSplit && totalScore >= JOIN_THRESHOLD) {
+    if (!analysis.hardSplit && !pktConflict && totalScore >= JOIN_THRESHOLD) {
       current.push(id);
     } else {
       packets.push(current);

@@ -334,3 +334,13 @@ test("search and imports place only missing cards, clear of earlier cards, with 
   assert.equal(w.snap().state.fields.get("b1")?.get(field), "-120,-96");
   assert.equal(w.snap().state.fields.get("b2")?.get(field), undefined);
 });
+
+test('the assistant sees unresolved deadline context in search and details',async()=>{
+  const w=memoryWorld(never);
+  w.commit('source',[{op:'add',node:{id:'pw',kind:'assignment',title:'Project Week Report',text:'',meta:{due:String(w.clock()-86400000)}}}]);
+  const [found]=JSON.parse(await runTool(w,'b',call('find',{words:'report'}),[]));
+  const read=JSON.parse(await runTool(w,'b',call('read',{id:'pw'}),[]));
+  assert.equal(found.deadline.uncertain,true);
+  assert.ok(found.deadline.unknown);
+  assert.deepEqual(read.deadline,found.deadline);
+});

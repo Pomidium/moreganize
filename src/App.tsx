@@ -359,9 +359,9 @@ export function App() {
   const nextDay=tomorrowAssignments(state);
   const dueCount = new Set([...nextDay,...r.overdue,...r.today,...changes.map(c=>c.id),...hints.map(h=>h.task)]).size;
   const nSugg = suggestions(state).length;
-  const parts = [hints.length&&`${hints.length} to verify`, changes.length && `${changes.length} deadline update${changes.length===1?"":"s"}`, r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nextDay.length&&`${nextDay.length} due tomorrow`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
+  const parts = [r.context.length&&`${r.context.length} need${r.context.length===1?"s":""} context`, hints.length&&`${hints.length} to verify`, changes.length && `${changes.length} deadline update${changes.length===1?"":"s"}`, r.overdue.length && `${r.overdue.length} overdue`, r.today.length && `${r.today.length} due today`, nextDay.length&&`${nextDay.length} due tomorrow`, nSugg && `${nSugg} suggested`].filter(Boolean) as string[];
   const nudge = parts.join(" · "); // what the app says without being asked: said again only when it changes
-  const nudgeKey=nudge+JSON.stringify([changes,hints,nextDay,r.overdue,r.today]);
+  const nudgeKey=nudge+JSON.stringify([changes,hints,nextDay,r.overdue,r.today,r.context]);
   const boards = [...state.nodes.values()].filter((n) => n.kind === "board" && !n.meta.notebook);
   const notebooks = [...state.nodes.values()].filter((n) => n.kind === "notebook");
   const ai = settings();

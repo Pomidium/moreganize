@@ -10,7 +10,7 @@
  *   - `inbox`/`next`/`waiting`/`reference` match open (`!done`) items in that stage (matching Organizer lists)
  *   - `done` matches `item.done`; `open` matches `!item.done`
  *   - `today` matches `item.today`
- *   - `overdue` matches open, non-dismissed items with `status === 'Overdue'` or `due < clock`
+ *   - `overdue` matches open, non-dismissed, non-'Needs context' items with `status === 'Overdue'` or `due < clock`
  * - Kind filter (exact, case/accent-insensitive): `type:note`, `type:assignment`, etc.
  * - Due-date filters (local time, evaluated against `item.due`; items with `due === null` do not match):
  *   - `before:<date>` / `after:<date>`
@@ -530,6 +530,7 @@ function matchesFilter(
           ok =
             !item.done &&
             item.status !== 'Dismissed' &&
+            item.status !== 'Needs context' &&
             (item.status === 'Overdue' || (item.due !== null && finiteClock && item.due < clock));
           break;
         default:

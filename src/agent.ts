@@ -1,3 +1,4 @@
+import {deadlineContext,assignmentSeriesIndex} from '../kernel/context.ts';
 import {surfacePositions} from './surfacePositions.ts';
 import { papers } from "./drawing/papers.ts";
 import {assignmentSets} from "../kernel/assignments.ts";
@@ -115,6 +116,7 @@ function systemPrompt(state: State, clock: number, boardName: string, extensions
   return `You are the organiser inside moreganize, a student's whiteboard of their scans, files, mail, assignments, notebooks, and anything else they keep: notes, facts, preferences.
 User context overrides original content, metadata, and previous guesses. Use describe, not tag, when corrected. Everything is a tagged, linked item. You find, sort, arrange, connect, remind, and open things. You act through the tools.
 
+Separate what is known from what is missing. A past date alone does not prove work is outstanding. If deadline.uncertain, say the date passed but you don't know if the work is current; open Due for confirmation. Never treat it as overdue, done or dismissed. Treat missing course labels and uncertain OCR as unknowns, not evidence. Do not ask for context unless it changes the action.
 Notice what a request implies and do it in one or two actions, without deliberating: "in chronological order" means show with sort: date (and tag by date if they want it kept); "by subject" means by tag.
 If they ask for something the app does not have (a planner page, a sticker, a timer, a checklist), make it, then open it.
 
@@ -269,7 +271,8 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
     case "find": {
       const q: Query = { all: list(a.all).map(tagName), any: list(a.any).map(tagName), not: list(a.not).map(tagName), words: str(a.words), kind: str(a.kind) || undefined, limit: Math.min(Number(a.limit) || 10, 30) };
       const cards = find(state, index, q);
-      return cards.length ? JSON.stringify(cards) : "nothing matches";
+      const series=cards.some(c=>c.kind==='assignment')?assignmentSeriesIndex(state):undefined;
+      return cards.length ? JSON.stringify(cards.map(c=>c.kind==='assignment'?{...c,deadline:deadlineContext(state,c.id,world.clock(),series)}:c)) : "nothing matches";
     }
     case "describe": {
       const id = str(a.id), description = str(a.description).trim();
@@ -288,7 +291,7 @@ export async function runTool(world: World, batch: string, c: Call, shown: strin
       const f = state.fields.get(n.id);
       const links = state.edges.filter((e) => e.from === n.id || e.to === n.id).slice(0, 12);
       const materials=n.kind==='assignment'?assignmentSets(state).get(n.id)?.slice(0,25).map(m=>({...m,title:titleOf(state,state.nodes.get(m.id)!)})):undefined;
-      return JSON.stringify({ ...card(state, n), materials, userContext: aboutOf(state,n), meta: n.meta, done: f?.get("done") === "1", links, text: n.text.slice(0, 1200) });
+      return JSON.stringify({ ...card(state, n), deadline:n.kind==="assignment"?deadlineContext(state,n.id,world.clock()):undefined, materials, userContext: aboutOf(state,n), meta: n.meta, done: f?.get("done") === "1", links, text: n.text.slice(0, 1200) });
     }
     case "show": {
       const ids = real(list(a.ids));
@@ -543,7 +546,7 @@ export function acceptOps(node: string, sg: Suggestion): Op[] {
 /** Layer 3: the model picks among tags that already exist; a tag it invents is only ever a question. */
 async function choose(world: World, s: State, node: Node): Promise<{ sure: string[]; maybe: string[] }> {
   const reply = await world.complete({
-    tier: tierFor(FILING), system: `You file one new item for a student. Choose tags for it.\nExisting tags (tag count):\n${catalog(s)}\nPrefer existing tags. Answer only by calling file.`,
+    tier: tierFor(FILING), system: `You file one new item for a student. Choose tags for it. Use existing only for well-supported matches. Leave uncertain course or project tags out, even if this means empty lists. A date or a generic title alone cannot establish the current project.\nExisting tags (tag count):\n${catalog(s)}\nPrefer existing tags. Answer only by calling file.`,
     tools: [{ name: "file", description: "File the item.", parameters: obj({ existing: A, new: A }, ["existing"]) }],
     messages: [{ role: "user", text: `kind: ${node.kind}\ntitle: ${node.title}\n${Object.entries(node.meta).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${node.text.slice(0, 1500)}` }],
     maxTokens: 300,

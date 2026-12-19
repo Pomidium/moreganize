@@ -18,7 +18,7 @@ const GROUPS = {
   data: checks('offline-day', 'account', 'merge-day', 'restore-day', 'attachment-recovery', 'storage-scale', 'tablet', 'recovery'),
   board: checks('ink', 'notebook', 'board-perf', 'binder', 'draw', 'ask-pad'),
   papers: checks('stack', 'library', 'paper-desk', 'paper-learning', 'portals'),
-  organizer: checks('organizer', 'organizer-power', 'organizer-stress', 'limits'),
+  organizer: checks('context', 'organizer', 'organizer-power', 'organizer-stress', 'limits'),
 };
 
 const ALL_CHECKS = Object.entries(GROUPS).flatMap(([group, items]) =>

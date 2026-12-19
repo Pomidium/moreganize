@@ -189,6 +189,7 @@ export function Library({close,detail,read,notebook,add,scan,backup,desk}:{desk?
               <div className="library-date">{(due||assignments) && <b className={item.status==='Overdue'?'count':''}>{item.status}</b>}
                 {at===null?(assignments?'No deadline':'Undated'):`${dateLabel} ${date.format(at)}${due||assignments?' · '+time.format(at):''}`}</div></div>
               {item.unreadable&&<p className="shelf-review-hint">{item.indexError||'The text could not be read reliably. Open it to inspect, describe it, or file under a class.'}</p>}
+              {item.paper&&!item.subjects.length&&<p className="shelf-review-hint">{suggestedCourse?'Possible class: '+suggestedCourse+'. Not confirmed.':'Class unknown. '+(item.unreadable?'The text may be incomplete.':'No clear subject match yet.')}</p>}
               {assignments&&<div className="connections assignment-materials">
                 {!sets?.get(item.id)?.length&&<small>No matching materials yet</small>}
                 {sets?.get(item.id)?.map(m=>{

@@ -26,6 +26,7 @@ Start with the symptom. The middle column is the first implementation to inspect
 | Notebook page turns, desk view and navigation | [useNotebook](src/useNotebook.ts) | `notebook` |
 | Pencil focus, native Scribble vs transcription pad | [usePenInput](src/usePenInput.ts) | `ask-pad` |
 | Stroke persistence and canvas teardown | [Board](src/Board.tsx) | `ink` |
+| Uncertain school deadlines and confirmation | [deadlineContext](kernel/context.ts) | `context` |
 | Inbox, deadlines, membership and saved views | [organize](kernel/organizer.ts) | `organizer-power` |
 | Drawing across files directly on a board | [PaperDesk](src/PaperDesk.tsx) | `paper-desk` |
 | Portal entry, edge return and card transfer | [BoardPortals](src/BoardPortals.tsx) | `portals` |
