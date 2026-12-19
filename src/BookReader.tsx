@@ -1,3 +1,4 @@
+import {PaperNote} from './PaperNote.tsx';
 import {packetFor} from '../kernel/packets.ts';
 import {packetPDF} from './packetPDF.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -53,6 +54,7 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
   const [doc,setDoc] = useState<Pdf | {textPages:string[];numPages:number} | {picture:HTMLImageElement;numPages:1}>();
   const [book,setBook] = useState<Book>();
   const [page,setPage] = useState(1);
+  const [note,setNote]=useState(0);
   const [query,setQuery] = useState(at.query ?? '');
   const [zoom,setZoom] = useState(1);
   const [error,setError] = useState('');
@@ -74,7 +76,7 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
   const swipe = useFlip(turn);
   useEffect(()=>{
     const key = (e:KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.altKey || e.metaKey || e.ctrlKey) return;
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
       e.preventDefault(); e.stopPropagation(); turn(e.key === 'ArrowRight' ? 1 : -1);
     };
@@ -208,7 +210,7 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
   };
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       if ((e.metaKey||e.ctrlKey) && e.key.toLowerCase()==='z') {
         e.preventDefault(); e.stopPropagation(); if (!e.shiftKey) undo();
       }
@@ -245,6 +247,7 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
       <button className="btn" aria-pressed={pen.mode==='erase'} onClick={()=>setPen({...pen,mode:pen.mode==='erase'?'pen':'erase'})}>Eraser</button>
       <button className="btn" disabled={!lastEdit} onClick={undo}>Undo</button>
       <button className="btn" title="Read without writing" aria-pressed={pen.mode==='read'} onClick={()=>setPen({...pen,mode:pen.mode==='read'?'pen':'read'})}>Read</button>
+      {!text&&<button className="btn" aria-label="Searchable note" onClick={()=>setNote(page)}>{state.fields.get(id)?.get('paperNote:'+page)?'Edit note':'Searchable note'}</button>}
       {!text && !image && <button className="btn" disabled={!hasMarks||exporting} onClick={()=>void download()}>{exporting?'Preparing…':'Marked PDF ↓'}</button>}
     </div>
     </div>
@@ -279,6 +282,7 @@ function Reader({at,close,switchFile,other,pen,setPen,history,setHistory}:Reader
         // Zoom and reopen on the side of the spread the Pencil actually touched.
         if (edit.page>=first && edit.page<=end) setPage(edit.page);
       }}/>,host,String(number)))}
+    {!!note&&<PaperNote id={id} page={note} close={()=>setNote(0)}/>}
     {doc && <div className="folio" aria-live="polite">{first===end?`Page ${page}`:`Pages ${first}–${end}`} of {doc.numPages} · {pen.mode==="read"?"Read only":hasMarks?"Ink autosaves":"Pencil to write"}</div>}
   </div>;
 }

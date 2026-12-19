@@ -458,3 +458,28 @@ test('unreadable companion can surface through a known relationship but is not f
   assert.equal(r?.choices[0]?.id,'x');assert.match(r!.choices[0].why,/unknown/i);assert.equal(r?.direct,false);
   assert.equal(s.tags.get('x')?.size??0,0);
 });
+
+test('a new clue can refer to a linked message or a noisy scan, not just a title',()=>{
+  const s=buildState([
+    {id:'a',title:'Scan',text:'Pyr@m1ds and Phara0hs'},
+    {id:'b',title:'IMG_92',text:'Bus pickup at ten'},
+    {id:'c',title:'History',text:'Textbook questions'},
+  ],[{op:'add',node:{id:'mail',kind:'email',title:'Maritime museum trip',text:'',meta:{sender:'Cruz'}}},
+    {op:'link',from:'mail',label:'attachment',to:'b'}]);
+  const ask=(q:string)=>recallPapers(s,q,{board:'board:home',now:NOW});
+  assert.equal(ask('the pharaohs and pyramids reading')?.choices[0]?.id,'a');
+  assert.equal(ask('that permission slip Cruz sent for the maritime museum')?.choices[0]?.id,'b');
+});
+
+test('notes are evidence but raw drawing data is not a transcription',()=>{
+  const s=buildState([{id:'a',title:'Scan',markup:true},{id:'b',title:'Scan',fields:{'paperNote:1':'double check potassium levels'}}]);
+  const ask=(q:string)=>recallPapers(s,q,{board:'board:home',now:NOW});
+  assert.equal(ask('the sheet where I wrote potassium')?.choices[0]?.id,'b');
+  assert.deepEqual(ask('the sheet about points')?.choices,[]);
+});
+
+test('an implicit material request can be an assignment when no paper matches',()=>{
+  const ctx={board:'board:home',now:NOW};
+  assert.equal(recallPapers(buildState([]),'find my lab',ctx),null);
+  assert.equal(recallPapers(buildState([{id:'a',title:'Sonnet'}]),'find my lab',ctx),null);
+});

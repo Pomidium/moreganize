@@ -23,10 +23,16 @@ export const aboutOf = (s: State, n: Node): string => s.fields.get(n.id)?.get("a
 /** Everything a thing can be found or filed by. */
 export const wordsOf = (s: State, n: Node): string[] => words(titleOf(s, n) + " " + n.title + " " + aboutOf(s, n) + " " + n.text);
 
+export function paperNotes(s:State,id:string){
+  const notes:string[]=[];
+  for(const [k,v] of s.fields.get(id)??[])if(k.startsWith('paperNote:')&&v)notes.push(v);
+  return notes.join(' ');
+}
+
 export function buildIndex(s: State): Index {
   const byWord = new Map<string, Set<string>>();
   for (const n of s.nodes.values()) {
-    for (const w of new Set([...wordsOf(s, n), ...words(Object.values(n.meta).join(" "))])) {
+    for (const w of new Set([...wordsOf(s, n), ...words(paperNotes(s,n.id)), ...words(Object.values(n.meta).join(" "))])) {
       if (!byWord.has(w)) byWord.set(w, new Set());
       byWord.get(w)!.add(n.id);
     }

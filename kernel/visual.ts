@@ -65,6 +65,9 @@ export function visualQuery(input:string):VisualQuery|null{
   // Leave board actions, tags and ordinary subject searches to the normal agent.
   if(!/\b(worksheets?|sheets?|pdfs?|pages?|pictures?|photos?|scans?|scanned|images?|files?|documents?|handouts?|packets?|textbooks?|looks? like|visually)\b/.test(q)||/\b(draw|create|make|tag|rename|organize|move|remind|link|delete|change|color my|notebook)\b/.test(q))return null;
   if(/\b(graph theory|periodic table|table of contents|red blood|red shift|blue light|greenhouse|plot summary|about graphs?|about tables?|about color|without|except|not)\b/.test(q))return null;
+  // A named topic or an attachment is a stronger clue than the incidental
+  // words “green”, “chart” or “table”. Keep explicit appearance queries.
+  if(/\b(?:attached to|linked to|sent by|truth tables?|multiplication tables?|sheet about|worksheet about|notes on)\b/.test(q)&&!/(?:looks? like|visually|colou?red|on page)\b/.test(q))return null;
   const groups:Clue[][]=[];
   for(const c of colors)if(new RegExp('\\b'+c+'\\b').test(q))groups.push([c]);
   if(/\b(graphs?|charts?|plots?|axes)\b/.test(q)&&!(/\bgraph paper\b/.test(q)))groups.push(['axes','grid']);

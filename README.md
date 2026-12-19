@@ -23,6 +23,8 @@ The local sorter can recognize distinctive combinations of study terms on scans 
 
 **Find a sheet without its title.** Try “can I pull up the chemistry sheet? I forgot what it’s called”, “the one I wrote on”, or “no, the other one”. A clear match opens on the board; otherwise choose a preview or add a clue. Follow-ups use the current board's recent choices. A deliberate pick helps rank repeat requests (“again”) without saving what you typed. This works locally without an AI key.
 
+**Find it by a note.** Expand a paper and choose **Searchable note**. Type a clue or, with a provider configured, choose **Transcribe with AI** to send just the ink preview. Review and save. The note belongs to that page and is searchable on the board and in Library. It is a snapshot, not live recognition. Removing a note leaves the ink intact.
+
 **What went with this?** Tap **Related** on a sheet, or ask after working on it. Packets, assignment attachments, topics, earlier choices and the upload batch can give clues. Suggested matches aren't confirmed links. Picking a companion remembers that you used the two together; **Undo** removes that link. This doesn't join their pages or change either class.
 
 **Search by appearance** in the board’s Ask field: try “find the worksheet with a blue graph on page two”, “the sheet with a table I scanned two weeks ago” or “red landscape image”. Physical page numbers, color, orientation, ruled lines, axes and grids work locally on original PDFs, scans and images. Subject words and approximate dates improve ranking. These are visual guesses, not recognition of what a diagram means. Tap a preview to open the page. The first pass renders pages on demand and caches small previews on this device; Stop keeps partial results.
@@ -207,3 +209,7 @@ MIT licensed.
 To rebuild both on `npm run build`, create a git-ignored `.drawing-companion.local.json` with `{"plugin":"/absolute/path/to/ipad-drawing"}`. Optionally set `pluginsDirectory` to your local LearnHarness plugins directory to update an already installed copy. Reload the iPad page to load the new build. This does not deploy the website.
 
 Run `node checks/shot.mjs checks/hold-pixels.mjs` and `node checks/ipad-drawing.mjs /path/to/ipad-drawing` to check visible held strokes and their saved geometry in both hosts.
+
+### Semester regression checks
+
+Run `node checks/semester.ts`, then repeat with `--holdout` and `--validation`. Each uses 100 fixed, independently agent-authored requests against 500+ simulated paper records, including noisy extracted text and varying amounts of course and relationship information. The first two sets are development sets. Validation is a regression set after its first run. A hit requires the target among three visible choices, or first if opening directly. Unscorable visual routes count as misses. This tests local retrieval, not live OCR, model calls or real student behavior. `--strokes-only` substitutes raw strokes for supplied textual markup, leaving explicitly saved notes alone. Run `npm run verify -- semester-restore paper-note recall` after building to check actual file recovery and the browser UI on disposable data.

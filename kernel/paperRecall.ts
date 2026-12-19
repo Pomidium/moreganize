@@ -1,3 +1,4 @@
+import {paperEvidence,fold,linkEvidence} from './paperEvidence.ts';
 // Pure local natural-language paper retrieval over kernel/log.ts.
 // No external model, no mutations, O(N) per query.
 
@@ -54,6 +55,9 @@ const MATH_EXPR_RE = /^\s*(?:what\s+is\s+)?\d+(?:\.\d+)?\s*[+\-*/^x×÷]\s*\d+/i
 const PAPER_NOUN_RE =
   /\b(?:worksheets?|sheets?|handouts?|papers?|scans?|scanned|pdfs?|packets?|photos?|pictures?|pics?|images?|documents?|docs?|files?|pages?|study\s+guides?|formula\s+sheets?|reference\s+sheets?|review\s+sheets?|practice\s+sheets?|lab\s+sheets?|cheat\s+sheets?)\b/i;
 
+// Ordinary classroom language often names a type of material, not a file.
+const MATERIAL_RE=/\b(notes?|packet|practice|guide|rubrics?|quiz|permission slip|form|problem set|reference|schedule|outline|draft|charts?|lab|checklist|reading|timeline|diagram|map|review|exercises?|questions?|answer key|data table|flashcards?|homework|assignment|slides?|vocab|prompt|report|test|essay|poster|experiment|project|syllabus|activity|drill|problems?|summary|table|passage|slip|plan|instructions|key|examples?|vocabulary|equations?|formulas?)\b/i;
+const POINTING_RE=/\b(?:this|that)\s+(?:unit|packet|lab|quiz|one|assignment|experiment|project|book|presentation)\b|\b(?:after|before|with|for|of|to) (?:it|this|that)\b/i;
 const PLURAL_BROWSE_RE =
   /\b(?:all\s+(?:my|the)\s+|every\s+|worksheets|sheets|handouts|papers|scans|pdfs|packets|photos|pictures|images|documents|files)\b/i;
 
@@ -64,11 +68,11 @@ const RETRIEVAL_FRAME_RE =
   /\b(?:i\s+(?:need|want|lost|misplaced)|(?:can|could|would)\s+you\s+(?:grab|get|find|show|bring)|do\s+you\s+remember|pull\s+up|bring\s+up|show\s+me|find\s+me|get\s+me|give\s+me|where\s+is|where's|looking\s+for|help\s+me\s+find|do\s+you\s+have|can\s+i\s+(?:see|get|pull\s+up|open|find)|could\s+i\s+(?:see|get|pull\s+up|open)|let\s+me\s+see|retrieve)\b/i;
 
 const MARKUP_POS_RE =
-  /\b(?:marked[\s-]*up|markup|annotated|annotations?|wrote\s+on|written\s+on|drawn\s+on|drew\s+on|scribbled\s+on|highlighted|with\s+(?:my\s+)?(?:writing|notes|ink|markings?)|my\s+ink|filled\s+(?:out|in)|worked\s+on)\b/i;
+  /\b(?:wrote|circled|starred|scribbled|underlined|noted|marked[\s-]*up|markup|annotated|annotations?|wrote\s+on|written\s+on|drawn\s+on|drew\s+on|scribbled\s+on|highlighted|with\s+(?:my\s+)?(?:writing|notes|ink|markings?)|my\s+ink|filled\s+(?:out|in)|worked\s+on)\b/i;
 
 const MARKUP_NEG_RE = /\b(?:unmarked|blank|clean|no\s+(?:ink|markup|writing))\b/i;
 
-const BOARD_CLUE_RE = /\b(?:on\s+(?:this|the|my)\s+board|on\s+here)\b/i;
+const BOARD_CLUE_RE = /\b(?:on\s+(?:this|the|my)\s+(?:home\s+)?board|on\s+here|pinned|left open|still open)\b/i;
 
 const PRONOUN_ONE_RE = /\b(?:the|that|this|other|older|newer|earlier|latest|first|second|third|fourth|fifth|last|\d+(?:st|nd|rd|th))\s+one\b|\b(?:other|older|newer|earlier|second|third|fourth)\s+one\b/i;
 
@@ -131,12 +135,15 @@ const STOPWORDS = new Set([
   "latest", "last", "past", "ago", "today", "yesterday", "week", "weeks", "month", "months",
   "day", "days", "morning", "afternoon", "tonight", "couple", "few",
   "marked", "markup", "annotated", "annotation", "wrote", "written", "drawn", "drew",
-  "scribbled", "highlighted", "ink", "markings", "unmarked", "blank", "clean",
+  "pinned", "home", "circled", "noted", "starred", "underlined", "scribbled", "highlighted", "ink", "markings", "unmarked", "blank", "clean",
   "came", "went", "goes", "comes", "related", "linked", "attached", "paired",
   "first", "second", "third", "fourth", "fifth", "sixth", "board",
   "uploaded", "added", "imported", "saved",
 ]);
 
+// The search tokenizer singularizes trailing s, including "this" and "physics".
+for(const set of [STOPWORDS,COURSE_WORDS])for(const token of words([...set].join(' ')))set.add(token);
+const COMMON=new Set(words('review notes practice reading activity lesson quiz problem questions report lab exam test work exercise assignment study chapter packet document handout sheet worksheet unit guide class homework lecture'));
 const WORD_NUMS: Record<string, number> = {
   a: 1, an: 1, one: 1, two: 2, couple: 2, three: 3, few: 3, four: 4,
   five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
@@ -212,7 +219,7 @@ function niceCourse(tag: string): string {
 
 type TimeHint =
   | { kind: "targetDay"; targetMs: number; toleranceDays: number; label: string }
-  | { kind: "month"; month: number; label: string }
+  | { kind: "month"; month: number; part?:number; label: string }
   | { kind: "recent" }
   | { kind: "older" };
 
@@ -273,7 +280,8 @@ function parseTimeHint(q: string, now: number): TimeHint | null {
     // Avoid matching "may" as modal verb ("may have") unless preceded by in/from/during.
     if (m === 4 && !/\b(?:in|from|during)\s+may\b/.test(lower)) continue;
     if (re.test(lower)) {
-      return { kind: "month", month: m, label: MONTHS[m].replace(/^./, (c) => c.toUpperCase()) };
+      const part=/\b(?:early|beginning|start)\b/.test(lower)?0:/\b(?:middle|mid)\b/.test(lower)?1:/\b(?:late|end)\b/.test(lower)?2:undefined;
+      return { kind: "month", month: m, part, label: MONTHS[m].replace(/^./, (c) => c.toUpperCase()) };
     }
   }
 
@@ -292,7 +300,7 @@ function hasMarkup(s: State, id: string): boolean {
   const f = s.fields.get(id);
   if (!f) return false;
   for (const [k, v] of f) {
-    if (v && (k === "markup" || k.startsWith("markup:") || k === "ink" || k.startsWith("ink:"))) return true;
+    if (v && (k.startsWith("paperNote:") || k === "markup" || k.startsWith("markup:") || k === "ink" || k.startsWith("ink:"))) return true;
   }
   return false;
 }
@@ -330,6 +338,8 @@ function paperCourses(s: State, n: Node, title: string, about: string): { confir
   for (const c of extractCourses(title + " " + about + " " + (n.meta.name ?? ""))) {
     if (!confirmed.has(c)) inferred.add(c);
   }
+  // A running heading may have survived even when the filename is generic.
+  for(const c of explicitCourses(n.text.slice(0,110).split('\n')[0]))if(!confirmed.has(c))inferred.add(c);
   const info = study(n, about);
   if (info.subject) {
     const tag = "course/" + info.subject;
@@ -395,7 +405,12 @@ function timeMatchScore(
   }
   if (hint.kind === "month") {
     for (const ts of timestamps) {
-      if (new Date(ts).getMonth() === hint.month) return { score: 24, reason: hint.label };
+      const date=new Date(ts);
+      if(date.getMonth()===hint.month){
+        if(hint.part===undefined)return {score:24,reason:hint.label};
+        const gap=Math.abs(date.getDate()-(hint.part*10+5));
+        return {score:Math.max(6,54-gap*3),reason:hint.label};
+      }
     }
     return { score: 0 };
   }
@@ -447,6 +462,8 @@ type ParsedClues = {
   boardRequested: boolean;
   pluralBrowse: boolean;
   again:boolean;
+  relational:boolean;
+  pointing:boolean;
 };
 
 type ScoredPaper = {
@@ -472,7 +489,7 @@ function parseClues(cleaned: string, now: number): ParsedClues {
   const boardRequested = BOARD_CLUE_RE.test(cleaned);
   const pluralBrowse = PLURAL_BROWSE_RE.test(cleaned);
   const again=/\b(?:again|last (?:chose|picked)|picked before)\b/i.test(cleaned);
-  return { courses, terms, numbered, timeHint, markup, kindHint, boardRequested, pluralBrowse, again };
+  return { courses, terms, numbered, timeHint, markup, kindHint, boardRequested, pluralBrowse, again, relational:/\b(?:for|came with|sent|gave|attached|linked|from|goes with|went with|belong|accompanied)\b/i.test(cleaned),pointing:POINTING_RE.test(cleaned) };
 }
 
 function hasAnySubstantiveClue(c: ParsedClues): boolean {
@@ -495,6 +512,7 @@ function scorePapers(
   anchorLinks: Map<string, { score: number; why: string; suggested: boolean }>,
 ): ScoredPaper[] {
   // Single O(N) pass to compute document frequency for the query's clue terms (at most a few terms).
+  const evidence=paperEvidence(s);
   const df = new Map<string, number>();
   if (clues.terms.length) {
     for (const n of papers) {
@@ -502,7 +520,7 @@ function scorePapers(
       const about = aboutOf(s, n);
       const hay = (title + " " + about + " " + (n.meta.name ?? "") + " " + n.text.slice(0, 6000)).toLowerCase();
       for (const t of clues.terms) {
-        if (hay.includes(t)) df.set(t, (df.get(t) ?? 0) + 1);
+        if (hay.includes(t)||evidence.get(n.id)?.body.has(fold(t))) df.set(t, (df.get(t) ?? 0) + 1);
       }
     }
   }
@@ -541,8 +559,11 @@ function scorePapers(
     const info = study(n, about);
     const { primary, all: timestamps } = paperTimestamps(s, n);
 
-    let substantive = 0;
+    const row=evidence.get(id)!;
+    const linked=linkEvidence(row,clues.terms,clues.pointing?ctx.anchor:undefined,clues.relational);
+    let substantive = linked.score;
     const reasons: string[] = [];
+    if(linked.why)reasons.push(linked.why);
 
     let matchedCourse = "";
     // 1. Class / subject matching
@@ -586,9 +607,10 @@ function scorePapers(
     // 3. Clue terms across tags, description, title, filename, topics, OCR text
     let matchedTerms = 0;
     const termHits: string[] = [];
+    let noteHits=0,rareHits=0;
     for (const term of clues.terms) {
       const idf = Math.log(1 + totalPapers / Math.max(1, df.get(term) ?? 1));
-      const scale = 0.75 + Math.min(1.5, idf);
+      const scale = (0.6 + Math.min(3.2, idf*.7))*(COMMON.has(term)&&clues.terms.length>1 ? .48 : 1);
       let termScore = 0;
 
       // Exact tag / topic match
@@ -618,15 +640,27 @@ function scorePapers(
       if (textWords?.has(term)) termScore = Math.max(termScore, 15);
       else if (term.length >= 4 && textLower.includes(term)) termScore = Math.max(termScore, 10);
 
+      if(term.length>=3&&row.body.has(fold(term)))termScore=Math.max(termScore,18);
+      // Allow inflected endings and a damaged final letter, with less
+      // weight than an exact word. Do not fuzzy-match very short clues.
+      if(!termScore&&term.length>=6){
+        const root=fold(term).slice(0,-1);
+        if(row.roots.has(root))termScore=11;
+      }
+      if(!termScore&&term.length>=5&&row.noisy.has(fold(term).replaceAll("c","e")))termScore=14;
+      if(row.notes.has(fold(term))){termScore=Math.max(termScore,clues.markup?48:12);noteHits++;}
       if (termScore > 0) {
         substantive += termScore * scale;
         matchedTerms++;
+        if(!COMMON.has(term)&&(df.get(term)??0)<=Math.max(3,totalPapers/40))rareHits++;
         if (termHits.length < 2) termHits.push(term);
       }
     }
+    if(rareHits>=2)substantive+=22;
     if (matchedTerms > 1 && matchedTerms === clues.terms.length) {
       substantive += 10; // all clue terms matched
     }
+    if(noteHits)reasons.unshift('In your notes');
     if (termHits.length) {
       reasons.push(`Matches ${termHits.join(", ")}`);
     }
@@ -643,12 +677,18 @@ function scorePapers(
 
     // When a clue conflicts with the only available candidate, let the
     // student recognize it rather than acting as if the clue matched.
-    const uncertain=(clues.markup==='yes'&&!marked)||(clues.markup==='no'&&marked)||
-      (!!clues.terms.length&&!matchedTerms&&!clues.numbered.length&&!clues.timeHint&&!clues.markup);
+    let uncertain = (clues.boardRequested && !s.fields.get(id)?.get('at:'+ctx.board)) ||
+      (clues.relational && linked.score>0 && clues.terms.length>=3) ||
+      (!!clues.courses.length && !matchedCourse) ||
+      (clues.terms.length>=3 && matchedTerms===1 && !linked.score) ||
+      (clues.markup==='yes' && !marked) || (clues.markup==='no' && marked) ||
+      (!!clues.terms.length && !matchedTerms && !clues.numbered.length && !clues.timeHint && !clues.markup) ||
+      (clues.terms.length>1 && matchedTerms*2<clues.terms.length && !noteHits);
 
     // 5. Time clue
     if (clues.timeHint) {
       const tm = timeMatchScore(timestamps, clues.timeHint, ctx.now);
+      if (tm.score<20) uncertain=true;
       if (tm.score > 0) {
         substantive += tm.score;
         if (tm.reason) reasons.push(tm.reason);
@@ -677,20 +717,20 @@ function scorePapers(
     const f = s.fields.get(id);
     const onBoard = Boolean(boardField && (f?.get(boardField) || f?.get(deskField) === "1"));
     if (clues.boardRequested && onBoard) {
-      substantive += 22;
+      substantive += 80;
       reasons.push("On this board");
     }
 
     // No fabricated matches: if the user gave substantive clues, require real evidence.
     if (hasAnySubstantiveClue(clues)) {
-      if(clues.courses.length&&!matchedCourse&&connected.has(id)&&![...tags].some(t=>t.startsWith('course/'))){
+      if(!matchedTerms&&clues.courses.length&&!matchedCourse&&connected.has(id)&&![...tags].some(t=>t.startsWith('course/'))){
         reasons.unshift('Class unknown',connected.get(id)!);
         scored.push({id,score:Math.min(22,substantive+12),substantive:12,reasons,primaryDate:primary});continue;
       }
       if (substantive <= 0) continue;
       // A date, markup or format alone cannot turn an unrelated paper into a course match.
       if(clues.courses.length&&!matchedCourse){
-        if(!matchedTerms||[...tags].some(t=>t.startsWith('course/')))continue;
+        if(!rareHits&&!noteHits&&linked.score<50&&matchedTerms<2&&(!matchedTerms||[...tags].some(t=>t.startsWith('course/'))))continue;
         reasons.unshift('Class unknown');
       }
       // If user asked ONLY for markup ("the sheet I marked up"), don't return unmarked sheets.
@@ -701,6 +741,7 @@ function scorePapers(
 
     // Contextual tie-breakers (kept modest so weak ties stay choices, not direct).
     let score = substantive;
+    if(ctx.previous?.includes(id)&&ctx.previous.length>1&&(clues.pointing||clues.relational))score+=8;
     if (onBoard && !clues.boardRequested) {
       score += 4;
       if (reasons.length < 3) reasons.push("On this board");
@@ -1106,6 +1147,13 @@ function isDirectMatch(ranked: ScoredPaper[], pluralBrowse: boolean): boolean {
 
 function hasPaperIntent(cleaned: string, clues: ParsedClues): boolean {
   if (PAPER_NOUN_RE.test(cleaned)) return true;
+  if (/\b(?:overdue|calendar|deadline|submit|send|email|notebook|reminder|due)\b/i.test(cleaned)&&!MATERIAL_RE.test(cleaned))return false;
+  // Speech fragments often omit the article and the word “sheet”. Keep
+  // short keyword searches and unrelated commands on the ordinary route.
+  if(words(cleaned).length>=4&&!/\b(?:due|deadline|calendar|remind|notebook|schedule|submit|grade my)\b/i.test(cleaned)&&
+    (MATERIAL_RE.test(cleaned)||clues.boardRequested||(clues.courses.length&&clues.terms.length>=2)))return true;
+  if (/^(?:my|the|that|those|our)\b/i.test(cleaned)&&clues.terms.length>=2&&clues.timeHint)return true;
+  if (MATERIAL_RE.test(cleaned)&&/^(?:the|that|this|my|our|which|where|what|those|can i|can you|find|open|show|pull|bring|i need)\b/i.test(cleaned)&&!/(?:due|overdue|deadline|remind|hand in|submit|when is)\b/i.test(cleaned))return true;
   if (FORGOTTEN_RE.test(cleaned)) return true;
   if (PRONOUN_ONE_RE.test(cleaned)) return true;
   if (/\b(?:thing|stuff|thingy|whatever)\b/i.test(cleaned)&&clues.courses.length)return true;
@@ -1133,12 +1181,14 @@ export function recallPapers(
   if (PDF_PAGE_NAV_RE.test(norm)) return null;
   if (APP_OPEN_RE.test(norm)) return null;
   if (MATH_EXPR_RE.test(norm)) return null;
+  if (/\b(?:due date|overdue|deadline)\b/i.test(norm)&&/^(?:what|when|is|are|do|which|how)\b/i.test(norm))return null;
   if (COMMAND_LEADING_RE.test(norm)||/\b(?:and|then) (?:remind|send|tag|move|delete|create|rename|mark|link)\b/i.test(norm)) return null;
 
-  const cleaned = dedupeRepetitions(norm);
+  const cleaned = dedupeRepetitions(norm).replace(/^(?:no,?\s+)?not [^,]+,\s*/i,'').replace(/,\s*not\s+[^,]+$/i,'');
 
   const clues = parseClues(cleaned, ctx.now);
-  if (!ctx.previous?.length && !hasPaperIntent(cleaned, clues)) return null;
+  const contextual=!!ctx.anchor&&clues.pointing&&/\b(?:after|before|for|goes with|part of|with|next|page|same)\b/i.test(cleaned);
+  if (!ctx.previous?.length && !contextual && !hasPaperIntent(cleaned, clues)) return null;
   // Collect all paper nodes once (O(N)).
   const papers: Node[] = [];
   for (const n of s.nodes.values()) {
@@ -1154,18 +1204,21 @@ export function recallPapers(
   }
 
   // 2. Linked / companion queries ("what went with this", "the one that came with the ...")
-  if (LINKED_ANCHOR_RE.test(cleaned) || (LINKED_TARGET_RE.test(cleaned)&&!(/\bfor\b/i.test(cleaned)&&clues.courses.length&&!clues.terms.length))) {
-    return tryLinkedQuery(s, cleaned, ctx);
+  if ((LINKED_ANCHOR_RE.test(cleaned)&&!clues.terms.length) || (!contextual&&/^(?:(?:show me |find )?(?:the )?(?:one|sheet|paper|handout|worksheet|pdf|scan) (?:that )?|what (?:else )?)(?:came|went|goes|comes|attached|linked|paired|for)\b/i.test(cleaned)&&LINKED_TARGET_RE.test(cleaned)&&!(/\bfor\b/i.test(cleaned)&&clues.courses.length&&!clues.terms.length))) {
+    const linked=tryLinkedQuery(s,cleaned,ctx);
+    if(linked?.choices.length||LINKED_ANCHOR_RE.test(cleaned))return linked;
   }
 
   // 3. Refinement over previous choices ("no, the other one", "the older one", "second one", "the one with ...")
-  const refined = tryRefinement(s, cleaned, papers, ctx, anchorLinks);
+  const refined = /\b(?:older|earlier|newer) one (?:about|with|from)\b/i.test(cleaned)?null:tryRefinement(s, cleaned, papers, ctx, anchorLinks);
   if (refined) return {...refined,refinement:true};
 
   // 4. General natural-language paper retrieval
-  if (!hasPaperIntent(cleaned, clues)) return null;
+  if (!contextual&&!hasPaperIntent(cleaned, clues)) return null;
 
   if (!papers.length) {
+    // A lab, quiz or project can also be a message or an assignment.
+    if(!PAPER_NOUN_RE.test(cleaned)&&!PRONOUN_ONE_RE.test(cleaned))return null;
     return {
       choices: [],
       direct: false,
@@ -1173,8 +1226,10 @@ export function recallPapers(
     };
   }
 
-  const ranked = scorePapers(s, papers, clues, ctx, anchorLinks);
+  const rejected=ctx.previous?.[0]&&/^(?:no\b|nope\b|not\b|the other\b)/i.test(norm)?ctx.previous[0]:null;
+  const ranked = scorePapers(s, rejected?papers.filter(n=>n.id!==rejected):papers, clues, ctx, anchorLinks);
   if (!ranked.length) {
+    if(!PAPER_NOUN_RE.test(cleaned)&&!PRONOUN_ONE_RE.test(cleaned)&&MATERIAL_RE.test(cleaned))return null;
     const subjectHint = clues.courses.length ? `${niceCourse(clues.courses[0])} ` : "";
     return {
       choices: [],

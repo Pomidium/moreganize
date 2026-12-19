@@ -1,6 +1,6 @@
 // Library views are projections of the same items. Nothing here writes tags,
 // moves cards, or keeps a second copy of an attachment.
-import { aboutOf, itemDate, titleOf, whenTag } from './find.ts';
+import { paperNotes, aboutOf, itemDate, titleOf, whenTag } from './find.ts';
 import { pair, type Node, type State } from './log.ts';
 import { study } from './study.ts';
 import { assignmentSeriesIndex, deadlineContext } from './context.ts';
@@ -78,7 +78,7 @@ export function library(s:State, associations?:Associations, clock=Date.now()) {
     const needsReview=!subjects.length || unreadable;
     const pages=Math.max(0,Number(n.meta.pages)||0);
     const indexError=n.meta.index?.trim()||'';
-    const search=[title,(paper||n.kind==='handwriting')?n.text:'',n.meta.location,n.meta.name,n.meta.sender,about,pKind,...tags,...subjects,...topics,unit&&'unit '+unit,chapter&&'chapter '+chapter].join(' ').toLowerCase();
+    const search=[title,paper?paperNotes(s,id):'',(paper||n.kind==='handwriting')?n.text:'',n.meta.location,n.meta.name,n.meta.sender,about,pKind,...tags,...subjects,...topics,unit&&'unit '+unit,chapter&&'chapter '+chapter].join(' ').toLowerCase();
     all.set(id,{id,title,kind:n.kind,subjects,topics,unit,chapter,date,added,source,due,status,links:[],reason,suggestion,search,paper,paperKind:pKind,unreadable,needsReview,about,pages,indexError});
   }
   const seen=new Set<string>();
