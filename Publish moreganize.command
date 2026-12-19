@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-if [[ $(git remote get-url --push forgejo 2>/dev/null) != 'http://127.0.0.1:3035/sohan/moreganize.git' ]]; then
+if [[ $(git remote get-url --push forgejo 2>/dev/null) != 'http://127.0.0.1:3035/pomid/moreganize.git' ]]; then
   echo 'The local Forgejo remote is not configured. Nothing published.'; exit 1
 fi
 if [[ $(git branch --show-current) != main || -n $(git status --porcelain) ]]; then

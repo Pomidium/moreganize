@@ -39,7 +39,7 @@ The whiteboard works locally with optional password-encrypted backups and privat
 
 - **On an iPad:** the existing GitHub Pages copy is separate from local Forgejo releases. The Mac-only preview is not an iPad address.
 - **On a Mac:** double-click `Open moreganize.command` (needs Node 22 or newer).
-- **Publish on this Mac:** commit on `main`, then double-click `Publish moreganize.command` or run `git push forgejo main`. The Mac deployment agent builds [the private repository](http://127.0.0.1:3035/sohan/moreganize) in a separate directory and activates it at [localhost:4173](http://localhost:4173/). Refresh when the app offers an update. GitHub Pages is not changed.
+- **Publish on this Mac:** commit on `main`, then double-click `Publish moreganize.command` or run `git push forgejo main`. The Mac deployment agent builds [the private repository](http://127.0.0.1:3035/pomid/moreganize) in a separate directory and activates it at [localhost:4173](http://localhost:4173/). Refresh when the app offers an update. GitHub Pages is not changed.
 - **Roll back:** revert the unwanted commit on `main` and push again. The local deployment log is `~/.local/share/moreganize-forge/deploy.log`. The repository and deployed copy live on the same Mac; neither is an off-device backup.
 
 ## Account & backup
