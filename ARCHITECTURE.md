@@ -30,6 +30,8 @@ Start with the symptom. The middle column is the first implementation to inspect
 | Inbox, deadlines, membership and saved views | [organize](kernel/organizer.ts) | `organizer-power` |
 | Paper annotation text and search | [PaperNote](src/PaperNote.tsx) | `paper-note` |
 | Semester-size portable backup and restore | [ensureSaved](src/store.ts) | `semester-restore` |
+| Second opinion on ambiguous search | [advisePapers](src/paperAdvice.ts) | `paper-advice` |
+| Background course review on import | [createPaperFiler](src/paperFiling.ts) | `paper-advice` |
 | Vague requests, follow-ups and preview choices | [recallPapers](kernel/paperRecall.ts) | `recall` |
 | Related sheets and used-together evidence | [paperLinks](kernel/paperLinks.ts) | [relationship tests](kernel/paperLinks.test.ts) |
 | Drawing across files directly on a board | [PaperDesk](src/PaperDesk.tsx) | `paper-desk` |

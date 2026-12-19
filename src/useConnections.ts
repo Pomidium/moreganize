@@ -50,6 +50,7 @@ export function useConnections() {
     const nextPatch: Partial<Settings> = { ...patch };
     if (PROVIDER_KEYS.some((k) => k in nextPatch)) {
       nextPatch.autoFileAI = false;
+      nextPatch.recallAI = false;
       nextPatch.scanAI = false;
       revision.current++;
       setModels([]);

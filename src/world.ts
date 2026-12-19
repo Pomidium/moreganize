@@ -10,6 +10,7 @@ import { indexBook, saveBook } from "./books.ts";
 import { fileTitle } from "./pages.ts";
 import { readPictureSure } from "./text.ts";
 import { correction, fileOne } from "../kernel/learn.ts";
+import { createPaperFiler, isPaperNode } from "./paperFiling.ts";
 
 let anchor = () => ({ x: 0, y: 0 });
 export const setAnchor = (f: () => { x: number; y: number }) => { anchor = f; };
@@ -26,6 +27,7 @@ export const world: World = {
   ui: (what, id) => uiHandler(what, id),
   inkOps: (shapes, locked) => stampOps(currentBoard(), shapes, anchor(), locked),
 };
+const paperFiler = createPaperFiler({ world, snap: now, getSettings: settings });
 let uiHandler: NonNullable<World["ui"]> = () => {};
 /** The app tells the world how to bring up its parts (calculator, due list, ...), so the agent can. */
 export const setUi = (f: NonNullable<World["ui"]>) => { uiHandler = f; };
@@ -141,9 +143,11 @@ async function hashBytes(data: ArrayBuffer): Promise<string> {
 export async function bring(node: Node, blob?: Blob): Promise<string> {
   const known = now().state.nodes.has(node.id);
   if (blob) await putBlob(node.id, blob);
-  if (!known) await take(world, node,!!settings().autoFileAI);
+  const paper = isPaperNode(node);
+  if (!known) await take(world, node, paper ? false : !!settings().autoFileAI);
   const ops = placeNew(world, [node.id]);
   if (ops.length) commit("user", ops);
+  if (!known && paper && settings().autoFileAI) paperFiler.enqueue(node.id);
   return node.id;
 }
 

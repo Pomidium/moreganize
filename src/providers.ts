@@ -33,7 +33,7 @@ export const thinkingLevels = (provider: Settings["provider"], model='') =>
 export type Tier = "strong" | "fast";
 export const tierFor = (job:number, override:Tier = "strong", available = true):Tier =>
   useFast(job, override === "fast", available) ? "fast" : "strong";
-export type Settings = { dailyCalls?:number;autoFileAI?:boolean;scanAI?:boolean; fastModel?: string; fastThinking?: Thinking; thinking?: Thinking; provider: "radius" | "openai" | "anthropic"; baseUrl: string; key: string; model: string; googleClientId: string;
+export type Settings = { dailyCalls?:number;autoFileAI?:boolean;recallAI?:boolean;scanAI?:boolean; fastModel?: string; fastThinking?: Thinking; thinking?: Thinking; provider: "radius" | "openai" | "anthropic"; baseUrl: string; key: string; model: string; googleClientId: string;
   googleWay?: "composio" | "script" | "cloud" | "reader" | "off"; googleScript?: string; googleSecret?: string; googleReader?: string; composioCode?: string };
 export type Request = (url: string, init?: RequestInit) => Promise<Response>;
 

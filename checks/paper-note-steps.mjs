@@ -199,6 +199,7 @@ export default async function (page, shot) {
 
     // 5. Go offline, collapse sheets, and verify board search finds the PDF via paperNote:1.
     await collapseAllDeskSheets();
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     await page.setOfflineMode(true);
     await askBoard('stoichiometry');
     await page.waitForSelector(`.paper-desk-sheet[data-paper-id="${pdfId}"][data-loaded="1"]`);
@@ -221,6 +222,7 @@ export default async function (page, shot) {
     assert.ok(persisted.marks >= 1, 'ink strokes should survive reload');
 
     await collapseAllDeskSheets();
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
     await page.setOfflineMode(true);
     await askBoard('titration');
     await page.waitForSelector(`.paper-desk-sheet[data-paper-id="${pdfId}"][data-loaded="1"]`);

@@ -13,7 +13,9 @@ export function AIUsage({s,up}:{s:Settings;up:(patch:Partial<Settings>)=>void}){
     <label>Daily request limit on this browser<input className="field" type="number" min={0} max={10000} aria-label="Daily AI request limit" value={dailyLimit(s)} onChange={e=>up({dailyCalls:Math.max(0,Math.min(10000,Math.floor(Number(e.target.value))))})}/></label>
     <p className="hint">{used??'—'} of {dailyLimit(s)} requests used today. Zero blocks model calls. Resets at local midnight. One Ask may use several calls, including checks. Failed attempts count. Set a dollar cap with your provider.</p>
     <label className="row"><input type="checkbox" checked={!!s.autoFileAI} onChange={e=>up({autoFileAI:e.target.checked})}/> AI filing & reminder suggestions on import</label>
-    <p className="hint">Allows text from new files and supported school imports, tags and examples to go to your AI provider. Local filing stays on.</p>
+    <p className="hint">Allows text from new files and supported school imports, tags and examples to go to your AI provider. Papers are filed locally first. AI can suggest a missing class in the background.</p>
+    <label className="row"><input type="checkbox" checked={!!s.recallAI} onChange={e=>up({recallAI:e.target.checked})}/> Ask AI when paper search is uncertain</label>
+    <p className="hint">Clear matches stay local. Your provider can compare up to eight previews (text, notes, class, dates and board context) or suggest keywords for an empty search. No images. You choose what opens.</p>
     <label className="row"><input type="checkbox" checked={!!s.scanAI} onChange={e=>up({scanAI:e.target.checked})}/> Send hard-to-read scans to AI</label>
     <p className="hint">Allows a page image when local text recognition struggles. Ask can send your request, recent conversation, tags and retrieved content. Handwriting uses your provider when requested or enabled per notebook.</p>
   </section>;

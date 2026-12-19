@@ -1,3 +1,4 @@
+import {advisePapers} from './paperAdvice.ts';
 import {recallPapers,type RecallResult} from '../kernel/paperRecall.ts';
 import {coUseOps} from '../kernel/paperLinks.ts';
 import {PaperChoices} from './PaperChoices.tsx';
@@ -99,6 +100,7 @@ export function App() {
   const visual=useRef<AbortController|null>(null);
   const [busy, setBusy] = useState(false);
   // Only remember candidate identities on this board, never the raw query.
+  const opinion=useRef(0);
   const conversation=useRef<{anchor?:string;previous:string[];relatedTo?:string}>({previous:[]});
   const [status, setStatus] = useState<Status | null>(null);
   useEffect(()=>{conversation.current={previous:[]};setOpen(null);setPicked({ink:[]});setStatus(null);},[board]);
@@ -259,23 +261,38 @@ export function App() {
   };
   const recall=(q:string,source?:string)=>{
     const last=conversation.current;
-    const result=recallPapers(state,q,{board,now:Date.now(),anchor:source||open||last.anchor||picked.node,previous:last.previous,associations});
+    const context={board,now:Date.now(),anchor:source||open||last.anchor||picked.node,previous:last.previous,associations};
+    const result=recallPapers(state,q,context);
     if(!result)return false;
     pen.askBox.current?.blur();
     if(!source)setText(value=>value.trim()===q?'':value);
-    if(!result.choices.length){setStatus({text:result.message});return true;}
+
     if(result.refinement&&last.relatedTo&&result.choices.every(c=>last.previous.includes(c.id)))result.relatedTo=last.relatedTo;
-    if(result.direct&&!source)selectPaper(result.choices[0].id,result,!!result.refinement);
+    const ticket=++opinion.current;
+    if(result.direct&&!source&&result.choices.length)selectPaper(result.choices[0].id,result,!!result.refinement);
     else {
-      conversation.current={anchor:result.relatedTo,previous:result.choices.map(c=>c.id),relatedTo:result.relatedTo};
-      setStatus({text:source?'Choose a related paper to use alongside this one.':result.message,recall:result});
+      const local:Status={text:source&&result.choices.length?'Choose a related paper to use alongside this one.':result.message,
+        recall:result.choices.length?result:undefined};
+      setStatus(local);
+      // Never wait on the network or move a preview under someone's finger.
+      if(!source)void advisePapers(state,q,result,context,settings,world.complete,tier).then(advice=>{
+        if(!advice||ticket!==opinion.current||advice.choices.some(c=>!now().state.nodes.has(c.id)))return;
+        setStatus(prev=>prev===local?{text:advice.message,recall:advice}:prev);
+      }).catch(()=>{/* Offline, limit or provider error: leave local results intact. */});
     }
     return true;
   };
 
+  // Ordinal follow-ups refer to the order actually visible to the student.
+  useEffect(()=>{
+    if(status?.recall)conversation.current={anchor:status.recall.relatedTo,relatedTo:status.recall.relatedTo,
+      previous:status.recall.choices.map(c=>c.id)};
+  },[status?.recall]);
+
   const submit = async (useInk: boolean) => {
     const q = text.trim();
     if (busy || (!q && !useInk)) return;
+    opinion.current++;
     setBusy(true); setStatus(null);
     let hits: Hit[] = [];
     try {
@@ -463,6 +480,7 @@ export function App() {
 
   return (
     <div ref={app} className={"app" + (picked.node ? " card-picked" : "") + (narrow ? " narrow" : "") + " tworow" + (notebook.writing ? " notebook" : "") + (drawing ? " drawing-only" : "")} onDragOver={(e) => e.preventDefault()} onPointerDownCapture={e=>{
+      opinion.current++;
       const id=(e.target as Element).closest<HTMLElement>('.paper-desk-sheet')?.dataset.paperId;
       if(id){const c=conversation.current;conversation.current={anchor:id,previous:[id,...c.previous.filter(key=>key!==id)].slice(0,24)};}
     }} onDropCapture={(e) => {
@@ -565,7 +583,7 @@ export function App() {
         <form onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
           <input ref={pen.askBox} type="text" className={pen.pencilRequest ? "writing" : undefined} value={text}
             onBlur={pen.clearPencilRequest}
-            onChange={(e) => { pen.clearPencilRequest(); setText(e.target.value); if (status?.matches && !status.batch) setStatus(null); }} placeholder={hasKey ? "Ask for anything you have, or say what to do with it" : "Describe a sheet, search a word or #tag"} aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
+            onChange={(e) => { opinion.current++; pen.clearPencilRequest(); setText(e.target.value); if (status?.matches && !status.batch) setStatus(null); }} placeholder={hasKey ? "Ask for anything you have, or say what to do with it" : "Describe a sheet, search a word or #tag"} aria-label="your request" enterKeyHint="send" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" />
           {hasKey && ai.fastModel && <select className="btn tier" aria-label="Model for this request" disabled={busy} value={tier} onChange={e=>setTier(e.target.value as Tier)}>
             <option value="strong">Strong</option><option value="fast">Fast</option>
           </select>}
